@@ -1,0 +1,55 @@
+# ---- 凭据 ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+cookies*.txt
+
+# ---- 私有文档（含本机路径、课程细节）----
+docs/00-交接文档.md
+private/
+
+# ---- 真实课程数据：一律放 data/，整个目录不入库 ----
+data/
+# 以防放错位置：字幕、录播、课程附件
+*.vtt
+*.srt
+*transcript*.json
+*captions*.json
+*.pdf
+*.pptx
+*.ipynb
+*.zip
+
+# ---- 评测参照数据（v0 产出的真实地图，只留本地）----
+evals/reference/
+
+# ---- 浏览器登录态（Playwright persistent context）----
+.browser-profile/
+playwright/.auth/
+
+# ---- 本地状态库 ----
+*.sqlite
+*.sqlite3
+*.db
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ---- 系统 / 编辑器 ----
+.DS_Store
+.idea/
+.vscode/
+.obsidian/
