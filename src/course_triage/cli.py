@@ -25,7 +25,12 @@ from course_triage.config import (
     require_secret,
 )
 from course_triage.models import RunStatus
-from course_triage.sources.ed.anonymise import Anonymiser, load_or_create_salt
+from course_triage.sources.ed.anonymise import (
+    Anonymiser,
+    load_or_create_salt,
+    load_people,
+    save_people,
+)
 from course_triage.sources.ed.api import make_ed_api
 from course_triage.sources.ed.sync import sync_ed_course
 from course_triage.sources.http import AuthError, HttpError
@@ -41,27 +46,39 @@ def sync_sources(
     config: Config,
     env: dict[str, str],
     ed_transport: httpx.BaseTransport | None = None,
+    *,
+    full: bool = False,
 ) -> None:
     ed_courses = [(c, c.ed) for c in config.courses if c.ed is not None]
     if not ed_courses:
         return
     token = require_secret(env, "ED_API_TOKEN")
     anonymiser = Anonymiser(load_or_create_salt(config.data_dir / "anon.salt"))
+    people_path = config.data_dir / "ed_people.json"
+    people = load_people(people_path)
     api, client = make_ed_api(
         token, config.ed_api_base, transport=ed_transport, min_interval_s=config.ed_min_interval_s
     )
     with client:
         for course, ed in ed_courses:
             course_id = ensure_course(conn, course.code, course.term, course.title)
-            result = sync_ed_course(conn, api, course_id, ed.course_id, anonymiser)
+            result = sync_ed_course(
+                conn, api, course_id, ed.course_id, anonymiser, people, full=full
+            )
+            save_people(people_path, people)
             print(
                 f"Ed {course.code}: {result.new} new, {result.updated} updated, "
                 f"{result.unchanged} unchanged"
+                + (f", {result.rescrubbed} re-scrubbed" if result.rescrubbed else "")
             )
 
 
 def run_sync(
-    config: Config, env: dict[str, str], *, ed_transport: httpx.BaseTransport | None = None
+    config: Config,
+    env: dict[str, str],
+    *,
+    ed_transport: httpx.BaseTransport | None = None,
+    full: bool = False,
 ) -> int:
     """Run one sync and record its outcome in the run table."""
     config.data_dir.mkdir(parents=True, exist_ok=True)
@@ -69,7 +86,7 @@ def run_sync(
     run_id = start_run(conn, "sync")
     status, error, code = RunStatus.SUCCEEDED, None, EXIT_OK
     try:
-        sync_sources(conn, config, env, ed_transport)
+        sync_sources(conn, config, env, ed_transport, full=full)
     except AuthError as exc:
         status, error, code = RunStatus.LOGIN_EXPIRED, str(exc), EXIT_LOGIN_EXPIRED
         print(f"Credentials expired: {exc}. Update ED_API_TOKEN in .env.", file=sys.stderr)
@@ -99,7 +116,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--env", type=Path, default=DEFAULT_ENV, help="secrets file")
     parser.add_argument("-v", "--verbose", action="store_true", help="log every request")
     sub = parser.add_subparsers(dest="command")
-    sub.add_parser("sync", help="fetch new material from all configured sources")
+    sync = sub.add_parser("sync", help="fetch new material from all configured sources")
+    sync.add_argument(
+        "--full", action="store_true", help="re-fetch everything, not just what changed"
+    )
     return parser
 
 
@@ -118,4 +138,4 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ConfigError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)
         return EXIT_CONFIG
-    return run_sync(config, load_env(args.env))
+    return run_sync(config, load_env(args.env), full=args.full)

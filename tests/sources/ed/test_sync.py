@@ -4,12 +4,20 @@ from pathlib import Path
 
 import pytest
 
-from course_triage.sources.ed.anonymise import Anonymiser
+from course_triage.sources.ed.anonymise import Anonymiser, Scrubber
 from course_triage.sources.ed.api import EdApi, make_ed_api
 from course_triage.sources.ed.sync import fingerprint, parse_thread, sync_ed_course, to_utc
 from course_triage.store import connect
 from course_triage.store.courses import ensure_course
-from tests.sources.ed.fake_ed import COURSE_ID, EMAIL, REAL_NAMES, USERS, FakeEd, demo_threads
+from tests.sources.ed.fake_ed import (
+    COURSE_ID,
+    EMAIL,
+    REAL_NAMES,
+    USERS,
+    FakeEd,
+    demo_threads,
+    doc,
+)
 
 ANON = Anonymiser(b"s" * 32)
 
@@ -31,9 +39,21 @@ def api_for(fake: FakeEd) -> EdApi:
     return api
 
 
-def sync(conn: sqlite3.Connection, course_id: int, fake: FakeEd) -> tuple[int, int, int]:
-    r = sync_ed_course(conn, api_for(fake), course_id, COURSE_ID, ANON)
+def sync(
+    conn: sqlite3.Connection, course_id: int, fake: FakeEd, people: dict[str, str] | None = None
+) -> tuple[int, int, int]:
+    people = {} if people is None else people
+    r = sync_ed_course(conn, api_for(fake), course_id, COURSE_ID, ANON, people)
     return r.new, r.updated, r.unchanged
+
+
+def stored_text(conn: sqlite3.Connection) -> str:
+    return " ".join(
+        str(value)
+        for table in ("ed_thread", "ed_post")
+        for row in conn.execute(f"SELECT * FROM {table}").fetchall()
+        for value in row
+    )
 
 
 def test_first_sync_stores_every_thread_and_post(conn: sqlite3.Connection, course_id: int) -> None:
@@ -91,12 +111,7 @@ def test_new_reply_triggers_refetch_and_replaces_posts(
 
 def test_no_name_or_email_reaches_the_database(conn: sqlite3.Connection, course_id: int) -> None:
     sync(conn, course_id, FakeEd())
-    stored = " ".join(
-        str(value)
-        for table in ("ed_thread", "ed_post")
-        for row in conn.execute(f"SELECT * FROM {table}").fetchall()
-        for value in row
-    )
+    stored = stored_text(conn)
     for name in REAL_NAMES:
         assert name.lower() not in stored.lower(), name
     assert EMAIL not in stored
@@ -110,7 +125,7 @@ def test_fingerprint_ignores_volatile_fields() -> None:
 
 def test_parse_thread_maps_kinds_and_anonymises() -> None:
     raw = demo_threads()[502]
-    thread = parse_thread(raw, USERS, ANON)
+    thread = parse_thread(raw, USERS, ANON, Scrubber(ANON.people(USERS)))
     assert thread.kind == "question"
     assert thread.category == "Lectures / Week 1"
     assert [(p.ed_id, p.kind, p.parent_ed_id) for p in thread.posts] == [
@@ -125,7 +140,7 @@ def test_parse_thread_maps_kinds_and_anonymises() -> None:
 
 def test_unknown_thread_type_is_stored_as_post() -> None:
     raw = {**demo_threads()[501], "type": "poll"}
-    assert parse_thread(raw, USERS, ANON).kind == "post"
+    assert parse_thread(raw, USERS, ANON, Scrubber({})).kind == "post"
 
 
 @pytest.mark.parametrize(
@@ -138,3 +153,40 @@ def test_unknown_thread_type_is_stored_as_post() -> None:
 )
 def test_to_utc(value: str, expected: str) -> None:
     assert to_utc(value) == expected
+
+
+def test_names_of_people_who_never_posted_in_the_thread_are_scrubbed(
+    conn: sqlite3.Connection, course_id: int
+) -> None:
+    """Regression: a real thread said "see <lecturer>'s notes" without the lecturer posting."""
+    threads = demo_threads()
+    threads[503]["content"] = doc("Please refer to Ada's course notes.")  # Ada is not in 503
+    fake = FakeEd(threads, users_per_thread=True)
+    sync(conn, course_id, fake)
+    assert "Ada" not in stored_text(conn)
+
+
+def test_names_learnt_later_are_scrubbed_from_threads_stored_earlier(
+    conn: sqlite3.Connection, course_id: int
+) -> None:
+    threads = demo_threads()
+    threads[503]["content"] = doc("Please refer to Ada's course notes.")
+    only_503 = {503: threads[503]}
+    people: dict[str, str] = {}
+    sync(conn, course_id, FakeEd(only_503, users_per_thread=True), people)
+    assert "Ada" in stored_text(conn)  # nobody has told us who Ada is yet
+
+    r = sync_ed_course(
+        conn, api_for(FakeEd(threads, users_per_thread=True)), course_id, COURSE_ID, ANON, people
+    )
+    assert r.rescrubbed >= 1
+    assert "Ada" not in stored_text(conn)
+    assert "Ada Lovelace" in people
+
+
+def test_full_sync_refetches_everything(conn: sqlite3.Connection, course_id: int) -> None:
+    sync(conn, course_id, FakeEd())
+    fake = FakeEd()
+    r = sync_ed_course(conn, api_for(fake), course_id, COURSE_ID, ANON, {}, full=True)
+    assert (r.new, r.updated, r.unchanged) == (0, 3, 0)
+    assert sorted(fake.detail_requests()) == [501, 502, 503]

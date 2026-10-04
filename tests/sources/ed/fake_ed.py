@@ -130,8 +130,11 @@ LIST_FIELDS = (
 
 
 class FakeEd:
-    def __init__(self, threads: dict[int, dict[str, Any]] | None = None) -> None:
+    def __init__(
+        self, threads: dict[int, dict[str, Any]] | None = None, *, users_per_thread: bool = False
+    ) -> None:
         self.threads = threads if threads is not None else demo_threads()
+        self.users_per_thread = users_per_thread
         self.requests: list[httpx.Request] = []
         self.status = 200
         self.view_count = 0
@@ -171,5 +174,19 @@ class FakeEd:
             thread = self.threads.get(int(match.group(1)))
             if thread is None:
                 return httpx.Response(404)
-            return httpx.Response(200, json={"thread": copy.deepcopy(thread), "users": USERS})
+            users = participants(thread) if self.users_per_thread else USERS
+            return httpx.Response(200, json={"thread": copy.deepcopy(thread), "users": users})
         return httpx.Response(404)
+
+
+def participants(thread: dict[str, Any]) -> list[dict[str, Any]]:
+    """The users who posted in a thread: what the real API returns alongside it."""
+    ids: set[int] = set()
+
+    def walk(item: dict[str, Any]) -> None:
+        ids.add(item.get("user_id", 0))
+        for child in item.get("answers", []) + item.get("comments", []):
+            walk(child)
+
+    walk(thread)
+    return [u for u in USERS if u["id"] in ids]

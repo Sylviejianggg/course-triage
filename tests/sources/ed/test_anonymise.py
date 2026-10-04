@@ -4,7 +4,13 @@ from pathlib import Path
 
 import pytest
 
-from course_triage.sources.ed.anonymise import Anonymiser, load_or_create_salt
+from course_triage.sources.ed.anonymise import (
+    Anonymiser,
+    Scrubber,
+    load_or_create_salt,
+    load_people,
+    save_people,
+)
 from tests.sources.ed.fake_ed import ALAN, GRACE, STAFF, TUTOR, USERS
 
 TAG = re.compile(r"^student-[0-9a-f]{8}$")
@@ -47,7 +53,7 @@ def test_missing_role_is_treated_as_student(anon: Anonymiser) -> None:
 
 def test_scrub_replaces_full_and_first_names(anon: Anonymiser) -> None:
     grace = anon.tag(GRACE, anonymous=False, post_key="")
-    out = anon.scrub("Thanks Grace! grace hopper asked. Ada Lovelace replied.", USERS)
+    out = Scrubber(anon.people(USERS))("Thanks Grace! grace hopper asked. Ada Lovelace replied.")
     assert "Grace" not in out
     assert "hopper" not in out.lower()
     assert "Lovelace" not in out
@@ -56,12 +62,12 @@ def test_scrub_replaces_full_and_first_names(anon: Anonymiser) -> None:
 
 def test_scrub_leaves_ordinary_words_and_longer_names_alone(anon: Anonymiser) -> None:
     users = [{"id": 5, "name": "Will Smith", "course_role": "student"}]
-    out = anon.scrub("I will try. Willow and Smithers too.", users)
+    out = Scrubber(anon.people(users))("I will try. Willow and Smithers too.")
     assert out == "I will try. Willow and Smithers too."
 
 
 def test_scrub_removes_email_addresses(anon: Anonymiser) -> None:
-    assert anon.scrub("mail me at a.b+c@uni.example.edu now", []) == "mail me at [email] now"
+    assert Scrubber({})("mail me at a.b+c@uni.example.edu now") == "mail me at [email] now"
 
 
 def test_salt_is_created_once_with_owner_only_permissions(tmp_path: Path) -> None:
@@ -77,3 +83,23 @@ def test_short_salt_file_is_rejected(tmp_path: Path) -> None:
     path.write_bytes(b"short")
     with pytest.raises(ValueError, match="too short"):
         load_or_create_salt(path)
+
+
+def test_scrub_handles_possessives(anon: Anonymiser) -> None:
+    assert Scrubber(anon.people([STAFF]))("see Ada's notes") == "see staff's notes"
+
+
+def test_people_directory_round_trips_with_owner_only_permissions(tmp_path: Path) -> None:
+    path = tmp_path / "data" / "ed_people.json"
+    assert load_people(path) == {}
+    save_people(path, {"Grace Hopper": "student-0a1b2c3d"})
+    assert load_people(path) == {"Grace Hopper": "student-0a1b2c3d"}
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert not path.with_suffix(".tmp").exists()
+
+
+def test_malformed_people_directory_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "ed_people.json"
+    path.write_text("[1, 2]", encoding="utf-8")
+    with pytest.raises(ValueError, match="mapping"):
+        load_people(path)

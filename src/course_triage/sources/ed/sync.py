@@ -10,17 +10,17 @@ import hashlib
 import json
 import logging
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 from course_triage.models import THREAD_KINDS, EdPost, EdThread
-from course_triage.sources.ed.anonymise import Anonymiser
+from course_triage.sources.ed.anonymise import Anonymiser, Scrubber
 from course_triage.sources.ed.api import EdApi
 from course_triage.sources.ed.convert import ed_to_markdown
 from course_triage.store import transaction
-from course_triage.store.ed import replace_thread, thread_fingerprints
+from course_triage.store.ed import replace_thread, rescrub, thread_fingerprints
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +41,7 @@ class EdSyncResult:
     new: int = 0
     updated: int = 0
     unchanged: int = 0
+    rescrubbed: int = 0
 
 
 def fingerprint(thread: Mapping[str, Any]) -> str:
@@ -58,7 +59,10 @@ def to_utc(timestamp: str | None) -> str:
 
 
 def parse_thread(
-    raw: Mapping[str, Any], users: Sequence[Mapping[str, Any]], anonymiser: Anonymiser
+    raw: Mapping[str, Any],
+    users: Sequence[Mapping[str, Any]],
+    anonymiser: Anonymiser,
+    scrub: Callable[[str], str],
 ) -> EdThread:
     """Turn Ed's thread JSON into an anonymised EdThread. Names never leave this function."""
     by_id = {u["id"]: u for u in users}
@@ -72,7 +76,7 @@ def parse_thread(
 
     def body(item: Mapping[str, Any]) -> str:
         text = ed_to_markdown(item.get("content") or item.get("document"))
-        return anonymiser.scrub(text, users)
+        return scrub(text)
 
     posts = [EdPost(raw["id"], None, "body", author(raw), body(raw), to_utc(raw.get("created_at")))]
 
@@ -103,7 +107,7 @@ def parse_thread(
         ed_id=raw["id"],
         kind=kind,
         category=category,
-        title=anonymiser.scrub(raw.get("title") or "", users),
+        title=scrub(raw.get("title") or ""),
         created_at=to_utc(raw.get("created_at")),
         posts=tuple(posts),
     )
@@ -115,21 +119,31 @@ def sync_ed_course(
     course_db_id: int,
     ed_course_id: int,
     anonymiser: Anonymiser,
+    people: dict[str, str],
+    *,
+    full: bool = False,
 ) -> EdSyncResult:
+    """Sync one course. ``people`` is the course-wide name directory; it is updated in place
+    and the caller saves it. ``full`` re-fetches every thread, e.g. after scrubbing rules
+    change."""
     result = EdSyncResult()
     known = thread_fingerprints(conn, course_db_id)
     for item in api.list_threads(ed_course_id):
         fp = fingerprint(item)
         previous = known.get(item["id"])
-        if previous == fp:
+        if previous == fp and not full:
             result.unchanged += 1
             continue
         raw, users = api.get_thread(item["id"])
-        thread = parse_thread(raw, users, anonymiser)
+        people.update(anonymiser.people(users))
+        thread = parse_thread(raw, users, anonymiser, Scrubber(people))
         with transaction(conn):
             replace_thread(conn, course_db_id, thread, fp)
         if previous is None:
             result.new += 1
         else:
             result.updated += 1
+    # A name learnt in this run may already sit in threads stored earlier: scrub them again.
+    with transaction(conn):
+        result.rescrubbed = rescrub(conn, course_db_id, Scrubber(people))
     return result

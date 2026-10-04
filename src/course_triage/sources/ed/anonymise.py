@@ -5,11 +5,14 @@
   same person gets the same tag everywhere, but tags cannot be mapped back to people without
   the salt (which never leaves the data directory)
 - anonymous posts → a tag derived from the post id, so they cannot be linked to anyone
-- names of users who appear in the thread, and email addresses, are scrubbed from bodies
+- every name in the course-wide directory, and email addresses, are scrubbed from titles and
+  bodies. The directory (name → tag) lives in the data directory with owner-only permissions;
+  it is used for scrubbing only and never stored in the database or sent anywhere.
 """
 
 import hashlib
 import hmac
+import json
 import os
 import re
 import secrets
@@ -53,27 +56,61 @@ class Anonymiser:
             return "staff"
         return self._student_tag(f"user:{user['id']}")
 
-    def scrub(self, text: str, users: Iterable[Mapping[str, Any]]) -> str:
-        """Replace known names with tags and drop email addresses. Best effort (ADR 0007)."""
-        replacements: dict[str, str] = {}
+    def people(self, users: Iterable[Mapping[str, Any]]) -> dict[str, str]:
+        """Name → tag for every named user, to extend the course-wide directory."""
+        return {
+            name: self.tag(user, anonymous=False, post_key="")
+            for user in users
+            if (name := (user.get("name") or "").strip())
+        }
+
+
+class Scrubber:
+    """Replace every known name with its tag and drop email addresses. Best effort (ADR 0007).
+
+    Built from the course-wide directory, not just the current thread's users: people are
+    often mentioned in threads they never posted in ("see Ada's notes").
+    """
+
+    def __init__(self, people: Mapping[str, str]) -> None:
+        self._full: list[tuple[re.Pattern[str], str]] = []
+        self._first: list[tuple[re.Pattern[str], str]] = []
         first_names: dict[str, str] = {}
-        for user in users:
-            name = (user.get("name") or "").strip()
-            if not name:
-                continue
-            tag = self.tag(user, anonymous=False, post_key="")
-            replacements[name] = tag
+        # Longest first, so "Ada Lovelace" is replaced before "Ada".
+        for name in sorted(people, key=len, reverse=True):
+            self._full.append((_word(name, re.IGNORECASE), people[name]))
             first = name.split()[0]
             if len(first) >= _MIN_FIRST_NAME and first != name:
-                first_names[first] = tag
-
-        text = _EMAIL.sub("[email]", text)
-        # Longest first, so "Ada Lovelace" is replaced before "Ada".
-        for name in sorted(replacements, key=len, reverse=True):
-            text = re.sub(
-                rf"(?<!\w){re.escape(name)}(?!\w)", replacements[name], text, flags=re.IGNORECASE
-            )
+                first_names.setdefault(first, people[name])
         for first in sorted(first_names, key=len, reverse=True):
             # Case-sensitive for first names alone: avoids hitting ordinary words like "will".
-            text = re.sub(rf"(?<!\w){re.escape(first)}(?!\w)", first_names[first], text)
+            self._first.append((_word(first, 0), first_names[first]))
+
+    def __call__(self, text: str) -> str:
+        text = _EMAIL.sub("[email]", text)
+        for pattern, tag in self._full + self._first:
+            text = pattern.sub(tag, text)
         return text
+
+
+def _word(text: str, flags: int) -> re.Pattern[str]:
+    return re.compile(rf"(?<!\w){re.escape(text)}(?!\w)", flags)
+
+
+def load_people(path: Path) -> dict[str, str]:
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not all(isinstance(v, str) for v in data.values()):
+        raise ValueError(f"{path} is not a name → tag mapping")
+    return data
+
+
+def save_people(path: Path, people: Mapping[str, str]) -> None:
+    """Write atomically with owner-only permissions: this file holds real names."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(dict(sorted(people.items())), f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)

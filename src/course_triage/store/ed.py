@@ -1,6 +1,7 @@
 """Ed threads and posts."""
 
 import sqlite3
+from collections.abc import Callable
 
 from course_triage.models import EdThread
 from course_triage.store.db import utc_now
@@ -60,3 +61,30 @@ def replace_thread(
         ).fetchone()
         db_ids[post.ed_id] = post_row["id"]
     return thread_id
+
+
+def rescrub(conn: sqlite3.Connection, course_id: int, scrub: Callable[[str], str]) -> int:
+    """Apply ``scrub`` to every stored title and body of a course; return rows changed.
+
+    Must run inside transaction().
+    """
+    if not conn.in_transaction:
+        raise RuntimeError("rescrub() must be called inside transaction()")
+    changed = 0
+    for row in conn.execute(
+        "SELECT id, title FROM ed_thread WHERE course_id = ?", (course_id,)
+    ).fetchall():
+        if (clean := scrub(row["title"])) != row["title"]:
+            conn.execute("UPDATE ed_thread SET title = ? WHERE id = ?", (clean, row["id"]))
+            changed += 1
+    for row in conn.execute(
+        """
+        SELECT p.id, p.body FROM ed_post p JOIN ed_thread t ON p.thread_id = t.id
+        WHERE t.course_id = ?
+        """,
+        (course_id,),
+    ).fetchall():
+        if (clean := scrub(row["body"])) != row["body"]:
+            conn.execute("UPDATE ed_post SET body = ? WHERE id = ?", (clean, row["id"]))
+            changed += 1
+    return changed
