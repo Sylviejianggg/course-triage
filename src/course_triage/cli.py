@@ -34,6 +34,8 @@ from course_triage.sources.ed.anonymise import (
 from course_triage.sources.ed.api import make_ed_api
 from course_triage.sources.ed.sync import sync_ed_course
 from course_triage.sources.http import AuthError, HttpError
+from course_triage.sources.transcripts import load_sources
+from course_triage.sources.transcripts.sync import sync_transcripts
 from course_triage.store import connect
 from course_triage.store.courses import ensure_course
 from course_triage.store.runs import finish_run, start_run
@@ -41,7 +43,7 @@ from course_triage.store.runs import finish_run, start_run
 EXIT_OK, EXIT_FAILED, EXIT_CONFIG, EXIT_LOGIN_EXPIRED = 0, 1, 2, 3
 
 
-def sync_sources(
+def sync_ed(
     conn: sqlite3.Connection,
     config: Config,
     env: dict[str, str],
@@ -71,6 +73,32 @@ def sync_sources(
                 f"{result.unchanged} unchanged"
                 + (f", {result.rescrubbed} re-scrubbed" if result.rescrubbed else "")
             )
+
+
+def sync_transcript_sources(conn: sqlite3.Connection, config: Config) -> None:
+    for source in load_sources(config):
+        for course in config.courses:
+            course_id = ensure_course(conn, course.code, course.term, course.title)
+            result = sync_transcripts(conn, source, course_id, course)
+            if result.new or result.existing or result.skipped:
+                print(
+                    f"Transcripts {course.code} ({source.name}): "
+                    f"{result.new} new, {result.existing} already imported"
+                )
+            for message in result.skipped:
+                print(f"  skipped {message}", file=sys.stderr)
+
+
+def sync_sources(
+    conn: sqlite3.Connection,
+    config: Config,
+    env: dict[str, str],
+    ed_transport: httpx.BaseTransport | None = None,
+    *,
+    full: bool = False,
+) -> None:
+    sync_ed(conn, config, env, ed_transport, full=full)
+    sync_transcript_sources(conn, config)
 
 
 def run_sync(

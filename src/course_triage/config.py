@@ -44,6 +44,11 @@ class Config:
     def db_path(self) -> Path:
         return self.data_dir / "triage.db"
 
+    @property
+    def inbox_dir(self) -> Path:
+        """Exported transcripts go here, one folder per course code (see folder_import)."""
+        return self.data_dir / "inbox"
+
 
 def _require(table: Mapping[str, Any], key: str, kind: type, where: str) -> Any:
     value = table.get(key)

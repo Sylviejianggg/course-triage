@@ -13,6 +13,7 @@ from course_triage.cli import (
     run_sync,
 )
 from course_triage.config import Config, Course, EdCourse
+from course_triage.demo.build import write_course
 from tests.sources.ed.fake_ed import COURSE_ID, FakeEd
 
 TOKEN = {"ED_API_TOKEN": "fake-token"}
@@ -82,3 +83,23 @@ def test_server_errors_fail_the_run(config: Config) -> None:
     fake.status = 404
     assert run_sync(config, TOKEN, ed_transport=fake.transport) == EXIT_FAILED
     assert runs(config)[0][0] == "failed"
+
+
+def test_sync_imports_transcripts_from_the_inbox(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = Config(data_dir=tmp_path / "data", courses=(Course("DEMO1000", "T1"),))
+    write_course(tmp_path / "demo")
+    inbox = config.inbox_dir / "DEMO1000"
+    inbox.mkdir(parents=True)
+    for name in ("w1l1.json", "w1l2.vtt"):
+        (inbox / name).write_bytes((tmp_path / "demo" / "transcripts" / name).read_bytes())
+    (inbox / "notes.txt").write_text("x")
+
+    # No Ed course configured, so no token is needed.
+    assert run_sync(config, {}) == EXIT_OK
+    out, err = capsys.readouterr()
+    assert "Transcripts DEMO1000 (folder_import): 2 new, 0 already imported" in out
+    assert "skipped DEMO1000/notes.txt" in err
+    assert run_sync(config, {}) == EXIT_OK
+    assert "0 new, 2 already imported" in capsys.readouterr().out

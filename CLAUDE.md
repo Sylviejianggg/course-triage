@@ -17,9 +17,9 @@
 ## 当前进度（2026-10-04）
 
 - **M1 完成**：骨架和隐私检查、SQLite store、只读限速 HTTP 客户端、Ed connector（已用真实数据验证）、DEMO1000 假课程
-- **下一步是 M2**：地图 pipeline。建议顺序：
-  1. `TranscriptSource` 接口 + `folder_import`（导入 Echo360 JSON / VTT，置信度 0–100 → 0–1 入库）。不需要 LLM
-  2. 字幕清洗：先用错音规则表做确定性替换，低置信度片段再交给 LLM。规则表放哪、怎么导入，要先问作者
+- **M2 进行中**：地图 pipeline。顺序：
+  1. ✅ `TranscriptSource` 接口 + `folder_import`：`data/inbox/<课程代码>/w<周>l<序号>.json|vtt`，文件留在原处，同一讲次 JSON 优先
+  2. 字幕清洗：先用错音规则表做确定性替换，低置信度片段再交给 LLM。作者已决定：错音表**导入一份到 `data/`**（v1.1 自学习要写表，vault 只读；结果可复现），不直接读 vault 路径。导入格式待定
   3. llm 模块：结构化输出、花费记录、cassette 录制回放（CI 不调用真实 API）。写代码前先用 `claude-api` skill 查最新的 SDK 用法
   4. § 分节 → 地图 + 依据列 + 原话引用 → 📌 本节要点（ADR 0011）
   5. 迁移 002：lecture_map、map_row、llm_call

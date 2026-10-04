@@ -16,6 +16,10 @@ dependencies = [
 [project.scripts]
 course-triage = "course_triage.cli:main"
 
+# Transcript sources (ADR 0003). Plugins in other packages register under the same group.
+[project.entry-points."course_triage.transcript_sources"]
+folder_import = "course_triage.sources.transcripts.folder_import:FolderImport"
+
 [dependency-groups]
 dev = [
     "mypy>=1.18",
