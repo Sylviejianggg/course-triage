@@ -1,0 +1,67 @@
+# Course Triage
+
+把分散的课程材料（讨论区、录播字幕、讲义）变成**讲次地图**：每一段课的优先级（🔴 重点 / 🟡 了解 / ⚪ 低优先）、
+判断依据、去哪学，输出到 Obsidian。地图是**预测**，帮学生决定先学什么、后学什么，不代替系统学习。
+
+这是作者的简历项目，**每个设计决定作者都要能在面试里讲清楚为什么**。
+
+## 新对话先读
+
+1. **`private/会话交接.md`**（如果存在）：私有的进展和背景，仓库里不能写的都在那里
+2. `docs/01-设计.md`：设计，§13 里程碑、§15 路线图和非目标
+3. `docs/adr/`：每个决定的理由（0001–0013）
+4. `docs/02-数据模型.md`：schema 和关键约束
+
+`docs/00-交接文档.md` 和 `private/` 都是私有的（已 gitignore），永远不要提交。
+
+## 当前进度（2026-10-04）
+
+- **M1 完成**：骨架和隐私检查、SQLite store、只读限速 HTTP 客户端、Ed connector（已用真实数据验证）、DEMO1000 假课程
+- **下一步是 M2**：地图 pipeline。建议顺序：
+  1. `TranscriptSource` 接口 + `folder_import`（导入 Echo360 JSON / VTT，置信度 0–100 → 0–1 入库）。不需要 LLM
+  2. 字幕清洗：先用错音规则表做确定性替换，低置信度片段再交给 LLM。规则表放哪、怎么导入，要先问作者
+  3. llm 模块：结构化输出、花费记录、cassette 录制回放（CI 不调用真实 API）。写代码前先用 `claude-api` skill 查最新的 SDK 用法
+  4. § 分节 → 地图 + 依据列 + 原话引用 → 📌 本节要点（ADR 0011）
+  5. 迁移 002：lecture_map、map_row、llm_call
+- **开始调用 LLM 之前**：作者需要自己开 Anthropic API key 并设 $30 月度上限，自己放进 `.env`
+
+## 和作者一起工作的约定
+
+- 用中文交流。作者做决定：拿不准的地方先给建议和理由，再问，不替作者拍板
+- **小步走**：每做完一步就停下来，讲清楚做了什么、为什么，然后问要不要继续
+- **原则 6：不为用而用**。每个技术选择都要能用项目需求解释；需要的时候再加
+- **凭据**：永远不读、不打印 token。需要时让作者自己放进 `.env`，只用计数确认"有值"
+- **真实平台**：对 Ed 等真实平台发请求之前先问；审计真实数据时只输出计数和字段名，不输出内容和人名
+- **不改原型**：Obsidian vault 里的 v0 学习系统只读（规则文件可以读，课程材料不读）
+- **红线**（设计文档 §9）：不碰计分的 quiz 和作业；只读；限速；仓库里没有任何课程材料；隐私信息不入库
+
+## 代码约定
+
+- 所有 SQL 只在 `src/course_triage/store/`；schema 变更写成新的编号迁移 `migrations/NNN_*.sql`
+- 所有网络请求必须经过 `sources/http.py` 的 `ReadOnlyClient`；每个数据源声明域名白名单，并在模块里限制可访问的路径
+- 每个处理单元（一个帖子、一份字幕）一个事务；写入函数要求在 `transaction()` 里调用
+- 时间统一存 UTC 文本 `YYYY-MM-DDTHH:MM:SSZ`
+- 假数据只放在 `tests/` 和 `src/course_triage/demo/`；假 UUID 必须以 `00000000-` 开头
+- 隐私检查误报时，在那一行加 `privacy-check: ignore`（测试里用常量集中放置）
+- 新的防线要做**反向验证**：临时去掉防线，确认对应测试会失败
+- commit 信息用英文，结尾带 `Co-Authored-By` 行；推送后在后台等 CI 结果并报告
+
+## 常用命令
+
+```bash
+uv sync                                   # 安装依赖
+uv run pytest -q                          # 测试
+uv run mypy && uv run ruff check . && uv run ruff format --check .
+uv run pre-commit run --all-files         # 隐私检查、gitleaks、lint
+uv run course-triage sync [--full]        # 同步（需要 config.local.toml 和 .env）
+uv run python -m course_triage.demo.build OUT_DIR   # 生成 DEMO1000 字幕和答案键
+uv run python scripts/ed_probe.py         # 检查真实 Ed API 字段（只打印字段名）
+```
+
+## 踩过的坑
+
+- `astral-sh/setup-uv` 没有 `v10` 这种主版本标签，CI 里要写完整版本号
+- ruff format 会格式化 markdown 文件里的 Python 代码块
+- macOS 上没有 `python` 命令，pre-commit 的本地 hook 要用 `language: python`
+- SQLite 默认不检查外键、默认是动态类型：每个连接都要 `PRAGMA foreign_keys = ON`，所有表都用 `STRICT`
+- 匿名化不能只用假数据验证：真实数据里有"提到了但没发过言的人"（ADR 0007 修订）
