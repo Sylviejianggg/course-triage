@@ -1,0 +1,73 @@
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from course_triage.store import connect, migrate, schema_version, transaction
+from course_triage.store import db as db_module
+from course_triage.store.db import Migration, load_migrations
+
+
+def table_names(conn: sqlite3.Connection) -> set[str]:
+    rows = conn.execute("SELECT name FROM sqlite_schema WHERE type = 'table'").fetchall()
+    return {row["name"] for row in rows}
+
+
+def test_connect_applies_all_migrations(conn: sqlite3.Connection) -> None:
+    assert schema_version(conn) == len(load_migrations())
+    assert {"course", "lecture", "transcript", "segment", "ed_thread", "ed_post", "run"} <= (
+        table_names(conn)
+    )
+
+
+def test_reconnecting_is_a_no_op(db_path: Path) -> None:
+    connect(db_path).close()
+    conn = connect(db_path)
+    assert schema_version(conn) == len(load_migrations())
+
+
+def test_foreign_keys_are_enforced(conn: sqlite3.Connection) -> None:
+    with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+        conn.execute("INSERT INTO lecture (course_id, week, seq) VALUES (999, 1, 1)")
+
+
+def test_strict_tables_reject_wrong_types(conn: sqlite3.Connection) -> None:
+    conn.execute("INSERT INTO course (code, term) VALUES ('DEMO1000', 'T1')")
+    with pytest.raises(sqlite3.IntegrityError, match="cannot store TEXT value in INTEGER"):
+        conn.execute("INSERT INTO lecture (course_id, week, seq) VALUES (1, 'one', 1)")
+
+
+def test_refuses_database_newer_than_code(conn: sqlite3.Connection) -> None:
+    conn.execute("PRAGMA user_version = 999")
+    with pytest.raises(RuntimeError, match="newer than this code"):
+        migrate(conn)
+
+
+def test_failed_migration_rolls_back_completely(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broken = [
+        Migration(1, "001_broken.sql", "CREATE TABLE good (x INTEGER);\nNOT VALID SQL;"),
+    ]
+    monkeypatch.setattr(db_module, "load_migrations", lambda: broken)
+    conn = sqlite3.connect(tmp_path / "broken.db", autocommit=True)
+    conn.row_factory = sqlite3.Row
+    with pytest.raises(sqlite3.OperationalError):
+        migrate(conn)
+    assert schema_version(conn) == 0
+    assert "good" not in table_names(conn)
+    assert not conn.in_transaction
+
+
+def test_transaction_commits(conn: sqlite3.Connection) -> None:
+    with transaction(conn):
+        conn.execute("INSERT INTO course (code, term) VALUES ('DEMO1000', 'T1')")
+    assert conn.execute("SELECT count(*) FROM course").fetchone()[0] == 1
+
+
+def test_transaction_rolls_back_on_error(conn: sqlite3.Connection) -> None:
+    with pytest.raises(ZeroDivisionError), transaction(conn):
+        conn.execute("INSERT INTO course (code, term) VALUES ('DEMO1000', 'T1')")
+        _ = 1 / 0
+    assert conn.execute("SELECT count(*) FROM course").fetchone()[0] == 0
+    assert not conn.in_transaction
