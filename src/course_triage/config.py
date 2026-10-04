@@ -49,6 +49,11 @@ class Config:
         """Exported transcripts go here, one folder per course code (see folder_import)."""
         return self.data_dir / "inbox"
 
+    @property
+    def asr_rules_path(self) -> Path:
+        """ASR correction rules (ADR 0014). Optional; never committed."""
+        return self.data_dir / "asr_corrections.toml"
+
 
 def _require(table: Mapping[str, Any], key: str, kind: type, where: str) -> Any:
     value = table.get(key)

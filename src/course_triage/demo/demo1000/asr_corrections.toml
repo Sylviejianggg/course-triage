@@ -1,0 +1,66 @@
+# DEMO1000 ASR correction rules: an example of data/asr_corrections.toml (ADR 0014).
+#
+# replace: safe to fix everywhere.
+# hint:    a mishearing that is also real English. Not replaced; the segment goes to the LLM.
+
+[[rule]]
+heard = "I lock"
+meant = "iloc"
+mode = "replace"
+
+[[rule]]
+heard = "read CSV"
+meant = "read_csv"
+mode = "replace"
+
+[[rule]]
+heard = "pass dates"
+meant = "parse_dates"
+mode = "replace"
+
+[[rule]]
+heard = "df dot head"
+meant = "df.head()"
+mode = "replace"
+
+[[rule]]
+heard = "df dot info"
+meant = "df.info()"
+mode = "replace"
+
+[[rule]]
+heard = "df dot shape"
+meant = "df.shape"
+mode = "replace"
+
+[[rule]]
+heard = "is NA"
+meant = "isna"
+mode = "replace"
+
+[[rule]]
+heard = "fill in a"
+meant = "fillna"
+mode = "replace"
+
+[[rule]]
+heard = "group buy"
+meant = "groupby"
+mode = "replace"
+courses = ["DEMO1000"]
+
+# Real words: "lock the door", "naan bread", "drop in a value".
+[[rule]]
+heard = "lock"
+meant = "loc"
+mode = "hint"
+
+[[rule]]
+heard = "naan"
+meant = "NaN"
+mode = "hint"
+
+[[rule]]
+heard = "drop in a"
+meant = "dropna"
+mode = "hint"
