@@ -1,0 +1,108 @@
+week = 1
+seq = 1
+title = "Loading and inspecting data"
+starts_at = "2026-02-16T10:00:00+11:00"
+
+[[section]]
+title = "Welcome"
+level = "white"
+basis = "inferred"
+where = "none"
+key_quote = "caught in the rain"
+lines = [
+  "Okay, good morning everyone, can you hear me at the back?",
+  "Great. Welcome to DEMO1000, Introduction to Data Wrangling.",
+  "Before we start, did anyone else get caught in the rain this morning? I'm still drying out.",
+  "Q: Will the slides be uploaded after the lecture?",
+  "Yes, the slides go up on the course page after every lecture.",
+]
+
+[[section]]
+title = "How the course is assessed"
+level = "yellow"
+basis = "assessment_info"
+where = "this_row"
+key_quote = "it is a hurdle"
+lines = [
+  "Let me go through how the course is assessed.",
+  "There is a quiz every week, and it closes on Wednesday at eleven fifty nine in the morning.",
+  "The final exam is worth sixty percent, and it is a hurdle, you need forty percent of the exam to pass the course.",
+  "All of this is in the course outline, so please read it this week.",
+]
+
+[[section]]
+title = "Reading a CSV file"
+level = "red"
+basis = "practice_lab"
+where = "slides:2"
+key_quote = "in lab one you will load"
+lines = [
+  "So let's load our first data set. We use pandas, and the function is {read CSV|read_csv|52}.",
+  "You give it a path, and it gives you back a data frame.",
+  "In lab one you will load the cafe sales file this way, so make sure you can do it without looking.",
+  "By default the first row of the file becomes the column names.",
+]
+
+[[section]]
+title = "Looking at the data first"
+level = "yellow"
+basis = "inferred"
+where = "slides:3"
+key_quote = "just know these exist"
+lines = [
+  "Once it is loaded, look at it before you do anything else.",
+  "{df dot head|df.head()|63} shows the first five rows, and {df dot info|df.info()|61} shows the types and how many values are missing.",
+  "Describe gives you quick statistics for the numeric columns.",
+  "You don't need to memorise every option here, just know these exist.",
+]
+
+[[section]]
+title = "Dates stay as text unless parsed"
+level = "red"
+basis = "lecturer_quote"
+where = "slides:4"
+key_quote = "catches people every single year"
+lines = [
+  "Now, dates. This one catches people every single year.",
+  "When you read a CSV, a date column stays as plain text unless you ask pandas to parse it.",
+  "So you pass {pass dates|parse_dates|38} with the name of the column.",
+  "If you forget, sorting by date sorts the text alphabetically, and your answer will be wrong.",
+]
+
+[[section]]
+title = "Selecting rows: loc and iloc"
+level = "red"
+basis = "past_exam"
+where = "slides:5"
+key_quote = "last year's exam had a question"
+lines = [
+  "Next, selecting rows. There are two ways, {lock|loc|94} and {I lock|iloc|61}.",
+  "{lock|loc|95} uses the labels, {I lock|iloc|58} uses the positions, zero, one, two and so on.",
+  "Last year's exam had a question that only made sense if you knew this difference.",
+  "And note that with {lock|loc|94}, the end of a slice is included. With {I lock|iloc|60}, it is not.",
+]
+
+[[section]]
+title = "Question: Excel files"
+level = "yellow"
+basis = "inferred"
+where = "this_row"
+key_quote = "every data set will be CSV"
+lines = [
+  "Q: Can we use read Excel instead if the data is in a spreadsheet?",
+  "Yes, read Excel works the same way, but you need an extra package installed.",
+  "In this course every data set will be CSV, so don't worry about it.",
+]
+
+[[section]]
+title = "Check the shape around every row change"
+level = "red"
+basis = "lecturer_quote"
+where = "this_row"
+key_quote = "this will be on the final"
+lines = [
+  "One last thing, and it is not on the slides.",
+  "Before and after any operation that changes the rows, check {df dot shape|df.shape|57}.",
+  "If the number of rows changes and you did not expect it, stop and find out why.",
+  "I mean it, this will be on the final. Okay, see you on Thursday.",
+]

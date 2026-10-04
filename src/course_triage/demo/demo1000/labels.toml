@@ -1,0 +1,38 @@
+# What was examined, recorded after each assessment: topic names only, never the questions.
+# Each label points at the lecture section that taught it, for layer-2 evaluation.
+
+[[label]]
+assessment = "Quiz 1"
+topic = "parse dates when reading a CSV"
+lecture = "w1l1"
+section = 5
+
+[[label]]
+assessment = "Quiz 1"
+topic = "read_csv returns a DataFrame"
+lecture = "w1l1"
+section = 3
+
+[[label]]
+assessment = "Final exam"
+topic = "loc includes the end of a slice, iloc does not"
+lecture = "w1l1"
+section = 6
+
+[[label]]
+assessment = "Final exam"
+topic = "dropna returns a new frame"
+lecture = "w1l2"
+section = 4
+
+[[label]]
+assessment = "Final exam"
+topic = "mean skips missing values"
+lecture = "w1l2"
+section = 5
+
+[[label]]
+assessment = "Final exam"
+topic = "check the shape after row-changing operations"
+lecture = "w1l1"
+section = 8

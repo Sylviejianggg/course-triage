@@ -1,0 +1,7 @@
+# DEMO1000 — a fake course for tests and the offline demo. Everything here is invented.
+code = "DEMO1000"
+term = "T1"
+title = "Introduction to Data Wrangling"
+
+# Lecture scripts, in teaching order. Each has a matching slides file.
+lectures = ["w1l1", "w1l2"]

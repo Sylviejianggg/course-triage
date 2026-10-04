@@ -1,0 +1,104 @@
+week = 1
+seq = 2
+title = "Missing values"
+starts_at = "2026-02-19T10:00:00+11:00"
+
+[[section]]
+title = "Recap"
+level = "white"
+basis = "inferred"
+where = "none"
+key_quote = "last time we loaded data"
+lines = [
+  "Okay, let's get started. Last time we loaded data and looked at it.",
+  "We also talked about dates, and I can see from the quiz that a few of you already got bitten.",
+]
+
+[[section]]
+title = "What a missing value is"
+level = "red"
+basis = "practice_lab"
+where = "slides:2"
+key_quote = "integer column with one missing value turns into floats"
+lines = [
+  "Today is all about missing values. In pandas a missing value is {naan|NaN|93}, which stands for not a number.",
+  "It shows up when a cell in the file is empty.",
+  "{naan|NaN|92} is a float, so an integer column with one missing value turns into floats.",
+  "You will see this in lab two, so watch for it.",
+]
+
+[[section]]
+title = "Counting missing values"
+level = "yellow"
+basis = "inferred"
+where = "slides:3"
+key_quote = "first thing to run"
+lines = [
+  "To find them, use {is NA|isna|55}, it gives you True where the value is missing.",
+  "Chain it with sum and you get the number of missing values in each column.",
+  "That's the first thing to run on any new data set.",
+]
+
+[[section]]
+title = "dropna returns a new frame"
+level = "red"
+basis = "lecturer_quote"
+where = "slides:4"
+key_quote = "this will be on the final"
+lines = [
+  "If you decide to remove the rows with missing values, use {drop in a|dropna|47}.",
+  "Here is the trap. {drop in a|dropna|44} does not change your data frame. It gives you a new one.",
+  "If you don't assign the result back, nothing happens, and you will wonder why.",
+  "This will be on the final, I promise you.",
+]
+
+[[section]]
+title = "Filling missing values"
+level = "red"
+basis = "past_exam"
+where = "slides:5"
+key_quote = "the past exam asked exactly this"
+lines = [
+  "The other option is to fill them in, with {fill in a|fillna|46}.",
+  "A common choice is to fill with the mean of the column.",
+  "Remember, the mean skips missing values by default, so it is the mean of the values you actually have.",
+  "The past exam asked exactly this, what the mean is when some values are missing.",
+]
+
+[[section]]
+title = "Assignment 1"
+level = "red"
+basis = "assessment_info"
+where = "none"
+graded = true
+key_quote = "deciding that is the point of the task"
+lines = [
+  "Now a few words about Assignment one, which is due in week four.",
+  "In task two you will clean the bike hire data set and report how many trips are left.",
+  "I won't tell you which rows to drop, deciding that is the point of the task.",
+  "Read the specification carefully, especially the part about duplicate trips.",
+]
+
+[[section]]
+title = "A story"
+level = "white"
+basis = "inferred"
+where = "none"
+key_quote = "first job"
+lines = [
+  "Quick story. In my first job I deleted half a customer table because of one missing value.",
+  "My manager was very calm about it, which was somehow worse.",
+  "Anyway, that is why I care about this so much.",
+]
+
+[[section]]
+title = "Next week: groupby"
+level = "yellow"
+basis = "inferred"
+where = "slides:6"
+key_quote = "summarise by category"
+lines = [
+  "Next week we start {group buy|groupby|91}, which lets you summarise by category.",
+  "For example, total sales for each cafe.",
+  "Have a look at the slides before Monday if you can. Okay, thanks everyone.",
+]
