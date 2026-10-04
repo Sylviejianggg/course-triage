@@ -29,6 +29,7 @@ def rules(findings: list[Finding]) -> list[str]:
         "private/notes.md",
         "evals/reference/week2.md",
         "docs/00-handover.md",
+        "config.local.toml",
         "notes/lecture.vtt",
         "slides/Week1.PDF",
         "lab.ipynb",

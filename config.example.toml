@@ -1,0 +1,17 @@
+# Copy to config.local.toml (gitignored) and replace the fake course with your own.
+# Real course ids belong only in config.local.toml, never in this file.
+
+# Where the database and other local state live. Relative to this file. Gitignored.
+data_dir = "data"
+
+[ed]
+api_base = "https://edstem.org/api"
+min_interval_s = 1.0   # seconds between requests; be gentle
+
+[[courses]]
+code = "DEMO1000"
+term = "T1"
+title = "Introduction to Data Wrangling"
+
+  [courses.ed]
+  course_id = 1000

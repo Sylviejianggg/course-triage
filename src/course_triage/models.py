@@ -35,3 +35,29 @@ class RunStatus(StrEnum):
     SUCCEEDED = "succeeded"
     FAILED = "failed"
     LOGIN_EXPIRED = "login_expired"
+
+
+THREAD_KINDS = ("announcement", "question", "post")
+POST_KINDS = ("body", "answer", "comment")
+
+
+@dataclass(frozen=True, slots=True)
+class EdPost:
+    """One post in a thread, already anonymised: ``author`` is 'staff' or 'student-<8 hex>'."""
+
+    ed_id: int
+    parent_ed_id: int | None  # only comments have a parent
+    kind: str  # one of POST_KINDS
+    author: str
+    body: str  # markdown
+    created_at: str  # ISO 8601 UTC
+
+
+@dataclass(frozen=True, slots=True)
+class EdThread:
+    ed_id: int
+    kind: str  # one of THREAD_KINDS
+    category: str
+    title: str
+    created_at: str
+    posts: tuple[EdPost, ...]  # parents always come before their children

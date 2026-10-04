@@ -1,0 +1,114 @@
+"""User configuration (config.local.toml) and secrets (.env).
+
+Real course ids live only in the gitignored config.local.toml; the repository ships
+config.example.toml with the fake DEMO1000 course (ADR 0008).
+"""
+
+import os
+import tomllib
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+DEFAULT_CONFIG = Path("config.local.toml")
+DEFAULT_ENV = Path(".env")
+SECRET_NAMES = ("ANTHROPIC_API_KEY", "ED_API_TOKEN")
+
+
+class ConfigError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class EdCourse:
+    course_id: int
+
+
+@dataclass(frozen=True)
+class Course:
+    code: str
+    term: str
+    title: str = ""
+    ed: EdCourse | None = None
+
+
+@dataclass(frozen=True)
+class Config:
+    data_dir: Path
+    courses: tuple[Course, ...]
+    ed_api_base: str = "https://edstem.org/api"
+    ed_min_interval_s: float = 1.0
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "triage.db"
+
+
+def _require(table: Mapping[str, Any], key: str, kind: type, where: str) -> Any:
+    value = table.get(key)
+    if not isinstance(value, kind) or isinstance(value, bool):
+        raise ConfigError(f"{where}.{key} must be a {kind.__name__}")
+    return value
+
+
+def parse_config(raw: Mapping[str, Any], base_dir: Path) -> Config:
+    courses = []
+    for i, entry in enumerate(raw.get("courses", [])):
+        where = f"courses[{i}]"
+        ed = None
+        if "ed" in entry:
+            ed = EdCourse(course_id=_require(entry["ed"], "course_id", int, f"{where}.ed"))
+        courses.append(
+            Course(
+                code=_require(entry, "code", str, where),
+                term=_require(entry, "term", str, where),
+                title=entry.get("title", ""),
+                ed=ed,
+            )
+        )
+    data_dir = Path(raw.get("data_dir", "data"))
+    ed = raw.get("ed", {})
+    min_interval = ed.get("min_interval_s", 1.0)
+    if (
+        not isinstance(min_interval, int | float)
+        or isinstance(min_interval, bool)
+        or min_interval < 0
+    ):
+        raise ConfigError("ed.min_interval_s must be a non-negative number")
+    return Config(
+        data_dir=data_dir if data_dir.is_absolute() else base_dir / data_dir,
+        courses=tuple(courses),
+        ed_api_base=ed.get("api_base", "https://edstem.org/api"),
+        ed_min_interval_s=float(min_interval),
+    )
+
+
+def load_config(path: Path = DEFAULT_CONFIG) -> Config:
+    if not path.is_file():
+        raise ConfigError(f"{path} not found; copy config.example.toml to {path} and edit it")
+    with path.open("rb") as f:
+        raw = tomllib.load(f)
+    return parse_config(raw, path.resolve().parent)
+
+
+def load_env(path: Path = DEFAULT_ENV) -> dict[str, str]:
+    """Read KEY=VALUE lines from .env. Environment variables override SECRET_NAMES."""
+    values: dict[str, str] = {}
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, value = line.split("=", 1)
+                values[key.strip()] = value.strip().strip("\"'")
+    for name in SECRET_NAMES:
+        if os.environ.get(name):
+            values[name] = os.environ[name]
+    return values
+
+
+def require_secret(env: Mapping[str, str], name: str) -> str:
+    value = env.get(name, "")
+    if not value:
+        raise ConfigError(f"{name} is not set; add it to .env (see .env.example)")
+    return value

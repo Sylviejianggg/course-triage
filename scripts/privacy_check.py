@@ -22,7 +22,7 @@ from pathlib import Path
 IGNORE_MARKER = "privacy-check: ignore"
 DENYLIST_FILE = Path("private/denylist.txt")
 
-BLOCKED_PREFIXES = ("data/", "private/", "evals/reference/", "docs/00-")
+BLOCKED_PREFIXES = ("data/", "private/", "evals/reference/", "docs/00-", "config.local.toml")
 BLOCKED_SUFFIXES = (".vtt", ".srt", ".pdf", ".pptx", ".ipynb", ".zip")
 FAKE_DATA_DIRS = ("tests/fixtures/", "src/course_triage/demo/")
 
