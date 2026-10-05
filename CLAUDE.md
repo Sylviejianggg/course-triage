@@ -19,10 +19,10 @@
 - **M1 完成**：骨架和隐私检查、SQLite store、只读限速 HTTP 客户端、Ed connector（已用真实数据验证）、DEMO1000 假课程
 - **M2 进行中**：地图 pipeline。顺序：
   1. ✅ `TranscriptSource` 接口 + `folder_import`：`data/inbox/<课程代码>/w<周>l<序号>.json|vtt`，文件留在原处，同一讲次 JSON 优先
-  2. 字幕清洗：先用错音规则表做确定性替换，低置信度片段再交给 LLM。作者已决定：错音表**导入一份到 `data/`**（v1.1 自学习要写表，vault 只读；结果可复现），不直接读 vault 路径。导入格式待定
-  3. llm 模块：结构化输出、花费记录、cassette 录制回放（CI 不调用真实 API）。写代码前先用 `claude-api` skill 查最新的 SDK 用法
+  2. 字幕清洗：✅ 确定性部分（ADR 0014：replace / hint 两类规则，`data/asr_corrections.toml`，作者在审核转换结果）。低置信度和命中 hint 的片段交给 LLM，在第 4 步接上
+  3. ✅ llm 模块（ADR 0006 修订）：结构化输出自己校验、`llm_call` 花费记录（迁移 002）、本地月度预算、cassette（replay / record / auto）
   4. § 分节 → 地图 + 依据列 + 原话引用 → 📌 本节要点（ADR 0011）
-  5. 迁移 002：lecture_map、map_row、llm_call
+  5. 迁移 003：lecture_map、map_row
 - **开始调用 LLM 之前**：作者需要自己开 Anthropic API key 并设 $30 月度上限，自己放进 `.env`
 
 ## 和作者一起工作的约定
