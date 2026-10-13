@@ -133,3 +133,24 @@ def unmapped_transcripts(conn: sqlite3.Connection, course_id: int) -> list[tuple
         (course_id,),
     ).fetchall()
     return [(row["transcript_id"], row["week"], row["seq"]) for row in rows]
+
+
+def mapped_lectures(conn: sqlite3.Connection, course_id: int) -> list[tuple[int, int, int, str]]:
+    """(transcript id, week, seq, title) of each lecture whose newest transcript has a map."""
+    rows = conn.execute(
+        """
+        SELECT t.id AS transcript_id, l.week, l.seq, l.title
+        FROM lecture AS l
+        JOIN transcript AS t ON t.id = (
+            SELECT id FROM transcript
+            WHERE lecture_id = l.id
+            ORDER BY imported_at DESC, id DESC
+            LIMIT 1
+        )
+        WHERE l.course_id = ?
+          AND EXISTS (SELECT 1 FROM lecture_map AS m WHERE m.transcript_id = t.id)
+        ORDER BY l.week, l.seq
+        """,
+        (course_id,),
+    ).fetchall()
+    return [(r["transcript_id"], r["week"], r["seq"], r["title"]) for r in rows]

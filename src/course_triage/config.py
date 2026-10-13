@@ -39,6 +39,12 @@ class Config:
     courses: tuple[Course, ...]
     ed_api_base: str = "https://edstem.org/api"
     ed_min_interval_s: float = 1.0
+    output: Path | None = None  # None: <data_dir>/out (ADR 0017)
+
+    @property
+    def output_dir(self) -> Path:
+        """Where the rendered markdown goes; may be an Obsidian vault folder."""
+        return self.output if self.output is not None else self.data_dir / "out"
 
     @property
     def db_path(self) -> Path:
@@ -91,12 +97,20 @@ def parse_config(raw: Mapping[str, Any], base_dir: Path) -> Config:
         or min_interval < 0
     ):
         raise ConfigError("ed.min_interval_s must be a non-negative number")
+    output = raw.get("output_dir")
+    if output is not None and not isinstance(output, str):
+        raise ConfigError("output_dir must be a path")
     return Config(
+        output=None if output is None else _resolve(Path(output).expanduser(), base_dir),
         data_dir=data_dir if data_dir.is_absolute() else base_dir / data_dir,
         courses=tuple(courses),
         ed_api_base=ed.get("api_base", "https://edstem.org/api"),
         ed_min_interval_s=float(min_interval),
     )
+
+
+def _resolve(path: Path, base_dir: Path) -> Path:
+    return path if path.is_absolute() else base_dir / path
 
 
 def load_config(path: Path = DEFAULT_CONFIG) -> Config:

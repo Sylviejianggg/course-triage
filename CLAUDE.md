@@ -10,7 +10,7 @@
 
 1. **`private/会话交接.md`**（如果存在）：私有的进展和背景，仓库里不能写的都在那里
 2. `docs/01-设计.md`：设计，§13 里程碑、§15 路线图和非目标
-3. `docs/adr/`：每个决定的理由（0001–0016）
+3. `docs/adr/`：每个决定的理由（0001–0017）
 4. `docs/02-数据模型.md`：schema 和关键约束
 
 `docs/00-交接文档.md` 和 `private/` 都是私有的（已 gitignore），永远不要提交。
@@ -36,7 +36,10 @@
      迁移 006 有 trigger）；✅ 7b `course-triage notes` + `pipelines/index.py`（索引，纯代码）；✅ 7c DEMO1000 真实调用
      （2026-10-14）：概念召回 22/22、正课全覆盖、引用全部核对通过、模型没写任何 graded 内容；两节 $0.04。
      第一版把"地图说……"写进了笔记，课程安排里也混进了"会考"→ 改了 prompt，并加了程序检查（`meta_problems`）
-- **M2 完成（2026-10-14）**。下一步 M3：第 1 / 3 层评测（答案键允许多个依据）、`demo` 命令、Obsidian 渲染、按课表运行。
+- **M2 完成（2026-10-14）**。
+- **M3 进行中**：✅ Obsidian 渲染（ADR 0017：`renderers/obsidian.py`、`course-triage render`、`output_dir`，改过的文件不覆盖；
+  样例在 `examples/DEMO1000/`，来自 2026-10-14 的真实调用）。待做：第 1 / 3 层评测（答案键允许多个依据）、`demo` 命令
+  （DEMO cassette 进仓库，CI 检查样例和代码一致）、按课表运行
   还没做：LLM 清洗可疑片段（ADR 0014，原第 2 步的后半）；用一节真实的课校准 token 和花费、检查 Echo360 字幕的标点和 pypdf 的效果
      （DEMO1000 剧本已有 `kind` 和 `concepts`）
 - **API key**：作者已放进 `.env`（Console 余额 $5，不开自动充值）。真实调用之前仍然先问作者
@@ -74,6 +77,7 @@ uv run course-triage sync [--full]        # 同步（需要 config.local.toml �
 uv run course-triage segment [--mode replay|record|auto] [--model ID]   # 新字幕分节（auto/record 会花钱）
 uv run course-triage map [--mode replay|record|auto] [--model ID]       # 已分节的课做地图（auto/record 会花钱）
 uv run course-triage notes [--mode replay|record|auto] [--model ID]     # 有地图的课写笔记（auto/record 会花钱）
+uv run course-triage render                                              # 渲染成 markdown（不调 LLM）
 uv run python -m course_triage.demo.build OUT_DIR   # 生成 DEMO1000 字幕和答案键
 uv run python scripts/ed_probe.py         # 检查真实 Ed API 字段（只打印字段名）
 ```

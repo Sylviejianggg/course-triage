@@ -1,0 +1,14 @@
+# Examples
+
+What Course Triage produces, for the fake course DEMO1000 (all content written for this project;
+see `src/course_triage/demo/demo1000/`).
+
+| File | What it is |
+|---|---|
+| [`DEMO1000/w1l1-map.md`](DEMO1000/w1l1-map.md), [`w1l2-map.md`](DEMO1000/w1l2-map.md) | Lecture maps: a priority for every §, why, where to study it, and 📌 key points |
+| [`DEMO1000/w1l1-notes.md`](DEMO1000/w1l1-notes.md), [`w1l2-notes.md`](DEMO1000/w1l2-notes.md) | Lecture notes: every knowledge point, in lecture order |
+| [`DEMO1000/index.md`](DEMO1000/index.md) | Knowledge index of the course |
+
+Generated on 2026-10-14 by live calls to `claude-sonnet-5-5` (segment, map, notes: about $0.10
+for both lectures), then `course-triage render`. Lecture 2 explains a graded assignment: its
+section appears only as a timestamp.

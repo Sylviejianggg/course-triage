@@ -31,12 +31,21 @@ from course_triage.llm import BudgetExceeded, LlmAuthError, LlmClient, LlmError,
 from course_triage.llm.models import model_info
 from course_triage.models import LEVELS, SECTION_KINDS, RunStatus
 from course_triage.pipelines.clean import Cleaner, Rule, load_rules
+from course_triage.pipelines.index import knowledge_index
 from course_triage.pipelines.map import DEFAULT_MODEL as MAP_MODEL
 from course_triage.pipelines.map import map_transcript
 from course_triage.pipelines.notes import DEFAULT_MODEL as NOTES_MODEL
 from course_triage.pipelines.notes import coverage_gaps, notes_transcript
 from course_triage.pipelines.segment import DEFAULT_MODEL as SEGMENT_MODEL
 from course_triage.pipelines.segment import segment_transcript
+from course_triage.renderers.obsidian import (
+    Lecture,
+    Written,
+    render_index,
+    render_map,
+    render_notes,
+    write_file,
+)
 from course_triage.sources.ed.anonymise import (
     Anonymiser,
     load_or_create_salt,
@@ -52,10 +61,10 @@ from course_triage.sources.transcripts.sync import sync_transcripts
 from course_triage.store import connect
 from course_triage.store.courses import ensure_course
 from course_triage.store.llm_calls import run_spend
-from course_triage.store.maps import unmapped_transcripts
-from course_triage.store.notes import unnoted_transcripts
+from course_triage.store.maps import map_of, mapped_lectures, unmapped_transcripts
+from course_triage.store.notes import notes_of, unnoted_transcripts
 from course_triage.store.runs import finish_run, start_run
-from course_triage.store.sections import unsegmented_transcripts
+from course_triage.store.sections import sections_of, unsegmented_transcripts
 
 EXIT_OK, EXIT_FAILED, EXIT_CONFIG, EXIT_LOGIN_EXPIRED = 0, 1, 2, 3
 
@@ -380,6 +389,72 @@ def run_notes(
     )
 
 
+def render_course(
+    conn: sqlite3.Connection, config: Config, code: str, course_id: int
+) -> Counter[str]:
+    """Write a course's maps, notes and index; return how many files ended up in each state."""
+    folder = config.output_dir / code
+    done: Counter[str] = Counter()
+
+    def write(name: str, lecture: Lecture | None, kind: str, body: str) -> None:
+        status = write_file(folder / name, lecture, code, kind, body)
+        done[status] += 1
+        if status in (Written.EDITED, Written.FOREIGN):
+            print(f"  {status} {code}/{name}", file=sys.stderr)
+
+    for transcript_id, week, seq, title in mapped_lectures(conn, course_id):
+        lecture = Lecture(code, week, seq, title)
+        sections = sections_of(conn, transcript_id)
+        mapped = map_of(conn, transcript_id)
+        assert mapped is not None
+        rows, key_points = mapped
+        logistics, points = notes_of(conn, transcript_id) or ([], [])
+        write(
+            f"{lecture.key}-map.md",
+            lecture,
+            "map",
+            render_map(lecture, sections, rows, key_points, points),
+        )
+        if points:
+            write(
+                f"{lecture.key}-notes.md",
+                lecture,
+                "notes",
+                render_notes(lecture, sections, rows, logistics, points),
+            )
+    if entries := knowledge_index(conn, course_id):
+        write("index.md", None, "index", render_index(code, entries))
+    return done
+
+
+def run_render(config: Config) -> int:
+    """Render every mapped lecture to markdown. No LLM calls."""
+    config.data_dir.mkdir(parents=True, exist_ok=True)
+    conn = connect(config.db_path)
+    run_id = start_run(conn, "render")
+    try:
+        for course in config.courses:
+            course_id = ensure_course(conn, course.code, course.term, course.title)
+            done = render_course(conn, config, course.code, course_id)
+            if done:
+                print(
+                    f"Rendered {course.code} to {config.output_dir / course.code}: "
+                    + ", ".join(f"{done[s]} {s.value}" for s in Written if done[s])
+                )
+    except OSError as exc:
+        finish_run(conn, run_id, RunStatus.FAILED, f"{type(exc).__name__}: {exc}")
+        conn.close()
+        print(f"Render failed: {exc}", file=sys.stderr)
+        return EXIT_FAILED
+    except BaseException:
+        finish_run(conn, run_id, RunStatus.FAILED, "unexpected error")
+        conn.close()
+        raise
+    finish_run(conn, run_id, RunStatus.SUCCEEDED)
+    conn.close()
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="course-triage",
@@ -408,6 +483,7 @@ def build_parser() -> argparse.ArgumentParser:
             "auto (default): replay when a cassette exists, otherwise call the API",
         )
         llm_command.add_argument("--model", default=default_model, help="Claude model id")
+    sub.add_parser("render", help="write maps, notes and the index as markdown (no LLM)")
     return parser
 
 
@@ -433,4 +509,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_map(config, env, mode=args.mode, model=args.model)
     if args.command == "notes":
         return run_notes(config, env, mode=args.mode, model=args.model)
+    if args.command == "render":
+        return run_render(config)
     return run_sync(config, env, full=args.full)

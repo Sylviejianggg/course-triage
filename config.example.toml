@@ -4,6 +4,10 @@
 # Where the database and other local state live. Relative to this file. Gitignored.
 data_dir = "data"
 
+# Where `course-triage render` writes the markdown (default: <data_dir>/out). Point it at a folder
+# of your Obsidian vault if you like; files you edit there are never overwritten.
+# output_dir = "~/Obsidian/Courses"
+
 [ed]
 api_base = "https://edstem.org/api"
 min_interval_s = 1.0   # seconds between requests; be gentle

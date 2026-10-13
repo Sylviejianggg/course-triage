@@ -1,0 +1,173 @@
+import hashlib
+import re
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from course_triage.models import KeyPoint, KnowledgePoint, LogisticsNote, MapRow
+from course_triage.pipelines.index import IndexEntry
+from course_triage.pipelines.map import to_map
+from course_triage.pipelines.map_inputs import LectureInput
+from course_triage.pipelines.notes import level_of, to_notes
+from course_triage.renderers.obsidian import (
+    Lecture,
+    Slugs,
+    Written,
+    clock,
+    github_slug,
+    render_index,
+    render_map,
+    render_notes,
+    split_front_matter,
+    write_file,
+)
+from tests.pipelines.test_map import full_input
+from tests.pipelines.test_map import reference as reference_map
+from tests.pipelines.test_notes import reference as reference_notes
+
+Demo = tuple[
+    Lecture, LectureInput, list[MapRow], list[KeyPoint], list[LogisticsNote], list[KnowledgePoint]
+]
+
+
+def demo(key: str) -> Demo:
+    inp = full_input(key)
+    rows, key_points = to_map(reference_map(key, inp), inp)
+    logistics, points = to_notes(reference_notes(key, inp), inp)
+    return Lecture("DEMO1000", 1, int(key[-1]), ""), inp, rows, key_points, logistics, points
+
+
+def anchors_of(markdown: str) -> set[str]:
+    slugs = Slugs()
+    return {slugs(h) for h in re.findall(r"^#{1,6} (.+)$", markdown, re.MULTILINE)}
+
+
+def links_into(markdown: str, file: str) -> list[str]:
+    return re.findall(rf"\]\({re.escape(file)}#([^)]+)\)", markdown)
+
+
+@pytest.mark.parametrize(
+    ("ms", "text"), [(3_000, "00:03"), (125_000, "02:05"), (3_725_000, "1:02:05")]
+)
+def test_clock(ms: int, text: str) -> None:
+    assert clock(ms) == text
+
+
+@pytest.mark.parametrize(
+    ("heading", "slug"),
+    [
+        ("Reading a CSV with pd.read_csv", "reading-a-csv-with-pdread_csv"),
+        ("Selecting rows: loc vs iloc", "selecting-rows-loc-vs-iloc"),
+        ("📌 Key points", "-key-points"),
+        ("0. Course logistics & assessment", "0-course-logistics--assessment"),
+    ],
+)
+def test_github_slug(heading: str, slug: str) -> None:
+    assert github_slug(heading) == slug
+
+
+def test_repeated_headings_get_numbered_anchors() -> None:
+    slugs = Slugs()
+    assert [slugs("Example"), slugs("Example"), slugs("Example")] == [
+        "example",
+        "example-1",
+        "example-2",
+    ]
+
+
+@pytest.mark.parametrize("key", ["w1l1", "w1l2"])
+def test_every_link_lands_on_a_heading(key: str) -> None:
+    lecture, inp, rows, key_points, logistics, points = demo(key)
+    map_md = render_map(lecture, inp.sections, rows, key_points, points)
+    notes_md = render_notes(lecture, inp.sections, rows, logistics, points)
+    targets = links_into(map_md, f"{key}-notes.md")
+    assert targets  # the map does link into the notes
+    assert set(targets) <= anchors_of(notes_md)
+    assert set(links_into(notes_md, f"{key}-map.md")) <= anchors_of(map_md)
+
+
+def test_the_map_page() -> None:
+    lecture, inp, rows, key_points, _, points = demo("w1l2")
+    md = render_map(lecture, inp.sections, rows, key_points, points)
+    assert md.startswith(
+        "# DEMO1000 · Week 1, lecture 2: map\n\n> [!NOTE]\n> **This map is a prediction**"
+    )
+    table = [line for line in md.splitlines() if re.match(r"\| §\d", line)]
+    assert len(table) == len(rows)
+    assert (
+        "| §6 | 01:56 | Graded task walkthrough | 🔴 | Assessment info "
+        "| Graded task walkthrough | Recording §6 |" in md
+    )
+    assert "| Past exam (past_exam) |" in md
+    for heading in ("## 📌 Key points", "### 🫥 Easy to forget"):
+        assert heading in md
+    assert all(r.evidence_quote is None or r.evidence_quote not in md for r in rows)  # not shown
+    assert "Unverified references" not in md
+
+
+def test_unverified_references_are_marked_and_listed() -> None:
+    lecture, inp, rows, key_points, _, _ = demo("w1l1")
+    rows[3] = replace(rows[3], problems=("evidence: the quote is not on line 9",))
+    md = render_map(lecture, inp.sections, rows, key_points)
+    assert re.search(r"^\| §4 .* ⚠️ \|", md, re.MULTILINE)
+    assert md.rstrip().endswith("- §4: evidence: the quote is not on line 9")
+
+
+def test_the_notes_page() -> None:
+    lecture, inp, rows, _, logistics, points = demo("w1l2")
+    md = render_notes(lecture, inp.sections, rows, logistics, points)
+    assert "## 0. Course logistics & assessment" in md
+    assert "- Graded task walkthrough at 01:56 (§6): not summarised; watch the recording." in md
+    assert "bike hire" not in md
+    assert "### What a missing value is\n\n*§2 · 🔴 · slides w1l2 p.2 · related: lab2*" in md
+
+
+def test_the_index_is_sorted_and_links_to_the_notes() -> None:
+    entries, notes = [], {}
+    for key in ("w1l1", "w1l2"):
+        lecture, inp, rows, _, logistics, points = demo(key)
+        notes[key] = render_notes(lecture, inp.sections, rows, logistics, points)
+        entries += [
+            IndexEntry(
+                p.title,
+                p.topic,
+                1,
+                lecture.seq,
+                p.first_section,
+                p.last_section,
+                level_of(p, rows),
+                p.slides,
+                p.pages,
+                p.related,
+                not p.problems,
+            )
+            for p in points
+        ]
+    entries[0] = replace(entries[0], verified=False)
+    md = render_index("DEMO1000", entries)
+    titles = re.findall(r"^\| \[([^\]]+)\]", md, re.MULTILINE)
+    assert titles == sorted(titles, key=str.casefold)
+    for key in ("w1l1", "w1l2"):
+        assert set(links_into(md, f"{key}-notes.md")) <= anchors_of(notes[key])
+    assert md.count(" ⚠️ |") == 1
+
+
+def test_write_file_keeps_what_the_reader_edited(tmp_path: Path) -> None:
+    path = tmp_path / "C" / "w1l1-map.md"
+    lecture = Lecture("C", 1, 1)
+    assert write_file(path, lecture, "C", "map", "# v1\n") is Written.NEW
+    digest, body = split_front_matter(path.read_text())
+    assert (digest, body) == (hashlib.sha256(b"# v1\n").hexdigest(), "# v1\n")
+    assert write_file(path, lecture, "C", "map", "# v1\n") is Written.UNCHANGED
+    assert write_file(path, lecture, "C", "map", "# v2\n") is Written.UPDATED
+    path.write_text(path.read_text() + "\nMy own note.\n")
+    assert write_file(path, lecture, "C", "map", "# v3\n") is Written.EDITED
+    assert path.read_text().endswith("My own note.\n")
+
+
+def test_write_file_never_touches_a_file_it_did_not_write(tmp_path: Path) -> None:
+    path = tmp_path / "w1l1-map.md"
+    path.write_text("# My own map\n")
+    assert write_file(path, None, "C", "map", "# generated\n") is Written.FOREIGN
+    assert path.read_text() == "# My own map\n"

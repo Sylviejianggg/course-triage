@@ -13,6 +13,7 @@ from course_triage.cli import (
     main,
     run_map,
     run_notes,
+    run_render,
     run_segment,
     run_sync,
 )
@@ -285,3 +286,35 @@ def test_notes_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[str
     assert (csv.slides, csv.pages, csv.related, csv.verified) == ("w1l1", (2,), ("lab1",), True)
     excel = next(e for e in index if e.title == "Question: Excel files")
     assert excel.level == "white"  # from the map, not from the notes
+
+
+def test_render_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[str]) -> None:
+    mapped(demo_config)
+    replies = [
+        Reply(json.dumps(reference_notes(k, full_input(k)).model_dump())) for k in ("w1l1", "w1l2")
+    ]
+    assert (
+        run_notes(demo_config, {}, mode="auto", anthropic_client=FakeAnthropic(replies).client())
+        == 0
+    )
+    capsys.readouterr()
+
+    assert run_render(demo_config) == EXIT_OK
+    assert "Rendered DEMO1000 to " in capsys.readouterr().out
+    out_dir = demo_config.output_dir / "DEMO1000"
+    assert sorted(p.name for p in out_dir.iterdir()) == [
+        "index.md",
+        "w1l1-map.md",
+        "w1l1-notes.md",
+        "w1l2-map.md",
+        "w1l2-notes.md",
+    ]
+    assert run_render(demo_config) == EXIT_OK
+    assert ": 5 unchanged" in capsys.readouterr().out
+
+    edited = out_dir / "w1l1-map.md"
+    edited.write_text(edited.read_text().replace("🔴", "🟡", 1))  # a reader's correction
+    assert run_render(demo_config) == EXIT_OK
+    out, err = capsys.readouterr()
+    assert ": 4 unchanged, 1 kept: edited by you" in out
+    assert "kept: edited by you DEMO1000/w1l1-map.md" in err
