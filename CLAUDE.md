@@ -20,12 +20,13 @@
 - **M1 完成**：骨架和隐私检查、SQLite store、只读限速 HTTP 客户端、Ed connector（已用真实数据验证）、DEMO1000 假课程
 - **M2 进行中**：地图 pipeline，最后加上课堂笔记（ADR 0015，预计 4–6 周）。顺序：
   1. ✅ `TranscriptSource` 接口 + `folder_import`：`data/inbox/<课程代码>/w<周>l<序号>.json|vtt`，文件留在原处，同一讲次 JSON 优先
-  2. 字幕清洗：✅ 确定性部分（ADR 0014：replace / hint 两类规则，`data/asr_corrections.toml`，作者在审核转换结果）。低置信度和命中 hint 的片段交给 LLM，在第 4 步接上
+  2. 字幕清洗：✅ 确定性部分（ADR 0014：replace / hint 两类规则，`data/asr_corrections.toml`，作者在审核转换结果）。低置信度和命中 hint 的片段交给 LLM：分节做完后再接，插在分节之前，只改文字
   3. ✅ llm 模块（ADR 0006 修订）：结构化输出自己校验、`llm_call` 花费记录（迁移 002）、本地月度预算、cassette（replay / record / auto）
-  4. § 分节（带类型 `content` / `logistics` / `chatter` / `graded`）→ 地图 + 依据列 + 原话引用 → 📌 本节要点（ADR 0011）
-  5. 迁移 003：lecture_map、map_row
+  4. § 分节：✅ 字幕 → 句子行（`pipelines/lines.py`，模型按行号指位置）。分节调用：输出 `start_line` + 标题 + 类型
+     （`content` / `logistics` / `chatter` / `graded`），程序推算结束行、校验、`graded` 标题固定；迁移 003：section
+  5. 地图 + 依据列 + 原话引用 → 📌 本节要点（ADR 0011）；迁移 004：lecture_map、map_row
   6. 讲义导入：inbox 里的 PDF，按页抽取文本（页码核对、NB 框识别、笔记都要用）
-  7. 课堂笔记（LLM，和地图分两次调用，共用字幕前缀的 prompt cache）+ 知识点索引（纯代码，不做 RAG）；迁移 004：knowledge_point、kp_material。
+  7. 课堂笔记（LLM，单独一次调用）+ 知识点索引（纯代码，不做 RAG）；迁移 005：knowledge_point、kp_material。
      DEMO1000 剧本补 `kind` 和 `concepts`
 - **开始调用 LLM 之前**：作者需要自己开 Anthropic API key 并设 $30 月度上限，自己放进 `.env`
 
@@ -70,3 +71,4 @@ uv run python scripts/ed_probe.py         # 检查真实 Ed API 字段（只打�
 - macOS 上没有 `python` 命令，pre-commit 的本地 hook 要用 `language: python`
 - SQLite 默认不检查外键、默认是动态类型：每个连接都要 `PRAGMA foreign_keys = ON`，所有表都用 `STRICT`
 - 匿名化不能只用假数据验证：真实数据里有"提到了但没发过言的人"（ADR 0007 修订）
+- 结构化输出的 schema 会作为一段额外的 system prompt 注入：不同 `output_config.format` 的请求不能共用 prompt cache（ADR 0015 修订）
