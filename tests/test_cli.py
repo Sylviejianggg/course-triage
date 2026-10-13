@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from pathlib import Path
 
@@ -10,10 +11,13 @@ from course_triage.cli import (
     EXIT_LOGIN_EXPIRED,
     EXIT_OK,
     main,
+    run_segment,
     run_sync,
 )
 from course_triage.config import Config, Course, EdCourse
 from course_triage.demo.build import write_course
+from tests.llm.fake_anthropic import FakeAnthropic, Reply
+from tests.pipelines.test_segment import reference
 from tests.sources.ed.fake_ed import COURSE_ID, FakeEd
 
 TOKEN = {"ED_API_TOKEN": "fake-token"}
@@ -103,3 +107,59 @@ def test_sync_imports_transcripts_from_the_inbox(
     assert "skipped DEMO1000/notes.txt" in err
     assert run_sync(config, {}) == EXIT_OK
     assert "0 new, 2 already imported" in capsys.readouterr().out
+
+
+# ------------------------------------------------------------------ segment
+
+
+@pytest.fixture
+def demo_config(tmp_path: Path) -> Config:
+    """DEMO1000 with both lectures imported from the inbox."""
+    config = Config(data_dir=tmp_path / "data", courses=(Course("DEMO1000", "T1"),))
+    write_course(tmp_path / "demo")
+    inbox = config.inbox_dir / "DEMO1000"
+    inbox.mkdir(parents=True)
+    for name in ("w1l1.json", "w1l2.json"):
+        (inbox / name).write_bytes((tmp_path / "demo" / "transcripts" / name).read_bytes())
+    assert run_sync(config, {}) == EXIT_OK
+    return config
+
+
+def test_segment_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[str]) -> None:
+    capsys.readouterr()
+    fake = FakeAnthropic([Reply(json.dumps(reference(k).model_dump())) for k in ("w1l1", "w1l2")])
+    assert run_segment(demo_config, {}, mode="auto", anthropic_client=fake.client()) == EXIT_OK
+    out = capsys.readouterr().out
+    assert "DEMO1000 w1l1: 8 sections (6 content, 1 logistics, 1 chatter, 0 graded)" in out
+    assert "DEMO1000 w1l2: 8 sections (5 content, 0 logistics, 2 chatter, 1 graded)" in out
+    assert "LLM: 2 live calls" in out
+
+    # Nothing new: no requests, not even replays.
+    assert run_segment(demo_config, {}, mode="replay") == EXIT_OK
+    assert capsys.readouterr().out == ""
+    assert len(fake.requests) == 2
+    assert runs(demo_config)[1:] == [("succeeded", None), ("succeeded", None)]
+
+
+def test_one_failing_lecture_does_not_stop_the_others(
+    demo_config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run_segment(demo_config, {}, mode="replay") == EXIT_FAILED
+    err = capsys.readouterr().err
+    assert "DEMO1000 w1l1: no cassette" in err
+    assert "DEMO1000 w1l2: no cassette" in err
+    assert runs(demo_config)[-1] == ("failed", "failed: DEMO1000 w1l1, DEMO1000 w1l2")
+
+
+def test_segment_without_an_api_key(
+    demo_config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run_segment(demo_config, {}, mode="auto") == EXIT_FAILED
+    assert "ANTHROPIC_API_KEY is not set" in capsys.readouterr().err
+
+
+def test_segment_with_an_unknown_model(
+    demo_config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run_segment(demo_config, {}, mode="replay", model="gpt-5") == EXIT_CONFIG
+    assert "unknown model 'gpt-5'" in capsys.readouterr().err

@@ -50,6 +50,11 @@ class Config:
         return self.data_dir / "inbox"
 
     @property
+    def cassette_dir(self) -> Path:
+        """Recorded LLM responses (ADR 0006). They contain course content: data/ only."""
+        return self.data_dir / "cassettes"
+
+    @property
     def asr_rules_path(self) -> Path:
         """ASR correction rules (ADR 0014). Optional; never committed."""
         return self.data_dir / "asr_corrections.toml"

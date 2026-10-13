@@ -9,9 +9,12 @@ import argparse
 import logging
 import sqlite3
 import sys
+from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
+from typing import get_args
 
+import anthropic
 import httpx
 
 from course_triage import __version__
@@ -24,7 +27,11 @@ from course_triage.config import (
     load_env,
     require_secret,
 )
-from course_triage.models import RunStatus
+from course_triage.llm import BudgetExceeded, LlmClient, LlmError, Mode
+from course_triage.llm.models import model_info
+from course_triage.models import SECTION_KINDS, RunStatus
+from course_triage.pipelines.clean import Cleaner, Rule, load_rules
+from course_triage.pipelines.segment import DEFAULT_MODEL, segment_transcript
 from course_triage.sources.ed.anonymise import (
     Anonymiser,
     load_or_create_salt,
@@ -38,7 +45,9 @@ from course_triage.sources.transcripts import load_sources
 from course_triage.sources.transcripts.sync import sync_transcripts
 from course_triage.store import connect
 from course_triage.store.courses import ensure_course
+from course_triage.store.llm_calls import run_spend
 from course_triage.store.runs import finish_run, start_run
+from course_triage.store.sections import unsegmented_transcripts
 
 EXIT_OK, EXIT_FAILED, EXIT_CONFIG, EXIT_LOGIN_EXPIRED = 0, 1, 2, 3
 
@@ -134,6 +143,84 @@ def run_sync(
     return code
 
 
+def segment_lectures(
+    conn: sqlite3.Connection, config: Config, rules: Sequence[Rule], llm: LlmClient, model: str
+) -> list[str]:
+    """Segment every lecture whose newest transcript has no sections; return the failures.
+
+    One lecture failing (an invalid response, a missing cassette) does not stop the others.
+    Running out of budget does.
+    """
+    failures = []
+    for course in config.courses:
+        course_id = ensure_course(conn, course.code, course.term, course.title)
+        cleaner = Cleaner(rules, course.code)
+        for transcript_id, week, seq in unsegmented_transcripts(conn, course_id):
+            label = f"{course.code} w{week}l{seq}"
+            try:
+                sections = segment_transcript(conn, llm, cleaner, transcript_id, model)
+            except BudgetExceeded:
+                raise
+            except LlmError as exc:
+                failures.append(label)
+                print(f"{label}: {exc}", file=sys.stderr)
+                continue
+            # Counts only: titles are course content.
+            kinds = Counter(s.kind for s in sections)
+            print(
+                f"{label}: {len(sections)} sections ("
+                + ", ".join(f"{kinds[k]} {k}" for k in SECTION_KINDS)
+                + ")"
+            )
+    return failures
+
+
+def run_segment(
+    config: Config,
+    env: dict[str, str],
+    *,
+    mode: Mode,
+    model: str = DEFAULT_MODEL,
+    anthropic_client: anthropic.Anthropic | None = None,
+) -> int:
+    """Segment new transcripts into § sections and record the run."""
+    try:
+        model_info(model)
+        rules = load_rules(config.asr_rules_path)
+    except ValueError as exc:
+        print(f"Configuration error: {exc}", file=sys.stderr)
+        return EXIT_CONFIG
+    config.data_dir.mkdir(parents=True, exist_ok=True)
+    conn = connect(config.db_path)
+    run_id = start_run(conn, "segment")
+    llm = LlmClient(
+        conn,
+        mode=mode,
+        cassette_dir=config.cassette_dir,
+        api_key=env.get("ANTHROPIC_API_KEY") or None,
+        run_id=run_id,
+        anthropic_client=anthropic_client,
+    )
+    status, error, code = RunStatus.SUCCEEDED, None, EXIT_OK
+    try:
+        failures = segment_lectures(conn, config, rules, llm, model)
+        if failures:
+            status, error, code = RunStatus.FAILED, "failed: " + ", ".join(failures), EXIT_FAILED
+    except BudgetExceeded as exc:
+        status, error, code = RunStatus.FAILED, str(exc), EXIT_FAILED
+        print(f"Stopped: {exc}", file=sys.stderr)
+    except BaseException:
+        finish_run(conn, run_id, RunStatus.FAILED, "unexpected error")
+        conn.close()
+        raise
+    calls, spent = run_spend(conn, run_id)
+    if calls:
+        print(f"LLM: {calls} live calls, ${spent:.4f}")
+    finish_run(conn, run_id, status, error)
+    conn.close()
+    return code
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="course-triage",
@@ -148,6 +235,15 @@ def build_parser() -> argparse.ArgumentParser:
     sync.add_argument(
         "--full", action="store_true", help="re-fetch everything, not just what changed"
     )
+    segment = sub.add_parser("segment", help="split new transcripts into § sections (LLM)")
+    segment.add_argument(
+        "--mode",
+        choices=get_args(Mode),
+        default="auto",
+        help="replay: cassettes only, no API calls; record: always call the API; "
+        "auto (default): replay when a cassette exists, otherwise call the API",
+    )
+    segment.add_argument("--model", default=DEFAULT_MODEL, help="Claude model id")
     return parser
 
 
@@ -166,4 +262,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ConfigError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)
         return EXIT_CONFIG
-    return run_sync(config, load_env(args.env), full=args.full)
+    env = load_env(args.env)
+    if args.command == "segment":
+        return run_segment(config, env, mode=args.mode, model=args.model)
+    return run_sync(config, env, full=args.full)

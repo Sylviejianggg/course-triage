@@ -29,6 +29,27 @@ def add_sections(conn: sqlite3.Connection, transcript_id: int, sections: Sequenc
     )
 
 
+def unsegmented_transcripts(conn: sqlite3.Connection, course_id: int) -> list[tuple[int, int, int]]:
+    """(transcript id, week, seq) of each lecture whose newest transcript has no sections yet."""
+    rows = conn.execute(
+        """
+        SELECT t.id AS transcript_id, l.week, l.seq
+        FROM lecture AS l
+        JOIN transcript AS t ON t.id = (
+            SELECT id FROM transcript
+            WHERE lecture_id = l.id
+            ORDER BY imported_at DESC, id DESC
+            LIMIT 1
+        )
+        WHERE l.course_id = ?
+          AND NOT EXISTS (SELECT 1 FROM section AS s WHERE s.transcript_id = t.id)
+        ORDER BY l.week, l.seq
+        """,
+        (course_id,),
+    ).fetchall()
+    return [(row["transcript_id"], row["week"], row["seq"]) for row in rows]
+
+
 def sections_of(conn: sqlite3.Connection, transcript_id: int) -> list[Section]:
     rows = conn.execute(
         """

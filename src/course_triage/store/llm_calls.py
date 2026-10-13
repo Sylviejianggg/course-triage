@@ -40,6 +40,19 @@ def add_llm_call(conn: sqlite3.Connection, call: LlmCall) -> int:
     return call_id
 
 
+def run_spend(conn: sqlite3.Connection, run_id: int) -> tuple[int, float]:
+    """Number of live calls a run made, and what they cost."""
+    row = conn.execute(
+        """
+        SELECT count(*) AS calls, coalesce(sum(cost_usd), 0.0) AS spent
+        FROM llm_call
+        WHERE run_id = ? AND mode = 'live'
+        """,
+        (run_id,),
+    ).fetchone()
+    return row["calls"], row["spent"]
+
+
 def live_spend(conn: sqlite3.Connection, month: str) -> float:
     """Total cost of live calls started in ``month`` ('YYYY-MM', UTC)."""
     row = conn.execute(

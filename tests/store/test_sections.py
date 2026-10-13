@@ -5,7 +5,7 @@ import pytest
 from course_triage.models import GRADED_TITLE, Section, Segment
 from course_triage.store import transaction
 from course_triage.store.courses import ensure_course, ensure_lecture
-from course_triage.store.sections import add_sections, sections_of
+from course_triage.store.sections import add_sections, sections_of, unsegmented_transcripts
 from course_triage.store.transcripts import add_transcript
 from tests.store.conftest import HASH_A
 
@@ -74,3 +74,16 @@ def test_sections_go_with_their_transcript(conn: sqlite3.Connection, transcript_
 def test_section_checks_itself(args: tuple[int, int, int, str, str], problem: str) -> None:
     with pytest.raises(ValueError, match=problem):
         Section(*args)
+
+
+def test_unsegmented_transcripts_uses_the_newest_transcript(
+    conn: sqlite3.Connection, transcript_id: int
+) -> None:
+    assert unsegmented_transcripts(conn, 1) == [(transcript_id, 1, 1)]
+    with transaction(conn):
+        add_sections(conn, transcript_id, SECTIONS)
+    assert unsegmented_transcripts(conn, 1) == []
+    # A newer transcript of the same lecture (e.g. a corrected re-export) needs segmenting.
+    with transaction(conn):
+        newer = add_transcript(conn, 1, "folder_import", "json", "c" * 64, [Segment(0, 9000, "y")])
+    assert unsegmented_transcripts(conn, 1) == [(newer, 1, 1)]
