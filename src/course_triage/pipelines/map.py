@@ -14,6 +14,7 @@ checks what it can, the same way segmentation does:
 """
 
 import re
+import sqlite3
 from collections.abc import Sequence
 from difflib import SequenceMatcher
 from typing import Literal
@@ -22,12 +23,20 @@ from pydantic import BaseModel, Field
 
 from course_triage.llm import LlmClient, LlmError, LlmRequest
 from course_triage.models import GRADED_TITLE, KeyPoint, MapRow, Material, Section
+from course_triage.pipelines.clean import Cleaner
+from course_triage.pipelines.lines import to_lines
 from course_triage.pipelines.map_inputs import (
     LectureInput,
     render_ed,
     render_materials,
     render_transcript,
 )
+from course_triage.store import transaction
+from course_triage.store.ed import staff_threads
+from course_triage.store.maps import add_map, map_of
+from course_triage.store.materials import course_documents, lecture_slides
+from course_triage.store.sections import sections_of
+from course_triage.store.transcripts import segments_of
 
 PURPOSE = "map"
 DEFAULT_MODEL = "claude-sonnet-5-5"
@@ -300,7 +309,42 @@ def _graded_row(section: Section) -> MapRow:
     )
 
 
-def make_map(
-    llm: LlmClient, inp: LectureInput, model: str = DEFAULT_MODEL
+def lecture_input(
+    conn: sqlite3.Connection,
+    cleaner: Cleaner,
+    course_id: int,
+    transcript_id: int,
+    week: int,
+    seq: int,
+) -> LectureInput:
+    sections = sections_of(conn, transcript_id)
+    if not sections:
+        raise ValueError(f"transcript {transcript_id} has no sections yet; segment it first")
+    return LectureInput(
+        lines=tuple(to_lines(cleaner.clean(segments_of(conn, transcript_id)))),
+        sections=tuple(sections),
+        slides=tuple(lecture_slides(conn, course_id, week, seq)),
+        documents=tuple(course_documents(conn, course_id)),
+        ed=tuple(staff_threads(conn, course_id)),
+    )
+
+
+def map_transcript(
+    conn: sqlite3.Connection,
+    llm: LlmClient,
+    cleaner: Cleaner,
+    course_id: int,
+    transcript_id: int,
+    week: int,
+    seq: int,
+    model: str = DEFAULT_MODEL,
 ) -> tuple[list[MapRow], list[KeyPoint]]:
-    return to_map(llm.call(build_request(inp, model)).output, inp)
+    """Map one segmented transcript, unless it already has a map (then return that)."""
+    if existing := map_of(conn, transcript_id):
+        return existing
+    inp = lecture_input(conn, cleaner, course_id, transcript_id, week, seq)
+    result = llm.call(build_request(inp, model))
+    rows, key_points = to_map(result.output, inp)
+    with transaction(conn):
+        add_map(conn, transcript_id, result.call.served_model, rows, key_points)
+    return rows, key_points

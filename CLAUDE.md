@@ -29,7 +29,7 @@
      `docs/outline|past_exams|practice/`，pypdf 按页抽文字；迁移 004：material、material_page
   6. 地图（ADR 0004、0011、0016）：✅ 6a 输入组装（`pipelines/map_inputs.py`：graded 节换占位符、Ed 只用 staff）；
      ✅ 6b 输出结构和校验（`pipelines/map.py`：结构错报错，引用问题记进 `problems` 不报错，graded 行由程序写 🔴 + 录播）；
-     6c 迁移 005 + 入库 + `map` 命令；6d DEMO1000 真实调用、对比答案键
+     ✅ 6c 迁移 005（lecture_map / map_row / key_point，graded 有 trigger）+ `course-triage map`；6d DEMO1000 真实调用、对比答案键
   7. 课堂笔记（LLM，单独一次调用）+ 知识点索引（纯代码，不做 RAG）；迁移 006：knowledge_point、kp_material。
      DEMO1000 剧本补 `kind` 和 `concepts`
 - **开始调用 LLM 之前**：作者需要自己开 Anthropic API key 并设 $30 月度上限，自己放进 `.env`
@@ -65,6 +65,7 @@ uv run mypy && uv run ruff check . && uv run ruff format --check .
 uv run pre-commit run --all-files         # 隐私检查、gitleaks、lint
 uv run course-triage sync [--full]        # 同步（需要 config.local.toml 和 .env）
 uv run course-triage segment [--mode replay|record|auto] [--model ID]   # 新字幕分节（auto/record 会花钱）
+uv run course-triage map [--mode replay|record|auto] [--model ID]       # 已分节的课做地图（auto/record 会花钱）
 uv run python -m course_triage.demo.build OUT_DIR   # 生成 DEMO1000 字幕和答案键
 uv run python scripts/ed_probe.py         # 检查真实 Ed API 字段（只打印字段名）
 ```

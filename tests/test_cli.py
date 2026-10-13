@@ -11,12 +11,15 @@ from course_triage.cli import (
     EXIT_LOGIN_EXPIRED,
     EXIT_OK,
     main,
+    run_map,
     run_segment,
     run_sync,
 )
 from course_triage.config import Config, Course, EdCourse
 from course_triage.demo.build import write_course
 from tests.llm.fake_anthropic import FakeAnthropic, Reply
+from tests.pipelines.test_map import full_input
+from tests.pipelines.test_map import reference as reference_map
 from tests.pipelines.test_segment import reference
 from tests.sources.ed.fake_ed import COURSE_ID, FakeEd
 
@@ -126,6 +129,8 @@ def demo_config(tmp_path: Path) -> Config:
         "slides/w1l2.md": "slides/w1l2.md",
         "docs/outline/outline.md": "outline.md",
         "docs/past_exams/past_exam.md": "past_exam.md",
+        "docs/practice/lab1.md": "lab1.md",
+        "docs/practice/lab2.md": "lab2.md",
     }
     for dest, src in copies.items():
         (inbox / dest).parent.mkdir(parents=True, exist_ok=True)
@@ -136,7 +141,7 @@ def demo_config(tmp_path: Path) -> Config:
 
 def test_sync_imports_materials(demo_config: Config, capsys: pytest.CaptureFixture[str]) -> None:
     assert run_sync(demo_config, {}) == EXIT_OK
-    assert "Materials DEMO1000: 0 new, 4 already imported" in capsys.readouterr().out
+    assert "Materials DEMO1000: 0 new, 6 already imported" in capsys.readouterr().out
 
 
 def test_segment_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[str]) -> None:
@@ -190,3 +195,45 @@ def test_a_rejected_key_stops_the_run(
     assert "put a new key in .env" in capsys.readouterr().err
     assert len(fake.requests) == 1  # the second lecture was not tried
     assert runs(demo_config)[-1][0] == "login_expired"
+
+
+# ------------------------------------------------------------------ map
+
+
+def segmented(config: Config) -> None:
+    fake = FakeAnthropic([Reply(json.dumps(reference(k).model_dump())) for k in ("w1l1", "w1l2")])
+    assert run_segment(config, {}, mode="auto", anthropic_client=fake.client()) == EXIT_OK
+
+
+def test_map_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[str]) -> None:
+    # Nothing to map before segmentation.
+    assert run_map(demo_config, {}, mode="replay") == EXIT_OK
+    segmented(demo_config)
+    capsys.readouterr()
+
+    replies = [
+        Reply(json.dumps(reference_map(k, full_input(k)).model_dump())) for k in ("w1l1", "w1l2")
+    ]
+    fake = FakeAnthropic(replies)
+    assert run_map(demo_config, {}, mode="auto", anthropic_client=fake.client()) == EXIT_OK
+    out = capsys.readouterr().out
+    assert (
+        "DEMO1000 w1l1: 9 rows (4 red, 3 yellow, 2 white), 3 key points, "
+        "0 with unverified references" in out
+    )
+    assert (
+        "DEMO1000 w1l2: 8 rows (4 red, 2 yellow, 2 white), 4 key points, "
+        "0 with unverified references" in out
+    )
+    assert "LLM: 2 live calls" in out
+
+    prompt = fake.body(0)["messages"][0]["content"]
+    for part in ('<slides name="w1l1"', '<document kind="practice" name="lab1"', "<transcript>"):
+        assert part in prompt
+    assert "w1l2" not in prompt.split("<transcript>")[0]  # the other lecture's slides stay out
+    assert "bike hire" not in fake.body(1)["messages"][0]["content"]  # graded lines withheld
+
+    # Already mapped: nothing to do.
+    assert run_map(demo_config, {}, mode="replay") == EXIT_OK
+    assert capsys.readouterr().out == ""
+    assert len(fake.requests) == 2
