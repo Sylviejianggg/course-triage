@@ -3,7 +3,7 @@
 import sqlite3
 from collections.abc import Callable
 
-from course_triage.models import EdThread
+from course_triage.models import EdPost, EdThread
 from course_triage.store.db import utc_now
 
 
@@ -88,3 +88,44 @@ def rescrub(conn: sqlite3.Connection, course_id: int, scrub: Callable[[str], str
             conn.execute("UPDATE ed_post SET body = ? WHERE id = ?", (clean, row["id"]))
             changed += 1
     return changed
+
+
+def staff_threads(conn: sqlite3.Connection, course_id: int) -> list[EdThread]:
+    """Threads with something written by staff, carrying only the staff posts (ADR 0016).
+
+    Students' posts never leave this function: the map sends what it gets to a third-party
+    API. A student's question is represented by its thread title alone.
+    """
+    threads = conn.execute(
+        """
+        SELECT t.id, t.ed_id, t.kind, t.category, t.title, t.created_at
+        FROM ed_thread AS t
+        WHERE t.course_id = ?
+          AND EXISTS (SELECT 1 FROM ed_post AS p WHERE p.thread_id = t.id AND p.author = 'staff')
+        ORDER BY t.created_at, t.ed_id
+        """,
+        (course_id,),
+    ).fetchall()
+    result = []
+    for t in threads:
+        posts = conn.execute(
+            """
+            SELECT p.ed_id, parent.ed_id AS parent_ed_id, p.kind, p.author, p.body, p.created_at
+            FROM ed_post AS p
+            LEFT JOIN ed_post AS parent ON parent.id = p.parent_id
+            WHERE p.thread_id = ? AND p.author = 'staff'
+            ORDER BY p.created_at, p.ed_id
+            """,
+            (t["id"],),
+        ).fetchall()
+        result.append(
+            EdThread(
+                ed_id=t["ed_id"],
+                kind=t["kind"],
+                category=t["category"],
+                title=t["title"],
+                created_at=t["created_at"],
+                posts=tuple(EdPost(**dict(p)) for p in posts),
+            )
+        )
+    return result
