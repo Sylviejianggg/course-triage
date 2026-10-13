@@ -31,9 +31,9 @@ lines = [
 
 [[section]]
 title = "Counting missing values"
-level = "yellow"
+level = "red"
 kind = "content"
-basis = "inferred"
+basis = "past_exam"
 where = "slides:3"
 key_quote = "first thing to run"
 lines = [

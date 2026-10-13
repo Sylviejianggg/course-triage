@@ -218,11 +218,11 @@ def test_map_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[str])
     assert run_map(demo_config, {}, mode="auto", anthropic_client=fake.client()) == EXIT_OK
     out = capsys.readouterr().out
     assert (
-        "DEMO1000 w1l1: 9 rows (4 red, 3 yellow, 2 white), 3 key points, "
+        "DEMO1000 w1l1: 9 rows (4 red, 2 yellow, 3 white), 3 key points, "
         "0 with unverified references" in out
     )
     assert (
-        "DEMO1000 w1l2: 8 rows (4 red, 2 yellow, 2 white), 4 key points, "
+        "DEMO1000 w1l2: 8 rows (5 red, 1 yellow, 2 white), 4 key points, "
         "0 with unverified references" in out
     )
     assert "LLM: 2 live calls" in out

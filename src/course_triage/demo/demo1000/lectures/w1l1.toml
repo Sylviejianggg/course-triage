@@ -100,9 +100,9 @@ lines = [
 
 [[section]]
 title = "Question: Excel files"
-level = "yellow"
+level = "white"
 kind = "content"
-basis = "inferred"
+basis = "lecturer_quote"
 where = "this_row"
 key_quote = "every data set will be CSV"
 lines = [
