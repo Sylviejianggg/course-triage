@@ -25,7 +25,7 @@
   4. § 分节：✅ 字幕 → 句子行（`pipelines/lines.py`）；✅ 分节（`pipelines/segment.py`，迁移 003：section，
      DEMO1000 剧本有 `kind`）；✅ `course-triage segment` 命令；✅ DEMO1000 真实调用（2026-10-13，Sonnet 5.5）：
      边界 17/17、类型 17/17，多切 1 处结尾告别，两节共 $0.013。M3 评测：主指标用"边界找到率"，多切只作参考
-  5. 材料导入（ADR 0016，原第 6 步提前）：inbox 的 `slides/`（`w<周>[l<序号>]-*.pdf|md`）和
+  5. ✅ 材料导入（ADR 0016，原第 6 步提前；`sources/materials.py`）：inbox 的 `slides/`（`w<周>[l<序号>]-*.pdf|md`）和
      `docs/outline|past_exams|practice/`，pypdf 按页抽文字；迁移 004：material、material_page
   6. 地图 + 依据列 + 原话引用（行号 + 原话，逐行核对）→ 📌 本节要点（ADR 0011、0016）；graded 节的字幕不发给模型；
      Ed 进地图（筛选方式待定）；迁移 005：lecture_map、map_row

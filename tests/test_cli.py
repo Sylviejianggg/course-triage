@@ -114,15 +114,29 @@ def test_sync_imports_transcripts_from_the_inbox(
 
 @pytest.fixture
 def demo_config(tmp_path: Path) -> Config:
-    """DEMO1000 with both lectures imported from the inbox."""
+    """DEMO1000 with both lectures, their slides and the course documents imported."""
     config = Config(data_dir=tmp_path / "data", courses=(Course("DEMO1000", "T1"),))
-    write_course(tmp_path / "demo")
+    demo = tmp_path / "demo"
+    write_course(demo)
     inbox = config.inbox_dir / "DEMO1000"
-    inbox.mkdir(parents=True)
-    for name in ("w1l1.json", "w1l2.json"):
-        (inbox / name).write_bytes((tmp_path / "demo" / "transcripts" / name).read_bytes())
+    copies = {
+        "w1l1.json": "transcripts/w1l1.json",
+        "w1l2.json": "transcripts/w1l2.json",
+        "slides/w1l1.md": "slides/w1l1.md",
+        "slides/w1l2.md": "slides/w1l2.md",
+        "docs/outline/outline.md": "outline.md",
+        "docs/past_exams/past_exam.md": "past_exam.md",
+    }
+    for dest, src in copies.items():
+        (inbox / dest).parent.mkdir(parents=True, exist_ok=True)
+        (inbox / dest).write_bytes((demo / src).read_bytes())
     assert run_sync(config, {}) == EXIT_OK
     return config
+
+
+def test_sync_imports_materials(demo_config: Config, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run_sync(demo_config, {}) == EXIT_OK
+    assert "Materials DEMO1000: 0 new, 4 already imported" in capsys.readouterr().out
 
 
 def test_segment_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[str]) -> None:

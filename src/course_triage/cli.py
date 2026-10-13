@@ -41,6 +41,7 @@ from course_triage.sources.ed.anonymise import (
 from course_triage.sources.ed.api import make_ed_api
 from course_triage.sources.ed.sync import sync_ed_course
 from course_triage.sources.http import AuthError, HttpError
+from course_triage.sources.materials import sync_materials
 from course_triage.sources.transcripts import load_sources
 from course_triage.sources.transcripts.sync import sync_transcripts
 from course_triage.store import connect
@@ -98,6 +99,16 @@ def sync_transcript_sources(conn: sqlite3.Connection, config: Config) -> None:
                 print(f"  skipped {message}", file=sys.stderr)
 
 
+def sync_course_materials(conn: sqlite3.Connection, config: Config) -> None:
+    for course in config.courses:
+        course_id = ensure_course(conn, course.code, course.term, course.title)
+        result = sync_materials(conn, course_id, config.inbox_dir / course.code)
+        if result.new or result.existing or result.skipped:
+            print(f"Materials {course.code}: {result.new} new, {result.existing} already imported")
+        for message in result.skipped:
+            print(f"  skipped {message}", file=sys.stderr)
+
+
 def sync_sources(
     conn: sqlite3.Connection,
     config: Config,
@@ -108,6 +119,7 @@ def sync_sources(
 ) -> None:
     sync_ed(conn, config, env, ed_transport, full=full)
     sync_transcript_sources(conn, config)
+    sync_course_materials(conn, config)
 
 
 def run_sync(

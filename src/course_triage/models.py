@@ -89,3 +89,30 @@ class Section:
             raise ValueError("a section needs a title")
         if self.kind == "graded" and self.title != GRADED_TITLE:
             raise ValueError(f"a graded section's title must be {GRADED_TITLE!r}")
+
+
+# Material kind → what it supports in the map's basis column (ADR 0016).
+MATERIAL_KINDS = ("slides", "outline", "past_exam", "practice")
+
+
+@dataclass(frozen=True, slots=True)
+class Material:
+    """Slides or a course document, as text per page (page 1 is ``pages[0]``)."""
+
+    kind: str  # one of MATERIAL_KINDS
+    name: str  # file name without extension
+    week: int | None  # slides only
+    seq: int | None  # slides for one lecture only
+    format: str  # 'pdf' or 'md'
+    content_hash: str
+    pages: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if self.kind not in MATERIAL_KINDS:
+            raise ValueError(f"material kind {self.kind!r} not in {MATERIAL_KINDS}")
+        if (self.kind == "slides") != (self.week is not None):
+            raise ValueError("slides need a week; course documents have none")
+        if self.seq is not None and self.week is None:
+            raise ValueError("a lecture number needs a week")
+        if not self.pages:
+            raise ValueError(f"{self.name}: no pages")

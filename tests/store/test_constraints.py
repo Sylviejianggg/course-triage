@@ -44,6 +44,14 @@ def lecture_and_thread(conn: sqlite3.Connection) -> sqlite3.Connection:
         "INSERT INTO section VALUES (1, 1, 10, 10, 'content', 'empty range')",
         "INSERT INTO section VALUES (1, 1, 0, 10, 'lecture', 'unknown kind')",
         "INSERT INTO section VALUES (1, 1, 0, 10, 'content', '')",
+        f"INSERT INTO material (course_id, kind, name, format, content_hash, imported_at)"
+        f" VALUES (1, 'slides', 'no week', 'pdf', '{HASH_A}', 'now')",
+        f"INSERT INTO material (course_id, kind, name, week, format, content_hash, imported_at)"
+        f" VALUES (1, 'outline', 'a week', 3, 'pdf', '{HASH_A}', 'now')",
+        f"INSERT INTO material (course_id, kind, name, week, format, content_hash, imported_at)"
+        f" VALUES (1, 'lecture_notes', 'x', 3, 'pdf', '{HASH_A}', 'now')",
+        f"INSERT INTO material (course_id, kind, name, week, format, content_hash, imported_at)"
+        f" VALUES (1, 'slides', 'x', 3, 'docx', '{HASH_A}', 'now')",
     ],
 )
 def test_invalid_rows_are_rejected(lecture_and_thread: sqlite3.Connection, sql: str) -> None:

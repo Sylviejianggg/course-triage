@@ -1,0 +1,144 @@
+"""Course materials from the inbox: slides and course documents (ADR 0016).
+
+Layout, next to the transcripts of each course::
+
+    <data_dir>/inbox/<COURSE CODE>/
+        slides/w4-relations.pdf        every lecture of week 4
+        slides/w4l2-plpgsql.pdf        only lecture 2 of week 4
+        docs/outline/...               assessment information
+        docs/past_exams/...            previous exams
+        docs/practice/...              practice and lab tasks
+
+Files are ``.pdf`` (text per page via pypdf) or ``.md`` (``## Page N`` headings split pages;
+without them the whole file is one page). Files stay where they are: the content hash makes a
+second import a no-op, and an edited file is imported as a new version under the same name.
+A file that does not fit the layout is reported, never silently ignored.
+"""
+
+import hashlib
+import re
+import sqlite3
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from pypdf import PdfReader
+from pypdf.errors import PyPdfError
+
+from course_triage.models import Material
+from course_triage.store import transaction
+from course_triage.store.materials import add_material
+
+DOC_FOLDERS = {"outline": "outline", "past_exams": "past_exam", "practice": "practice"}
+_SLIDES_NAME = re.compile(r"^w(\d{1,2})(?:l(\d{1,2}))?(?:[-_ .].*)?$", re.IGNORECASE)
+_PAGE = re.compile(r"^## Page (\d+)\s*$", re.MULTILINE)
+FORMATS = ("pdf", "md")
+
+
+@dataclass
+class MaterialScan:
+    materials: list[Material] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)
+
+
+def markdown_pages(text: str) -> list[str]:
+    parts = _PAGE.split(text)
+    if len(parts) == 1:
+        return [text.strip()]
+    numbers = [int(n) for n in parts[1::2]]
+    if numbers != list(range(1, len(numbers) + 1)):
+        raise ValueError(f"pages must be numbered 1..N, got {numbers}")
+    return [body.strip() for body in parts[2::2]]
+
+
+def pdf_pages(path: Path) -> list[str]:
+    pages = [page.extract_text() or "" for page in PdfReader(path).pages]
+    if not any(p.strip() for p in pages):
+        raise ValueError("no text in this PDF (scanned pages are not supported)")
+    return pages
+
+
+def read_material(path: Path, kind: str, week: int | None, seq: int | None) -> Material:
+    raw = path.read_bytes()
+    fmt = path.suffix.lower().removeprefix(".")
+    pages = pdf_pages(path) if fmt == "pdf" else markdown_pages(raw.decode("utf-8"))
+    return Material(
+        kind=kind,
+        name=path.stem,
+        week=week,
+        seq=seq,
+        format=fmt,
+        content_hash=hashlib.sha256(raw).hexdigest(),
+        pages=tuple(pages),
+    )
+
+
+def _files(folder: Path) -> list[Path]:
+    return sorted(p for p in folder.iterdir() if not p.name.startswith("."))
+
+
+def scan_materials(course_dir: Path) -> MaterialScan:
+    """Read every material of one course; ``course_dir`` is ``inbox/<CODE>``."""
+    scan = MaterialScan()
+    code = course_dir.name
+
+    def add(path: Path, kind: str, week: int | None = None, seq: int | None = None) -> None:
+        rel = path.relative_to(course_dir.parent)
+        if not path.is_file():
+            scan.skipped.append(f"{rel}: not a file")
+        elif path.suffix.lower().removeprefix(".") not in FORMATS:
+            scan.skipped.append(f"{rel}: only .pdf and .md are read")
+        else:
+            try:
+                scan.materials.append(read_material(path, kind, week, seq))
+            except (OSError, UnicodeDecodeError, ValueError, PyPdfError) as exc:
+                scan.skipped.append(f"{rel}: {exc}")
+
+    slides = course_dir / "slides"
+    if slides.is_dir():
+        for path in _files(slides):
+            match = _SLIDES_NAME.match(path.stem)
+            if match is None:
+                scan.skipped.append(
+                    f"{code}/slides/{path.name}: name must start with w<week> or w<week>l<seq>"
+                )
+                continue
+            seq = int(match.group(2)) if match.group(2) else None
+            add(path, "slides", int(match.group(1)), seq)
+
+    docs = course_dir / "docs"
+    if docs.is_dir():
+        for folder in _files(docs):
+            kind = DOC_FOLDERS.get(folder.name)
+            if kind is None or not folder.is_dir():
+                scan.skipped.append(
+                    f"{code}/docs/{folder.name}: put documents in one of "
+                    + ", ".join(f"docs/{f}/" for f in DOC_FOLDERS)
+                )
+                continue
+            for path in _files(folder):
+                add(path, kind)
+    return scan
+
+
+@dataclass
+class MaterialSyncResult:
+    new: int = 0
+    existing: int = 0
+    skipped: list[str] = field(default_factory=list)
+
+
+def sync_materials(
+    conn: sqlite3.Connection, course_id: int, course_dir: Path
+) -> MaterialSyncResult:
+    if not course_dir.is_dir():
+        return MaterialSyncResult()
+    scan = scan_materials(course_dir)
+    result = MaterialSyncResult(skipped=scan.skipped)
+    for material in scan.materials:
+        with transaction(conn):
+            added = add_material(conn, course_id, material)
+        if added is None:
+            result.existing += 1
+        else:
+            result.new += 1
+    return result
