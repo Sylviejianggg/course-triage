@@ -6,7 +6,8 @@ said in this lecture and a two-level tree: topics, then knowledge points. The pr
 
 - rejects a broken structure (a § that does not exist, a range that runs backwards);
 - flags references it cannot verify (evidence not on the cited line or outside the point's
-  range, a slide page or a related document that was not given), as the map does;
+  range, a slide page or a related document that was not given), as the map does, and text
+  that talks about our own inputs ("the map says", "line 12") instead of the subject;
 - drops logistics, and points, attributed to graded sections only;
 - derives each point's level from the map, so notes and map always agree.
 
@@ -14,6 +15,7 @@ Copyright (ADR 0015): the notes are a summary in the model's own words; code and
 the slides may be quoted with their page.
 """
 
+import re
 import sqlite3
 from collections.abc import Sequence
 
@@ -44,8 +46,9 @@ which gives each section's priority and summary; and the names of the course doc
 Sections marked graded have been removed: you cannot see them, so write nothing about them.
 
 Write:
-- logistics: each piece of course logistics said in this lecture (assessment, deadlines, \
-exam format, rules, what to prepare), one short line each, with the § it was said in.
+- logistics: how the course runs, as said in this lecture: dates, deadlines, weights, exam \
+format, rules, what to read or prepare. One short line each, with the § it was said in. What \
+will be examined is not logistics: mark it with 💬 in the body of the point it is about.
 - topics, in lecture order. Each topic is a title and its knowledge points. Each point has:
   - title: a short name a student would search for.
   - first_section and last_section: the § range it covers.
@@ -61,8 +64,23 @@ slides with 🎬.
 
 Every section that teaches something must be covered by at least one point; every red \
 section of the map especially. Leave out chatter. Do not add anything the lecture did not \
-teach. Write in English; keep code, identifiers and quoted words exactly as given.
+teach. Write for the student: never mention the map, the transcript, line numbers or § \
+numbers in the text you write; they belong only in the fields that ask for them. Write in \
+English; keep code, identifiers and quoted words exactly as given.
 """
+
+
+# Talk about our own inputs, which a student should never read in the notes. Narrow on purpose:
+# "the transcript table" or "the map function" are subject matter in some courses.
+_META = re.compile(
+    r"\bthe (?:lecture )?map (?:says|shows|gives|lists|marks|rates)\b"
+    r"|\b(?:lecture|transcript) lines?\b|\blines? \d+\b|§\s*\d+",
+    re.IGNORECASE,
+)
+
+
+def meta_problems(text: str, what: str) -> list[str]:
+    return [f"{what}: mentions {m.group()!r}" for m in _META.finditer(text)]
 
 
 class LogisticsOut(BaseModel):
@@ -157,9 +175,10 @@ def to_notes(out: NotesOut, inp: LectureInput) -> tuple[list[LogisticsNote], lis
     for item in out.logistics:
         if item.section in graded:
             continue  # red line: nothing may be attributed to assessed work
-        unknown = () if item.section in sections else (f"§{item.section} does not exist",)
+        flags = [] if item.section in sections else [f"§{item.section} does not exist"]
+        flags += meta_problems(item.text, "text")
         if item.text.strip():
-            logistics.append(LogisticsNote(" ".join(item.text.split()), item.section, unknown))
+            logistics.append(LogisticsNote(" ".join(item.text.split()), item.section, tuple(flags)))
 
     visible = inp.visible_lines()
     of = inp.section_of_line
@@ -189,6 +208,7 @@ def to_notes(out: NotesOut, inp: LectureInput) -> tuple[list[LogisticsNote], lis
                 for name in p.related
                 if name not in documents
             ]
+            found += meta_problems(f"{p.title}\n{p.body}", "text")
             points.append(
                 KnowledgePoint(
                     topic=" ".join(t.title.split()),

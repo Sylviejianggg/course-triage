@@ -17,6 +17,7 @@ from course_triage.pipelines.notes import (
     build_request,
     coverage_gaps,
     level_of,
+    meta_problems,
     to_notes,
 )
 from tests.pipelines.test_map import BUILT, full_input
@@ -172,3 +173,29 @@ def test_request_has_slides_map_and_document_names_only() -> None:
     assert "Question 1" not in request.prompt  # document contents stay out
     assert "<ed_thread" not in request.prompt
     assert "bike hire" not in request.prompt  # graded lines withheld
+
+
+def test_text_about_our_own_inputs_is_flagged() -> None:
+    inp = full_input("w1l1")
+    out = reference("w1l1", inp)
+    leaky = LogisticsOut(
+        text="The map says quizzes are worth 20%; line 12 has the time.", section=3
+    )
+    out = edit_point(
+        out.model_copy(update={"logistics": [leaky]}), 0, body="As §4 shows, use read_csv."
+    )
+    logistics, points = to_notes(out, inp)
+    assert logistics[0].problems == ("text: mentions 'The map says'", "text: mentions 'line 12'")
+    assert points[0].problems == ("text: mentions '§4'",)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Join the transcript table on student_id.",
+        "Use the map function on each element.",
+        "Lines of code are cheap.",
+    ],
+)
+def test_subject_matter_is_not_flagged_as_meta(text: str) -> None:
+    assert meta_problems(text, "text") == []
