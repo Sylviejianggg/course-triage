@@ -19,6 +19,7 @@ from typing import Any
 
 LEVELS = ("red", "yellow", "white")
 BASES = ("lecturer_quote", "assessment_info", "past_exam", "practice_lab", "inferred")
+KINDS = ("content", "logistics", "chatter", "graded")  # same as pipelines.segment
 
 MS_PER_WORD = 400  # ~150 words per minute
 WORDS_PER_CUE = 9
@@ -41,9 +42,13 @@ class Section:
     level: str
     basis: str
     where: str
-    graded: bool
+    kind: str
     key_quote: str
     lines: tuple[str, ...]
+
+    @property
+    def graded(self) -> bool:
+        return self.kind == "graded"
 
 
 @dataclass(frozen=True)
@@ -250,7 +255,7 @@ def answer_key(built: BuiltLecture) -> dict[str, Any]:
                 "level": s.level,
                 "basis": s.basis,
                 "where": s.where,
-                "graded": s.graded,
+                "kind": s.kind,
                 "key_quote": s.key_quote,
             }
             for n, (s, (start, end)) in enumerate(
@@ -287,7 +292,7 @@ def parse_lecture(key: str, raw: dict[str, Any], slides: dict[int, str]) -> Lect
             level=s["level"],
             basis=s["basis"],
             where=s["where"],
-            graded=s.get("graded", False),
+            kind=s["kind"],
             key_quote=s["key_quote"],
             lines=tuple(s["lines"]),
         )
@@ -314,6 +319,8 @@ def validate(lecture: Lecture) -> None:
             problems.append(f"{where}: level {s.level!r} not in {LEVELS}")
         if s.basis not in BASES:
             problems.append(f"{where}: basis {s.basis!r} not in {BASES}")
+        if s.kind not in KINDS:
+            problems.append(f"{where}: kind {s.kind!r} not in {KINDS}")
         match = WHERE.match(s.where)
         if not match:
             problems.append(f"{where}: where {s.where!r} must be slides:N, this_row or none")

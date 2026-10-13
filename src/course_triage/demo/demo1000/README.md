@@ -27,7 +27,7 @@ Each `[[section]]` is one topic. Its fields are the answer key for that section:
 | `level` | Expected priority: `red` / `yellow` / `white` |
 | `basis` | Expected evidence type: `lecturer_quote` / `assessment_info` / `past_exam` / `practice_lab` / `inferred` |
 | `where` | Expected "where to study": `slides:N`, `this_row` (said only in class) or `none` |
-| `graded` | `true` if the lecturer explains assessed work: the map may show only a timestamp |
+| `kind` | Expected section type: `content` / `logistics` / `chatter` / `graded`. `graded` means the lecturer explains assessed work: the map and the notes may show only a timestamp |
 | `key_quote` | A phrase the section must contain, used to check the generated transcript |
 | `lines` | What is said. `Q: ` starts a student question (speaker 2) |
 

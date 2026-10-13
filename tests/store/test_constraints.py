@@ -40,6 +40,10 @@ def lecture_and_thread(conn: sqlite3.Connection) -> sqlite3.Connection:
         "INSERT INTO run (command, started_at, status) VALUES ('sync', 'now', 'succeeded')",
         "INSERT INTO run (command, started_at, finished_at, status)"
         " VALUES ('sync', 'now', 'now', 'running')",
+        "INSERT INTO section VALUES (1, 0, 0, 10, 'content', 'numbered from 1')",
+        "INSERT INTO section VALUES (1, 1, 10, 10, 'content', 'empty range')",
+        "INSERT INTO section VALUES (1, 1, 0, 10, 'lecture', 'unknown kind')",
+        "INSERT INTO section VALUES (1, 1, 0, 10, 'content', '')",
     ],
 )
 def test_invalid_rows_are_rejected(lecture_and_thread: sqlite3.Connection, sql: str) -> None:
@@ -79,3 +83,13 @@ def test_only_comments_have_a_parent_post(lecture_and_thread: sqlite3.Connection
     insert_post(lecture_and_thread, "staff", kind="comment", parent=1)
     with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
         insert_post(lecture_and_thread, "staff", kind="answer", parent=1)
+
+
+def test_a_graded_section_cannot_have_a_descriptive_title(
+    lecture_and_thread: sqlite3.Connection,
+) -> None:
+    """Red line (design §9), enforced by the schema as well as by the pipeline."""
+    conn = lecture_and_thread
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+        conn.execute("INSERT INTO section VALUES (1, 1, 0, 10, 'graded', 'Drop duplicates first')")
+    conn.execute("INSERT INTO section VALUES (1, 1, 0, 10, 'graded', 'Graded task walkthrough')")

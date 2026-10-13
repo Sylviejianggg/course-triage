@@ -1,0 +1,76 @@
+import sqlite3
+
+import pytest
+
+from course_triage.models import GRADED_TITLE, Section, Segment
+from course_triage.store import transaction
+from course_triage.store.courses import ensure_course, ensure_lecture
+from course_triage.store.sections import add_sections, sections_of
+from course_triage.store.transcripts import add_transcript
+from tests.store.conftest import HASH_A
+
+SECTIONS = [
+    Section(1, 0, 5000, "chatter", "Welcome"),
+    Section(2, 5200, 9000, "content", "Reading a CSV file"),
+    Section(3, 9000, 12000, "graded", GRADED_TITLE),
+]
+
+
+@pytest.fixture
+def transcript_id(conn: sqlite3.Connection) -> int:
+    with transaction(conn):
+        lecture_id = ensure_lecture(conn, ensure_course(conn, "DEMO1000", "T1"), 1, 1)
+        tid = add_transcript(
+            conn, lecture_id, "folder_import", "vtt", HASH_A, [Segment(0, 12000, "x")]
+        )
+    assert tid is not None
+    return tid
+
+
+def test_round_trip(conn: sqlite3.Connection, transcript_id: int) -> None:
+    with transaction(conn):
+        add_sections(conn, transcript_id, SECTIONS)
+    assert sections_of(conn, transcript_id) == SECTIONS
+
+
+def test_needs_a_transaction(conn: sqlite3.Connection, transcript_id: int) -> None:
+    with pytest.raises(RuntimeError, match="inside transaction"):
+        add_sections(conn, transcript_id, SECTIONS)
+
+
+@pytest.mark.parametrize(
+    ("sections", "problem"),
+    [
+        ([], "at least one section"),
+        ([SECTIONS[1]], "numbered 1..N"),
+        ([SECTIONS[0], Section(2, 4000, 9000, "content", "x")], "§2 starts before §1 ends"),
+    ],
+)
+def test_bad_section_lists_are_rejected(
+    conn: sqlite3.Connection, transcript_id: int, sections: list[Section], problem: str
+) -> None:
+    with pytest.raises(ValueError, match=problem), transaction(conn):
+        add_sections(conn, transcript_id, sections)
+    assert sections_of(conn, transcript_id) == []
+
+
+def test_sections_go_with_their_transcript(conn: sqlite3.Connection, transcript_id: int) -> None:
+    with transaction(conn):
+        add_sections(conn, transcript_id, SECTIONS)
+    conn.execute("DELETE FROM transcript WHERE id = ?", (transcript_id,))
+    assert conn.execute("SELECT count(*) FROM section").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("args", "problem"),
+    [
+        ((0, 0, 10, "content", "t"), "start at 1"),
+        ((1, 10, 10, "content", "t"), "time range"),
+        ((1, 0, 10, "lecture", "t"), "not in"),
+        ((1, 0, 10, "content", " "), "needs a title"),
+        ((1, 0, 10, "graded", "Drop duplicates first"), "graded section's title"),
+    ],
+)
+def test_section_checks_itself(args: tuple[int, int, int, str, str], problem: str) -> None:
+    with pytest.raises(ValueError, match=problem):
+        Section(*args)

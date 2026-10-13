@@ -1,0 +1,192 @@
+import json
+import sqlite3
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from course_triage.demo.build import answer_key, build_lecture, load_course, to_echo360_json
+from course_triage.llm import LlmClient
+from course_triage.models import GRADED_TITLE, SECTION_KINDS, Section
+from course_triage.pipelines.clean import Cleaner
+from course_triage.pipelines.lines import Line, render, to_lines
+from course_triage.pipelines.segment import (
+    MAX_TOKENS,
+    PURPOSE,
+    SYSTEM,
+    SectionOut,
+    SegmentationError,
+    SegmentationOut,
+    build_request,
+    segment_transcript,
+    to_sections,
+)
+from course_triage.sources.transcripts.formats import parse_echo360_json
+from course_triage.store import connect, transaction
+from course_triage.store.courses import ensure_course, ensure_lecture
+from course_triage.store.sections import sections_of
+from course_triage.store.transcripts import add_transcript
+from tests.llm.fake_anthropic import FakeAnthropic, Reply
+
+BUILT = {lec.key: build_lecture(lec) for lec in load_course().lectures}
+CLEANER = Cleaner([], "DEMO1000")
+
+
+def demo_lines(key: str) -> list[Line]:
+    return to_lines(CLEANER.clean(parse_echo360_json(to_echo360_json(BUILT[key]))))
+
+
+def reference(key: str) -> SegmentationOut:
+    """The segmentation the answer key expects, as the model would return it."""
+    line_at = {line.start_ms: line.n for line in demo_lines(key)}
+    return SegmentationOut(
+        sections=[
+            SectionOut(start_line=line_at[s["start_ms"]], kind=s["kind"], title=s["title"])
+            for s in answer_key(BUILT[key])["sections"]
+        ]
+    )
+
+
+def out(*sections: tuple[int, str, str]) -> SegmentationOut:
+    return SegmentationOut(
+        sections=[SectionOut(start_line=n, kind=k, title=t) for n, k, t in sections]  # type: ignore[arg-type]
+    )
+
+
+LINES = demo_lines("w1l1")
+
+
+@pytest.mark.parametrize("key", BUILT)
+def test_the_answer_key_segmentation_gives_the_answer_key_times(key: str) -> None:
+    expected = [
+        (s["n"], s["start_ms"], s["end_ms"], s["kind"]) for s in answer_key(BUILT[key])["sections"]
+    ]
+    got = [
+        (s.n, s.start_ms, s.end_ms, s.kind) for s in to_sections(reference(key), demo_lines(key))
+    ]
+    assert got == expected
+
+
+def test_sections_cover_every_line_in_order() -> None:
+    sections = to_sections(
+        out((0, "chatter", "Hi"), (4, "content", "CSV"), (20, "content", "x")), LINES
+    )
+    assert [(s.start_ms, s.end_ms) for s in sections] == [
+        (LINES[0].start_ms, LINES[3].end_ms),
+        (LINES[4].start_ms, LINES[19].end_ms),
+        (LINES[20].start_ms, LINES[-1].end_ms),
+    ]
+
+
+def test_a_graded_section_never_keeps_the_models_title() -> None:
+    """Red line (design §9). Reverse-verified: without the override this test fails."""
+    hint = "Task 2: drop duplicate trips before counting"
+    sections = to_sections(out((0, "content", "Intro"), (5, "graded", hint)), LINES)
+    assert sections[1].kind == "graded"
+    assert sections[1].title == GRADED_TITLE
+    assert all(hint not in s.title for s in sections)
+
+
+def test_titles_are_tidied() -> None:
+    assert (
+        to_sections(out((0, "content", "  Reading\n a  CSV ")), LINES)[0].title == "Reading a CSV"
+    )
+
+
+@pytest.mark.parametrize(
+    ("sections", "problem"),
+    [
+        ((), "no sections"),
+        (((1, "content", "a"),), "starts at line 1, not 0"),
+        (((0, "content", "a"), (0, "content", "b")), "not increasing: 0 then 0"),
+        (
+            ((0, "content", "a"), (9, "content", "b"), (5, "content", "c")),
+            "not increasing: 9 then 5",
+        ),
+        (((0, "content", "a"), (999, "content", "b")), "line 999 does not exist"),
+        (((0, "content", "a"), (5, "chatter", "  ")), "at line 5 has no title"),
+    ],
+)
+def test_invalid_segmentations_are_rejected_not_repaired(
+    sections: tuple[tuple[int, str, str], ...], problem: str
+) -> None:
+    with pytest.raises(SegmentationError, match=problem):
+        to_sections(out(*sections), LINES)
+
+
+def test_request() -> None:
+    request = build_request(LINES)
+    assert request.purpose == PURPOSE
+    assert request.max_tokens == MAX_TOKENS
+    assert render(LINES) in request.prompt
+    assert f"numbered 0 to {len(LINES) - 1}" in request.prompt
+    for kind in SECTION_KINDS:
+        assert f"  - {kind}:" in SYSTEM
+    assert GRADED_TITLE in SYSTEM
+
+
+# ------------------------------------------------------------------ end to end, fake API
+
+
+@pytest.fixture
+def conn(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    conn = connect(tmp_path / "triage.db")
+    yield conn
+    conn.close()
+
+
+def store_demo(conn: sqlite3.Connection, key: str) -> int:
+    lecture = BUILT[key].lecture
+    with transaction(conn):
+        course_id = ensure_course(conn, "DEMO1000", "T1")
+        lecture_id = ensure_lecture(conn, course_id, lecture.week, lecture.seq)
+        transcript_id = add_transcript(
+            conn,
+            lecture_id,
+            "folder_import",
+            "json",
+            "0" * 63 + str(lecture.seq),
+            parse_echo360_json(to_echo360_json(BUILT[key])),
+        )
+    assert transcript_id is not None
+    return transcript_id
+
+
+def test_segment_a_stored_transcript_once(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    transcript_id = store_demo(conn, "w1l2")
+    fake = FakeAnthropic([Reply(json.dumps(reference("w1l2").model_dump()))])
+    llm = LlmClient(
+        conn, mode="auto", cassette_dir=tmp_path / "cassettes", anthropic_client=fake.client()
+    )
+
+    sections = segment_transcript(conn, llm, CLEANER, transcript_id)
+
+    expected = [
+        Section(s["n"], s["start_ms"], s["end_ms"], s["kind"], s["title"])
+        if s["kind"] != "graded"
+        else Section(s["n"], s["start_ms"], s["end_ms"], "graded", GRADED_TITLE)
+        for s in answer_key(BUILT["w1l2"])["sections"]
+    ]
+    assert sections == expected
+    assert sections_of(conn, transcript_id) == expected
+    assert fake.body()["system"] == SYSTEM
+    assert [r["purpose"] for r in conn.execute("SELECT purpose FROM llm_call")] == [PURPOSE]
+
+    # Already segmented: no request, no cost record.
+    assert segment_transcript(conn, llm, CLEANER, transcript_id) == expected
+    assert len(fake.requests) == 1
+    assert conn.execute("SELECT count(*) FROM llm_call").fetchone()[0] == 1
+
+
+def test_an_invalid_segmentation_stores_nothing(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    transcript_id = store_demo(conn, "w1l1")
+    bad = out((3, "content", "starts late"))
+    fake = FakeAnthropic([Reply(json.dumps(bad.model_dump()))])
+    llm = LlmClient(
+        conn, mode="auto", cassette_dir=tmp_path / "cassettes", anthropic_client=fake.client()
+    )
+    with pytest.raises(SegmentationError):
+        segment_transcript(conn, llm, CLEANER, transcript_id)
+    assert sections_of(conn, transcript_id) == []
+    # The call was billed, so it is recorded all the same.
+    assert conn.execute("SELECT count(*) FROM llm_call").fetchone()[0] == 1

@@ -61,3 +61,31 @@ class EdThread:
     title: str
     created_at: str
     posts: tuple[EdPost, ...]  # parents always come before their children
+
+
+SECTION_KINDS = ("content", "logistics", "chatter", "graded")
+# The only title a 'graded' section may have (design §9): a descriptive one could carry a hint.
+GRADED_TITLE = "Graded task walkthrough"
+
+
+@dataclass(frozen=True, slots=True)
+class Section:
+    """One § of a lecture: a topic, with the time range it covers."""
+
+    n: int  # § number, from 1
+    start_ms: int
+    end_ms: int
+    kind: str  # one of SECTION_KINDS
+    title: str
+
+    def __post_init__(self) -> None:
+        if self.n < 1:
+            raise ValueError(f"section numbers start at 1, got {self.n}")
+        if not 0 <= self.start_ms < self.end_ms:
+            raise ValueError(f"invalid section time range {self.start_ms}..{self.end_ms}")
+        if self.kind not in SECTION_KINDS:
+            raise ValueError(f"section kind {self.kind!r} not in {SECTION_KINDS}")
+        if not self.title.strip():
+            raise ValueError("a section needs a title")
+        if self.kind == "graded" and self.title != GRADED_TITLE:
+            raise ValueError(f"a graded section's title must be {GRADED_TITLE!r}")

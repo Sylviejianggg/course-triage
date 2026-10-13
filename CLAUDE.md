@@ -22,8 +22,9 @@
   1. ✅ `TranscriptSource` 接口 + `folder_import`：`data/inbox/<课程代码>/w<周>l<序号>.json|vtt`，文件留在原处，同一讲次 JSON 优先
   2. 字幕清洗：✅ 确定性部分（ADR 0014：replace / hint 两类规则，`data/asr_corrections.toml`，作者在审核转换结果）。低置信度和命中 hint 的片段交给 LLM：分节做完后再接，插在分节之前，只改文字
   3. ✅ llm 模块（ADR 0006 修订）：结构化输出自己校验、`llm_call` 花费记录（迁移 002）、本地月度预算、cassette（replay / record / auto）
-  4. § 分节：✅ 字幕 → 句子行（`pipelines/lines.py`，模型按行号指位置）。分节调用：输出 `start_line` + 标题 + 类型
-     （`content` / `logistics` / `chatter` / `graded`），程序推算结束行、校验、`graded` 标题固定；迁移 003：section
+  4. § 分节：✅ 字幕 → 句子行（`pipelines/lines.py`）；✅ 分节（`pipelines/segment.py`，迁移 003：section，
+     DEMO1000 剧本有 `kind`，用 fake 响应测过）。**待做**：有 key 以后在 DEMO1000 上真实调用一次、录 cassette、
+     对比答案键；再加 CLI 命令
   5. 地图 + 依据列 + 原话引用 → 📌 本节要点（ADR 0011）；迁移 004：lecture_map、map_row
   6. 讲义导入：inbox 里的 PDF，按页抽取文本（页码核对、NB 框识别、笔记都要用）
   7. 课堂笔记（LLM，单独一次调用）+ 知识点索引（纯代码，不做 RAG）；迁移 005：knowledge_point、kp_material。

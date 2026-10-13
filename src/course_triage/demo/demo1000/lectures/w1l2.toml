@@ -6,6 +6,7 @@ starts_at = "2026-02-19T10:00:00+11:00"
 [[section]]
 title = "Recap"
 level = "white"
+kind = "chatter"
 basis = "inferred"
 where = "none"
 key_quote = "last time we loaded data"
@@ -17,6 +18,7 @@ lines = [
 [[section]]
 title = "What a missing value is"
 level = "red"
+kind = "content"
 basis = "practice_lab"
 where = "slides:2"
 key_quote = "integer column with one missing value turns into floats"
@@ -30,6 +32,7 @@ lines = [
 [[section]]
 title = "Counting missing values"
 level = "yellow"
+kind = "content"
 basis = "inferred"
 where = "slides:3"
 key_quote = "first thing to run"
@@ -42,6 +45,7 @@ lines = [
 [[section]]
 title = "dropna returns a new frame"
 level = "red"
+kind = "content"
 basis = "lecturer_quote"
 where = "slides:4"
 key_quote = "this will be on the final"
@@ -55,6 +59,7 @@ lines = [
 [[section]]
 title = "Filling missing values"
 level = "red"
+kind = "content"
 basis = "past_exam"
 where = "slides:5"
 key_quote = "the past exam asked exactly this"
@@ -68,9 +73,9 @@ lines = [
 [[section]]
 title = "Assignment 1"
 level = "red"
+kind = "graded"
 basis = "assessment_info"
 where = "none"
-graded = true
 key_quote = "deciding that is the point of the task"
 lines = [
   "Now a few words about Assignment one, which is due in week four.",
@@ -82,6 +87,7 @@ lines = [
 [[section]]
 title = "A story"
 level = "white"
+kind = "chatter"
 basis = "inferred"
 where = "none"
 key_quote = "first job"
@@ -94,6 +100,7 @@ lines = [
 [[section]]
 title = "Next week: groupby"
 level = "yellow"
+kind = "content"
 basis = "inferred"
 where = "slides:6"
 key_quote = "summarise by category"

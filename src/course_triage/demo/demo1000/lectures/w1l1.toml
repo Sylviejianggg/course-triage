@@ -6,6 +6,7 @@ starts_at = "2026-02-16T10:00:00+11:00"
 [[section]]
 title = "Welcome"
 level = "white"
+kind = "chatter"
 basis = "inferred"
 where = "none"
 key_quote = "caught in the rain"
@@ -20,6 +21,7 @@ lines = [
 [[section]]
 title = "How the course is assessed"
 level = "yellow"
+kind = "logistics"
 basis = "assessment_info"
 where = "this_row"
 key_quote = "it is a hurdle"
@@ -33,6 +35,7 @@ lines = [
 [[section]]
 title = "Reading a CSV file"
 level = "red"
+kind = "content"
 basis = "practice_lab"
 where = "slides:2"
 key_quote = "in lab one you will load"
@@ -46,6 +49,7 @@ lines = [
 [[section]]
 title = "Looking at the data first"
 level = "yellow"
+kind = "content"
 basis = "inferred"
 where = "slides:3"
 key_quote = "just know these exist"
@@ -59,6 +63,7 @@ lines = [
 [[section]]
 title = "Dates stay as text unless parsed"
 level = "red"
+kind = "content"
 basis = "lecturer_quote"
 where = "slides:4"
 key_quote = "catches people every single year"
@@ -72,6 +77,7 @@ lines = [
 [[section]]
 title = "Selecting rows: loc and iloc"
 level = "red"
+kind = "content"
 basis = "past_exam"
 where = "slides:5"
 key_quote = "last year's exam had a question"
@@ -85,6 +91,7 @@ lines = [
 [[section]]
 title = "Question: Excel files"
 level = "yellow"
+kind = "content"
 basis = "inferred"
 where = "this_row"
 key_quote = "every data set will be CSV"
@@ -97,6 +104,7 @@ lines = [
 [[section]]
 title = "Check the shape around every row change"
 level = "red"
+kind = "content"
 basis = "lecturer_quote"
 where = "this_row"
 key_quote = "this will be on the final"
