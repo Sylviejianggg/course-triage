@@ -130,8 +130,8 @@ def test_segment_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[s
     fake = FakeAnthropic([Reply(json.dumps(reference(k).model_dump())) for k in ("w1l1", "w1l2")])
     assert run_segment(demo_config, {}, mode="auto", anthropic_client=fake.client()) == EXIT_OK
     out = capsys.readouterr().out
-    assert "DEMO1000 w1l1: 8 sections (6 content, 1 logistics, 1 chatter, 0 graded)" in out
-    assert "DEMO1000 w1l2: 8 sections (5 content, 0 logistics, 2 chatter, 1 graded)" in out
+    assert "DEMO1000 w1l1: 9 sections (6 content, 2 logistics, 1 chatter, 0 graded)" in out
+    assert "DEMO1000 w1l2: 8 sections (4 content, 1 logistics, 2 chatter, 1 graded)" in out
     assert "LLM: 2 live calls" in out
 
     # Nothing new: no requests, not even replays.

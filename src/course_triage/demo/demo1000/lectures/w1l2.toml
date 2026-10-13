@@ -100,7 +100,7 @@ lines = [
 [[section]]
 title = "Next week: groupby"
 level = "yellow"
-kind = "content"
+kind = "logistics"
 basis = "inferred"
 where = "slides:6"
 key_quote = "summarise by category"

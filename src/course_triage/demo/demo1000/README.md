@@ -27,7 +27,7 @@ Each `[[section]]` is one topic. Its fields are the answer key for that section:
 | `level` | Expected priority: `red` / `yellow` / `white` |
 | `basis` | Expected evidence type: `lecturer_quote` / `assessment_info` / `past_exam` / `practice_lab` / `inferred` |
 | `where` | Expected "where to study": `slides:N`, `this_row` (said only in class) or `none` |
-| `kind` | Expected section type: `content` / `logistics` / `chatter` / `graded`. `graded` means the lecturer explains assessed work: the map and the notes may show only a timestamp |
+| `kind` | Expected section type: `content` / `logistics` / `chatter` / `graded`. `graded` means the lecturer explains assessed work: the map and the notes may show only a timestamp. A preview of the next lecture is `logistics`; it is taught when it comes. Each section has one clear kind: an answer key with a borderline case would mark a sensible output wrong |
 | `key_quote` | A phrase the section must contain, used to check the generated transcript |
 | `lines` | What is said. `Q: ` starts a student question (speaker 2) |
 
@@ -40,9 +40,9 @@ was sure, and the wrong word is a real word, so nothing flags it.
 
 | Signal | Where |
 |---|---|
-| Lecturer says "this will be on the final" | w1l1 §8, w1l2 §4 |
+| Lecturer says "this will be on the final" | w1l1 §9, w1l2 §4 |
 | Pure chit-chat | w1l1 §1, w1l2 §1, w1l2 §7 |
-| Key point said only in class, not on slides | w1l1 §8 |
+| Key point said only in class, not on slides | w1l1 §9 |
 | Real-word ASR traps with high confidence | `lock` (loc), `naan` (NaN), `group buy` (groupby) |
 | Explanation of assessed work (only a timestamp allowed) | w1l2 §6 |
 | NB boxes on slides that must reach "easy to forget" | w1l1 p.4, p.5 · w1l2 p.2, p.4, p.5 |

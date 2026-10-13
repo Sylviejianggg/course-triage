@@ -14,6 +14,16 @@ lines = [
   "Okay, good morning everyone, can you hear me at the back?",
   "Great. Welcome to DEMO1000, Introduction to Data Wrangling.",
   "Before we start, did anyone else get caught in the rain this morning? I'm still drying out.",
+]
+
+[[section]]
+title = "Slides after each lecture"
+level = "white"
+kind = "logistics"
+basis = "inferred"
+where = "this_row"
+key_quote = "slides go up"
+lines = [
   "Q: Will the slides be uploaded after the lecture?",
   "Yes, the slides go up on the course page after every lecture.",
 ]

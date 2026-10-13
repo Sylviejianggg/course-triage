@@ -107,7 +107,7 @@ def test_answer_key_contains_the_planted_signals() -> None:
     on_final = [
         (k, s["n"]) for k, key in keys.items() for s in key["sections"] if "final" in s["key_quote"]
     ]
-    assert on_final == [("w1l1", 8), ("w1l2", 4)]
+    assert on_final == [("w1l1", 9), ("w1l2", 4)]
     assert all(keys[k]["sections"][n - 1]["level"] == "red" for k, n in on_final)
     graded = [
         (k, s["n"]) for k, key in keys.items() for s in key["sections"] if s["kind"] == "graded"
@@ -117,7 +117,7 @@ def test_answer_key_contains_the_planted_signals() -> None:
         (k, s["n"]) for k, key in keys.items() for s in key["sections"] if s["kind"] == "chatter"
     ]
     assert chatter == [("w1l1", 1), ("w1l2", 1), ("w1l2", 7)]  # the planted chit-chat
-    assert keys["w1l1"]["sections"][7]["where"] == "this_row"  # said only in class
+    assert keys["w1l1"]["sections"][8]["where"] == "this_row"  # said only in class
     assert [b["page"] for b in keys["w1l1"]["nb_boxes"]] == [4, 5]
     assert [b["page"] for b in keys["w1l2"]["nb_boxes"]] == [2, 4, 5]
 
