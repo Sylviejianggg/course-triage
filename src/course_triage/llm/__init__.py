@@ -17,6 +17,7 @@ Every call goes through ``LlmClient.call(LlmRequest)``:
 from course_triage.llm.client import (
     BudgetExceeded,
     CassetteMissing,
+    LlmAuthError,
     LlmClient,
     LlmError,
     LlmRefused,
@@ -29,6 +30,7 @@ from course_triage.llm.client import (
 __all__ = [
     "BudgetExceeded",
     "CassetteMissing",
+    "LlmAuthError",
     "LlmClient",
     "LlmError",
     "LlmRefused",

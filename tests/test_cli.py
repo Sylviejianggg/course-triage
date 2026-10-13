@@ -163,3 +163,16 @@ def test_segment_with_an_unknown_model(
 ) -> None:
     assert run_segment(demo_config, {}, mode="replay", model="gpt-5") == EXIT_CONFIG
     assert "unknown model 'gpt-5'" in capsys.readouterr().err
+
+
+def test_a_rejected_key_stops_the_run(
+    demo_config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeAnthropic(
+        [Reply("invalid x-api-key", status=401, error_type="authentication_error")]
+    )
+    code = run_segment(demo_config, {}, mode="auto", anthropic_client=fake.client())
+    assert code == EXIT_LOGIN_EXPIRED
+    assert "put a new key in .env" in capsys.readouterr().err
+    assert len(fake.requests) == 1  # the second lecture was not tried
+    assert runs(demo_config)[-1][0] == "login_expired"

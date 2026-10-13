@@ -27,7 +27,7 @@ from course_triage.config import (
     load_env,
     require_secret,
 )
-from course_triage.llm import BudgetExceeded, LlmClient, LlmError, Mode
+from course_triage.llm import BudgetExceeded, LlmAuthError, LlmClient, LlmError, Mode
 from course_triage.llm.models import model_info
 from course_triage.models import SECTION_KINDS, RunStatus
 from course_triage.pipelines.clean import Cleaner, Rule, load_rules
@@ -149,7 +149,7 @@ def segment_lectures(
     """Segment every lecture whose newest transcript has no sections; return the failures.
 
     One lecture failing (an invalid response, a missing cassette) does not stop the others.
-    Running out of budget does.
+    Running out of budget, or a rejected API key, does.
     """
     failures = []
     for course in config.courses:
@@ -159,7 +159,7 @@ def segment_lectures(
             label = f"{course.code} w{week}l{seq}"
             try:
                 sections = segment_transcript(conn, llm, cleaner, transcript_id, model)
-            except BudgetExceeded:
+            except (BudgetExceeded, LlmAuthError):
                 raise
             except LlmError as exc:
                 failures.append(label)
@@ -209,6 +209,9 @@ def run_segment(
     except BudgetExceeded as exc:
         status, error, code = RunStatus.FAILED, str(exc), EXIT_FAILED
         print(f"Stopped: {exc}", file=sys.stderr)
+    except LlmAuthError as exc:
+        status, error, code = RunStatus.LOGIN_EXPIRED, str(exc), EXIT_LOGIN_EXPIRED
+        print(f"Credentials rejected: {exc}", file=sys.stderr)
     except BaseException:
         finish_run(conn, run_id, RunStatus.FAILED, "unexpected error")
         conn.close()

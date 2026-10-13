@@ -41,6 +41,10 @@ class LlmTruncated(LlmError):
     pass
 
 
+class LlmAuthError(LlmError):
+    """The API key was rejected. Every further call would fail the same way."""
+
+
 @dataclass(frozen=True)
 class LlmRequest[T: BaseModel]:
     purpose: str  # recorded with the cost, e.g. 'clean' or 'map'
@@ -163,8 +167,20 @@ class LlmClient:
                 f"the budget is ${self.monthly_budget_usd:.2f}"
             )
         started = time.monotonic()
-        with self._anthropic().beta.messages.stream(**request.params()) as stream:
-            message = stream.get_final_message()
+        try:
+            with self._anthropic().beta.messages.stream(**request.params()) as stream:
+                message = stream.get_final_message()
+        except anthropic.AuthenticationError as exc:
+            raise LlmAuthError(
+                "the API rejected ANTHROPIC_API_KEY (expired or revoked?); put a new key in .env"
+            ) from exc
+        except anthropic.APIStatusError as exc:
+            # e.g. 400 "credit balance is too low", 429 after the SDK's retries, 5xx
+            raise LlmError(
+                f"{request.purpose}: API error {exc.status_code}: {exc.message}"
+            ) from exc
+        except anthropic.APIConnectionError as exc:
+            raise LlmError(f"{request.purpose}: could not reach the API: {exc}") from exc
         duration_ms = round((time.monotonic() - started) * 1000)
 
         usages = _usages(message)

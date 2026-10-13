@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from course_triage.llm import (
     BudgetExceeded,
     CassetteMissing,
+    LlmAuthError,
     LlmClient,
     LlmError,
     LlmRefused,
@@ -269,3 +270,20 @@ def test_output_that_breaks_the_schema_is_an_error(
         llm(conn, tmp_path, fake, "auto").call(request())
     assert len(calls(conn)) == 1
     assert not (tmp_path / "cassettes").exists()
+
+
+def test_a_rejected_key_is_its_own_error(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    fake = FakeAnthropic(
+        [Reply("invalid x-api-key", status=401, error_type="authentication_error")]
+    )
+    with pytest.raises(LlmAuthError, match=r"put a new key in \.env"):
+        llm(conn, tmp_path, fake, "record").call(request())
+    assert calls(conn) == []  # nothing was billed
+
+
+def test_other_api_errors_are_llm_errors(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    fake = FakeAnthropic(
+        [Reply("Your credit balance is too low", status=400, error_type="invalid_request_error")]
+    )
+    with pytest.raises(LlmError, match=r"API error 400: .*credit balance is too low"):
+        llm(conn, tmp_path, fake, "record").call(request())

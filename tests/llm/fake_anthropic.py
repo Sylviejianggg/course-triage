@@ -19,6 +19,8 @@ class Reply:
     cache_write: int = 0
     iterations: list[dict[str, Any]] | None = None
     stop_details: dict[str, Any] | None = None
+    status: int = 200  # anything else: an API error response of that status
+    error_type: str = "api_error"
 
 
 def _sse(reply: Reply) -> bytes:
@@ -95,6 +97,11 @@ class FakeAnthropic:
     def _handle(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
         reply = self.replies.pop(0)
+        if reply.status != 200:
+            return httpx2.Response(
+                reply.status,
+                json={"type": "error", "error": {"type": reply.error_type, "message": reply.text}},
+            )
         return httpx2.Response(
             200, headers={"content-type": "text/event-stream"}, content=_sse(reply)
         )
