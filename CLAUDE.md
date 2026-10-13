@@ -10,7 +10,7 @@
 
 1. **`private/会话交接.md`**（如果存在）：私有的进展和背景，仓库里不能写的都在那里
 2. `docs/01-设计.md`：设计，§13 里程碑、§15 路线图和非目标
-3. `docs/adr/`：每个决定的理由（0001–0015）
+3. `docs/adr/`：每个决定的理由（0001–0016）
 4. `docs/02-数据模型.md`：schema 和关键约束
 
 `docs/00-交接文档.md` 和 `private/` 都是私有的（已 gitignore），永远不要提交。
@@ -25,9 +25,11 @@
   4. § 分节：✅ 字幕 → 句子行（`pipelines/lines.py`）；✅ 分节（`pipelines/segment.py`，迁移 003：section，
      DEMO1000 剧本有 `kind`）；✅ `course-triage segment` 命令；✅ DEMO1000 真实调用（2026-10-13，Sonnet 5.5）：
      边界 17/17、类型 17/17，多切 1 处结尾告别，两节共 $0.013。M3 评测：主指标用"边界找到率"，多切只作参考
-  5. 地图 + 依据列 + 原话引用 → 📌 本节要点（ADR 0011）；迁移 004：lecture_map、map_row
-  6. 讲义导入：inbox 里的 PDF，按页抽取文本（页码核对、NB 框识别、笔记都要用）
-  7. 课堂笔记（LLM，单独一次调用）+ 知识点索引（纯代码，不做 RAG）；迁移 005：knowledge_point、kp_material。
+  5. 材料导入（ADR 0016，原第 6 步提前）：inbox 的 `slides/`（`w<周>[l<序号>]-*.pdf|md`）和
+     `docs/outline|past_exams|practice/`，pypdf 按页抽文字；迁移 004：material、material_page
+  6. 地图 + 依据列 + 原话引用（行号 + 原话，逐行核对）→ 📌 本节要点（ADR 0011、0016）；graded 节的字幕不发给模型；
+     Ed 进地图（筛选方式待定）；迁移 005：lecture_map、map_row
+  7. 课堂笔记（LLM，单独一次调用）+ 知识点索引（纯代码，不做 RAG）；迁移 006：knowledge_point、kp_material。
      DEMO1000 剧本补 `kind` 和 `concepts`
 - **开始调用 LLM 之前**：作者需要自己开 Anthropic API key 并设 $30 月度上限，自己放进 `.env`
 
