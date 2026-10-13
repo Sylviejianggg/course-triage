@@ -12,14 +12,18 @@ from course_triage.cli import (
     EXIT_OK,
     main,
     run_map,
+    run_notes,
     run_segment,
     run_sync,
 )
 from course_triage.config import Config, Course, EdCourse
 from course_triage.demo.build import write_course
+from course_triage.pipelines.index import knowledge_index
+from course_triage.store import connect
 from tests.llm.fake_anthropic import FakeAnthropic, Reply
 from tests.pipelines.test_map import full_input
 from tests.pipelines.test_map import reference as reference_map
+from tests.pipelines.test_notes import reference as reference_notes
 from tests.pipelines.test_segment import reference
 from tests.sources.ed.fake_ed import COURSE_ID, FakeEd
 
@@ -237,3 +241,47 @@ def test_map_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[str])
     assert run_map(demo_config, {}, mode="replay") == EXIT_OK
     assert capsys.readouterr().out == ""
     assert len(fake.requests) == 2
+
+
+# ------------------------------------------------------------------ notes and index
+
+
+def mapped(config: Config) -> None:
+    segmented(config)
+    replies = [
+        Reply(json.dumps(reference_map(k, full_input(k)).model_dump())) for k in ("w1l1", "w1l2")
+    ]
+    assert run_map(config, {}, mode="auto", anthropic_client=FakeAnthropic(replies).client()) == 0
+
+
+def test_notes_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[str]) -> None:
+    mapped(demo_config)
+    capsys.readouterr()
+    replies = [
+        Reply(json.dumps(reference_notes(k, full_input(k)).model_dump())) for k in ("w1l1", "w1l2")
+    ]
+    fake = FakeAnthropic(replies)
+    assert run_notes(demo_config, {}, mode="auto", anthropic_client=fake.client()) == EXIT_OK
+    out = capsys.readouterr().out
+    assert (
+        "DEMO1000 w1l1: 6 points in 6 topics, 2 logistics, every content § covered, "
+        "0 with unverified references" in out
+    )
+    assert (
+        "DEMO1000 w1l2: 4 points in 4 topics, 1 logistics, every content § covered, "
+        "0 with unverified references" in out
+    )
+    prompt = fake.body(0)["messages"][0]["content"]
+    assert "<map>" in prompt and "<course_documents>" in prompt
+    assert run_notes(demo_config, {}, mode="replay") == EXIT_OK  # nothing left to do
+    assert len(fake.requests) == 2
+
+    conn = connect(demo_config.db_path)
+    index = knowledge_index(conn, 1)
+    conn.close()
+    assert len(index) == 10
+    csv = next(e for e in index if e.title == "Reading a CSV file")
+    assert (csv.week, csv.seq, csv.first_section, csv.level) == (1, 1, 4, "red")
+    assert (csv.slides, csv.pages, csv.related, csv.verified) == ("w1l1", (2,), ("lab1",), True)
+    excel = next(e for e in index if e.title == "Question: Excel files")
+    assert excel.level == "white"  # from the map, not from the notes

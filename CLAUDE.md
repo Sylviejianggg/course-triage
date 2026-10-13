@@ -32,9 +32,10 @@
      ✅ 6c 迁移 005（lecture_map / map_row / key_point，graded 有 trigger）+ `course-triage map`；✅ 6d DEMO1000 真实调用（2026-10-14，Sonnet 5.5）：
      级别 17/17、去哪学 17/17、依据 14/17（不一致的都是多个依据同时成立）、NB 框 5/5、引用全部核对通过；
      两节共 $0.054。同一输入两次运行，有一节的级别不同（⚪ → 🟡）。答案键对不上时先核对材料：两轮共改了 5 处答案键
-  7. 课堂笔记（LLM，单独一次调用）+ 知识点索引（纯代码，不做 RAG）；迁移 006：knowledge_point、kp_material。
-     DEMO1000 剧本补 `kind` 和 `concepts`
-- **开始调用 LLM 之前**：作者需要自己开 Anthropic API key 并设 $30 月度上限，自己放进 `.env`
+  7. 课堂笔记 + 知识点索引（ADR 0015 补充）：✅ 7a `pipelines/notes.py`（结构化输出；级别从地图推；graded 不进笔记，
+     迁移 006 有 trigger）；✅ 7b `course-triage notes` + `pipelines/index.py`（索引，纯代码）；7c DEMO1000 真实调用
+     （DEMO1000 剧本已有 `kind` 和 `concepts`）
+- **API key**：作者已放进 `.env`（Console 余额 $5，不开自动充值）。真实调用之前仍然先问作者
 
 ## 和作者一起工作的约定
 
@@ -68,6 +69,7 @@ uv run pre-commit run --all-files         # 隐私检查、gitleaks、lint
 uv run course-triage sync [--full]        # 同步（需要 config.local.toml 和 .env）
 uv run course-triage segment [--mode replay|record|auto] [--model ID]   # 新字幕分节（auto/record 会花钱）
 uv run course-triage map [--mode replay|record|auto] [--model ID]       # 已分节的课做地图（auto/record 会花钱）
+uv run course-triage notes [--mode replay|record|auto] [--model ID]     # 有地图的课写笔记（auto/record 会花钱）
 uv run python -m course_triage.demo.build OUT_DIR   # 生成 DEMO1000 字幕和答案键
 uv run python scripts/ed_probe.py         # 检查真实 Ed API 字段（只打印字段名）
 ```

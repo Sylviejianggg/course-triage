@@ -33,6 +33,8 @@ from course_triage.models import LEVELS, SECTION_KINDS, RunStatus
 from course_triage.pipelines.clean import Cleaner, Rule, load_rules
 from course_triage.pipelines.map import DEFAULT_MODEL as MAP_MODEL
 from course_triage.pipelines.map import map_transcript
+from course_triage.pipelines.notes import DEFAULT_MODEL as NOTES_MODEL
+from course_triage.pipelines.notes import coverage_gaps, notes_transcript
 from course_triage.pipelines.segment import DEFAULT_MODEL as SEGMENT_MODEL
 from course_triage.pipelines.segment import segment_transcript
 from course_triage.sources.ed.anonymise import (
@@ -51,6 +53,7 @@ from course_triage.store import connect
 from course_triage.store.courses import ensure_course
 from course_triage.store.llm_calls import run_spend
 from course_triage.store.maps import unmapped_transcripts
+from course_triage.store.notes import unnoted_transcripts
 from course_triage.store.runs import finish_run, start_run
 from course_triage.store.sections import unsegmented_transcripts
 
@@ -201,6 +204,35 @@ def map_one(
     )
 
 
+def notes_one(
+    conn: sqlite3.Connection,
+    course_id: int,
+    cleaner: Cleaner,
+    llm: LlmClient,
+    model: str,
+    transcript_id: int,
+    week: int,
+    seq: int,
+) -> str:
+    inp, rows, logistics, points = notes_transcript(
+        conn, llm, cleaner, course_id, transcript_id, week, seq, model
+    )
+    topics = len({p.topic for p in points})
+    flagged = sum(bool(p.problems) for p in points) + sum(bool(n.problems) for n in logistics)
+    content, red = coverage_gaps(inp, rows, points)
+    gaps = (
+        "every content § covered"
+        if not content
+        else "no point for content "
+        + ", ".join(f"§{n}" for n in content)
+        + (" (red: " + ", ".join(f"§{n}" for n in red) + ")" if red else "")
+    )
+    return (
+        f"{len(points)} points in {topics} topics, {len(logistics)} logistics, {gaps}, "
+        f"{flagged} with unverified references"
+    )
+
+
 def run_lectures(
     conn: sqlite3.Connection,
     config: Config,
@@ -327,6 +359,27 @@ def run_map(
     )
 
 
+def run_notes(
+    config: Config,
+    env: dict[str, str],
+    *,
+    mode: Mode,
+    model: str = NOTES_MODEL,
+    anthropic_client: anthropic.Anthropic | None = None,
+) -> int:
+    """Write notes for every mapped lecture that has none yet."""
+    return run_llm_command(
+        config,
+        env,
+        command="notes",
+        pending=unnoted_transcripts,
+        step=notes_one,
+        mode=mode,
+        model=model,
+        anthropic_client=anthropic_client,
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="course-triage",
@@ -344,6 +397,7 @@ def build_parser() -> argparse.ArgumentParser:
     for name, help_text, default_model in (
         ("segment", "split new transcripts into § sections (LLM)", SEGMENT_MODEL),
         ("map", "map segmented lectures: a level per §, and key points (LLM)", MAP_MODEL),
+        ("notes", "write notes for mapped lectures: every knowledge point (LLM)", NOTES_MODEL),
     ):
         llm_command = sub.add_parser(name, help=help_text)
         llm_command.add_argument(
@@ -377,4 +431,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_segment(config, env, mode=args.mode, model=args.model)
     if args.command == "map":
         return run_map(config, env, mode=args.mode, model=args.model)
+    if args.command == "notes":
+        return run_notes(config, env, mode=args.mode, model=args.model)
     return run_sync(config, env, full=args.full)
