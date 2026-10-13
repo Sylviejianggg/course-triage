@@ -29,7 +29,9 @@
      `docs/outline|past_exams|practice/`，pypdf 按页抽文字；迁移 004：material、material_page
   6. 地图（ADR 0004、0011、0016）：✅ 6a 输入组装（`pipelines/map_inputs.py`：graded 节换占位符、Ed 只用 staff）；
      ✅ 6b 输出结构和校验（`pipelines/map.py`：结构错报错，引用问题记进 `problems` 不报错，graded 行由程序写 🔴 + 录播）；
-     ✅ 6c 迁移 005（lecture_map / map_row / key_point，graded 有 trigger）+ `course-triage map`；6d DEMO1000 真实调用、对比答案键
+     ✅ 6c 迁移 005（lecture_map / map_row / key_point，graded 有 trigger）+ `course-triage map`；✅ 6d DEMO1000 真实调用（2026-10-14，Sonnet 5.5）：
+     级别 17/17、去哪学 17/17、依据 14/17（不一致的都是多个依据同时成立）、NB 框 5/5、引用全部核对通过；
+     两节共 $0.054。同一输入两次运行，有一节的级别不同（⚪ → 🟡）。答案键对不上时先核对材料：两轮共改了 5 处答案键
   7. 课堂笔记（LLM，单独一次调用）+ 知识点索引（纯代码，不做 RAG）；迁移 006：knowledge_point、kp_material。
      DEMO1000 剧本补 `kind` 和 `concepts`
 - **开始调用 LLM 之前**：作者需要自己开 Anthropic API key 并设 $30 月度上限，自己放进 `.env`
