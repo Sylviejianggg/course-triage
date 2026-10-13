@@ -45,6 +45,7 @@ class Section:
     kind: str
     key_quote: str
     lines: tuple[str, ...]
+    concepts: tuple[str, ...] = ()  # must appear in the notes
 
     @property
     def graded(self) -> bool:
@@ -257,6 +258,7 @@ def answer_key(built: BuiltLecture) -> dict[str, Any]:
                 "where": s.where,
                 "kind": s.kind,
                 "key_quote": s.key_quote,
+                "concepts": list(s.concepts),
             }
             for n, (s, (start, end)) in enumerate(
                 zip(lecture.sections, built.spans, strict=True), 1
@@ -295,6 +297,7 @@ def parse_lecture(key: str, raw: dict[str, Any], slides: dict[int, str]) -> Lect
             kind=s["kind"],
             key_quote=s["key_quote"],
             lines=tuple(s["lines"]),
+            concepts=tuple(s.get("concepts", [])),
         )
         for s in raw["section"]
     )
@@ -321,6 +324,11 @@ def validate(lecture: Lecture) -> None:
             problems.append(f"{where}: basis {s.basis!r} not in {BASES}")
         if s.kind not in KINDS:
             problems.append(f"{where}: kind {s.kind!r} not in {KINDS}")
+        teaches = s.kind in ("content", "logistics")
+        if teaches != bool(s.concepts):
+            problems.append(
+                f"{where}: concepts are for content and logistics sections only, and required there"
+            )
         if s.graded and (s.level, s.where) != ("red", "transcript"):
             problems.append(f"{where}: a graded section is always red, study it in the recording")
         match = WHERE.match(s.where)

@@ -21,6 +21,7 @@ level = "red"
 kind = "content"
 basis = "practice_lab"
 where = "slides:2"
+concepts = ["NaN", "float"]
 key_quote = "integer column with one missing value turns into floats"
 lines = [
   "Today is all about missing values. In pandas a missing value is {naan|NaN|93}, which stands for not a number.",
@@ -35,6 +36,7 @@ level = "red"
 kind = "content"
 basis = "past_exam"
 where = "slides:3"
+concepts = ["isna", "sum"]
 key_quote = "first thing to run"
 lines = [
   "To find them, use {is NA|isna|55}, it gives you True where the value is missing.",
@@ -48,6 +50,7 @@ level = "red"
 kind = "content"
 basis = "lecturer_quote"
 where = "slides:4"
+concepts = ["dropna", "new"]
 key_quote = "this will be on the final"
 lines = [
   "If you decide to remove the rows with missing values, use {drop in a|dropna|47}.",
@@ -62,6 +65,7 @@ level = "red"
 kind = "content"
 basis = "past_exam"
 where = "slides:5"
+concepts = ["fillna", "mean"]
 key_quote = "the past exam asked exactly this"
 lines = [
   "The other option is to fill them in, with {fill in a|fillna|46}.",
@@ -103,6 +107,7 @@ level = "yellow"
 kind = "logistics"
 basis = "inferred"
 where = "slides:6"
+concepts = ["groupby"]
 key_quote = "summarise by category"
 lines = [
   "Next week we start {group buy|groupby|91}, which lets you summarise by category.",

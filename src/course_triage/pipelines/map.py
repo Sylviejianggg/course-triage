@@ -172,7 +172,7 @@ def quote_on_line(quote: str, line: str) -> bool:
     return matched / len(q) >= QUOTE_MATCH
 
 
-def _material_problems(
+def material_problems(
     name: str | None, pages: Sequence[int], materials: dict[str, Material], what: str
 ) -> list[str]:
     if name is None:
@@ -248,7 +248,7 @@ def to_map(out: MapOut, inp: LectureInput) -> tuple[list[MapRow], list[KeyPoint]
         material, pages = None, tuple(where.pages)
         if where.kind == "slides":
             material = where.material
-            found += _material_problems(material, pages, slides, "where")
+            found += material_problems(material, pages, slides, "where")
         else:
             pages = ()
         rows.append(
@@ -278,7 +278,7 @@ def to_map(out: MapOut, inp: LectureInput) -> tuple[list[MapRow], list[KeyPoint]
             found.append(f"source: §{k.section} does not exist")
         if k.material is not None:
             cited = [k.page] if k.page is not None else []
-            found += _material_problems(k.material, cited, all_materials, "source")
+            found += material_problems(k.material, cited, all_materials, "source")
         if not k.text.strip():
             continue
         key_points.append(

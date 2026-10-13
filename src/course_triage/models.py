@@ -172,3 +172,36 @@ class KeyPoint:
             raise ValueError(f"key point kind {self.kind!r} not in {KEY_POINT_KINDS}")
         if not self.text.strip():
             raise ValueError("a key point needs text")
+
+
+@dataclass(frozen=True, slots=True)
+class LogisticsNote:
+    """One line of the notes' "Course logistics & assessment" part, from the § it was said in."""
+
+    text: str
+    section: int
+    problems: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class KnowledgePoint:
+    """One knowledge point of the lecture notes (ADR 0015). Its level is not stored: it is the
+    highest map level among the § it covers."""
+
+    topic: str
+    title: str
+    first_section: int
+    last_section: int
+    slides: str | None
+    pages: tuple[int, ...]
+    body: str  # markdown
+    evidence_quote: str
+    evidence_ms: int | None
+    related: tuple[str, ...]  # names of course documents
+    problems: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.first_section <= self.last_section:
+            raise ValueError(f"invalid § range {self.first_section}..{self.last_section}")
+        if not self.title.strip() or not self.body.strip():
+            raise ValueError("a knowledge point needs a title and a body")

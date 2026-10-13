@@ -1,0 +1,252 @@
+"""Lecture notes: every knowledge point of one lecture, in lecture order (ADR 0015).
+
+The model is given the transcript (graded sections withheld, as for the map), this lecture's
+slides, this lecture's map, and the names of the course documents. It returns the logistics
+said in this lecture and a two-level tree: topics, then knowledge points. The program:
+
+- rejects a broken structure (a § that does not exist, a range that runs backwards);
+- flags references it cannot verify (evidence not on the cited line or outside the point's
+  range, a slide page or a related document that was not given), as the map does;
+- drops logistics, and points, attributed to graded sections only;
+- derives each point's level from the map, so notes and map always agree.
+
+Copyright (ADR 0015): the notes are a summary in the model's own words; code and formulas from
+the slides may be quoted with their page.
+"""
+
+import sqlite3
+from collections.abc import Sequence
+
+from pydantic import BaseModel, Field
+
+from course_triage.llm import LlmClient, LlmError, LlmRequest
+from course_triage.models import LEVELS, KnowledgePoint, LogisticsNote, MapRow, Material
+from course_triage.pipelines.clean import Cleaner
+from course_triage.pipelines.map import Evidence, lecture_input, material_problems, quote_on_line
+from course_triage.pipelines.map_inputs import LectureInput, render_materials, render_transcript
+from course_triage.store import transaction
+from course_triage.store.maps import map_of
+from course_triage.store.materials import course_documents
+from course_triage.store.notes import add_notes, notes_of
+
+PURPOSE = "notes"
+DEFAULT_MODEL = "claude-sonnet-5-5"
+MAX_TOKENS = 64_000
+
+SYSTEM = """\
+You write lecture notes for a university student: every knowledge point of one lecture, in \
+the order the lecture taught them, complete enough to study from without watching the \
+recording. The student uses them to revise and to look things up later.
+
+You are given the lecture transcript (speech recognition, so expect misheard words), grouped \
+into numbered sections (§) of numbered lines; the slides for this lecture; the lecture map, \
+which gives each section's priority and summary; and the names of the course documents. \
+Sections marked graded have been removed: you cannot see them, so write nothing about them.
+
+Write:
+- logistics: each piece of course logistics said in this lecture (assessment, deadlines, \
+exam format, rules, what to prepare), one short line each, with the § it was said in.
+- topics, in lecture order. Each topic is a title and its knowledge points. Each point has:
+  - title: a short name a student would search for.
+  - first_section and last_section: the § range it covers.
+  - slides and pages: the slides name and pages that cover it, or null and [] if it was \
+said only in class.
+  - body: markdown. Write it all: definitions, rules, formulas, worked examples and code, \
+in your own words; code and formulas from the slides may be copied exactly. Mark what the \
+lecturer stressed with 💬, common mistakes with ⚠️, and anything said in class but not on the \
+slides with 🎬.
+  - evidence: one line number in the point's range and a short exact quote from that line \
+(at most 15 words).
+  - related: names of course documents that practise or examine this point; [] if none.
+
+Every section that teaches something must be covered by at least one point; every red \
+section of the map especially. Leave out chatter. Do not add anything the lecture did not \
+teach. Write in English; keep code, identifiers and quoted words exactly as given.
+"""
+
+
+class LogisticsOut(BaseModel):
+    text: str
+    section: int
+
+
+class PointOut(BaseModel):
+    title: str
+    first_section: int
+    last_section: int
+    slides: str | None
+    pages: list[int]
+    body: str = Field(description="Markdown")
+    evidence: Evidence
+    related: list[str] = Field(description="Names of course documents, or empty")
+
+
+class TopicOut(BaseModel):
+    title: str
+    points: list[PointOut]
+
+
+class NotesOut(BaseModel):
+    logistics: list[LogisticsOut]
+    topics: list[TopicOut] = Field(description="In lecture order")
+
+
+class NotesError(LlmError):
+    pass
+
+
+def render_map(rows: Sequence[MapRow]) -> str:
+    out = ["<map>"]
+    for r in rows:
+        where = r.where_kind
+        if r.where_kind == "slides":
+            where = f"{r.where_material} p.{','.join(map(str, r.where_pages))}"
+        out.append(f"§{r.section} {r.level} ({where}): {r.summary}")
+    out.append("</map>")
+    return "\n".join(out)
+
+
+def render_document_names(documents: Sequence[Material]) -> str:
+    names = "\n".join(f"{m.name} ({m.kind})" for m in documents)
+    return f"<course_documents>\n{names}\n</course_documents>"
+
+
+def build_request(
+    inp: LectureInput, rows: Sequence[MapRow], model: str = DEFAULT_MODEL
+) -> LlmRequest[NotesOut]:
+    slides_only = LectureInput(inp.lines, inp.sections, inp.slides, (), ())
+    parts = [p for p in (render_materials(slides_only),) if p]
+    parts += [render_map(rows)]
+    if inp.documents:
+        parts.append(render_document_names(inp.documents))
+    parts += [render_transcript(inp), "Write the notes for this lecture."]
+    return LlmRequest(
+        purpose=PURPOSE,
+        model=model,
+        system=SYSTEM,
+        prompt="\n\n".join(parts),
+        output_type=NotesOut,
+        max_tokens=MAX_TOKENS,
+    )
+
+
+def to_notes(out: NotesOut, inp: LectureInput) -> tuple[list[LogisticsNote], list[KnowledgePoint]]:
+    sections = {s.n: s for s in inp.sections}
+    graded = {n for n, s in sections.items() if s.kind == "graded"}
+    problems = []
+    if not any(t.points for t in out.topics):
+        problems.append("no knowledge points")
+    for t in out.topics:
+        for p in t.points:
+            if p.first_section not in sections or p.last_section not in sections:
+                problems.append(
+                    f"{p.title!r}: § range {p.first_section}..{p.last_section} "
+                    f"is outside §1..§{len(sections)}"
+                )
+            elif p.first_section > p.last_section:
+                problems.append(
+                    f"{p.title!r}: § range {p.first_section}..{p.last_section} runs backwards"
+                )
+    if problems:
+        raise NotesError(
+            "invalid notes: " + "; ".join(problems) + ". The response is in the cassette; "
+            "run again with mode 'record' to ask the model again"
+        )
+
+    logistics = []
+    for item in out.logistics:
+        if item.section in graded:
+            continue  # red line: nothing may be attributed to assessed work
+        unknown = () if item.section in sections else (f"§{item.section} does not exist",)
+        if item.text.strip():
+            logistics.append(LogisticsNote(" ".join(item.text.split()), item.section, unknown))
+
+    visible = inp.visible_lines()
+    of = inp.section_of_line
+    slides = {m.name: m for m in inp.slides}
+    documents = {m.name for m in inp.documents}
+    points = []
+    for t in out.topics:
+        for p in t.points:
+            if all(n in graded for n in range(p.first_section, p.last_section + 1)):
+                continue  # red line: the model cannot see a graded §, so this is not from it
+            found: list[str] = []
+            line = visible.get(p.evidence.line)
+            if line is None:
+                found.append(f"evidence: line {p.evidence.line} is not in the transcript sent")
+            else:
+                if not p.first_section <= of[line.n] <= p.last_section:
+                    found.append(
+                        f"evidence: line {line.n} is in §{of[line.n]}, outside "
+                        f"§{p.first_section}..§{p.last_section}"
+                    )
+                if not quote_on_line(p.evidence.quote, line.text):
+                    found.append(f"evidence: the quote is not on line {line.n}")
+            if p.slides is not None or p.pages:
+                found += material_problems(p.slides, p.pages, slides, "slides")
+            found += [
+                f"related: no document {name!r} was given"
+                for name in p.related
+                if name not in documents
+            ]
+            points.append(
+                KnowledgePoint(
+                    topic=" ".join(t.title.split()),
+                    title=" ".join(p.title.split()),
+                    first_section=p.first_section,
+                    last_section=p.last_section,
+                    slides=p.slides,
+                    pages=tuple(p.pages),
+                    body=p.body.strip(),
+                    evidence_quote=p.evidence.quote,
+                    evidence_ms=line.start_ms if line is not None else None,
+                    related=tuple(p.related),
+                    problems=tuple(found),
+                )
+            )
+    return logistics, points
+
+
+def level_of(point: KnowledgePoint, rows: Sequence[MapRow]) -> str:
+    """The highest map level among the § the point covers."""
+    covered = [r.level for r in rows if point.first_section <= r.section <= point.last_section]
+    return min(covered, key=LEVELS.index) if covered else "white"
+
+
+def coverage_gaps(
+    inp: LectureInput, rows: Sequence[MapRow], points: Sequence[KnowledgePoint]
+) -> tuple[list[int], list[int]]:
+    """(content § with no point, red § with no point): what "write it all" missed."""
+    covered = {n for p in points for n in range(p.first_section, p.last_section + 1)}
+    content = [s.n for s in inp.sections if s.kind == "content" and s.n not in covered]
+    red = {r.section for r in rows if r.level == "red"}
+    graded = {s.n for s in inp.sections if s.kind == "graded"}
+    return content, sorted(n for n in red - graded if n not in covered)
+
+
+def notes_transcript(
+    conn: sqlite3.Connection,
+    llm: LlmClient,
+    cleaner: Cleaner,
+    course_id: int,
+    transcript_id: int,
+    week: int,
+    seq: int,
+    model: str = DEFAULT_MODEL,
+) -> tuple[LectureInput, list[MapRow], list[LogisticsNote], list[KnowledgePoint]]:
+    """Write notes for one mapped transcript, unless it already has notes (then return those)."""
+    mapped = map_of(conn, transcript_id)
+    if mapped is None:
+        raise ValueError(f"transcript {transcript_id} has no map yet; map it first")
+    rows = mapped[0]
+    inp = lecture_input(conn, cleaner, course_id, transcript_id, week, seq)
+    inp = LectureInput(
+        inp.lines, inp.sections, inp.slides, tuple(course_documents(conn, course_id)), ()
+    )
+    if existing := notes_of(conn, transcript_id):
+        return inp, rows, *existing
+    result = llm.call(build_request(inp, rows, model))
+    logistics, points = to_notes(result.output, inp)
+    with transaction(conn):
+        add_notes(conn, transcript_id, result.call.served_model, logistics, points)
+    return inp, rows, logistics, points

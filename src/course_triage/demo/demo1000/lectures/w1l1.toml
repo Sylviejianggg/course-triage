@@ -22,6 +22,7 @@ level = "white"
 kind = "logistics"
 basis = "inferred"
 where = "this_row"
+concepts = ["slides"]
 key_quote = "slides go up"
 lines = [
   "Q: Will the slides be uploaded after the lecture?",
@@ -34,6 +35,7 @@ level = "yellow"
 kind = "logistics"
 basis = "assessment_info"
 where = "this_row"
+concepts = ["hurdle", "Wednesday"]
 key_quote = "it is a hurdle"
 lines = [
   "Let me go through how the course is assessed.",
@@ -48,6 +50,7 @@ level = "red"
 kind = "content"
 basis = "practice_lab"
 where = "slides:2"
+concepts = ["read_csv", "DataFrame"]
 key_quote = "in lab one you will load"
 lines = [
   "So let's load our first data set. We use pandas, and the function is {read CSV|read_csv|52}.",
@@ -62,6 +65,7 @@ level = "yellow"
 kind = "content"
 basis = "inferred"
 where = "slides:3"
+concepts = ["head", "info", "describe"]
 key_quote = "just know these exist"
 lines = [
   "Once it is loaded, look at it before you do anything else.",
@@ -76,6 +80,7 @@ level = "red"
 kind = "content"
 basis = "lecturer_quote"
 where = "slides:4"
+concepts = ["parse_dates"]
 key_quote = "catches people every single year"
 lines = [
   "Now, dates. This one catches people every single year.",
@@ -90,6 +95,7 @@ level = "red"
 kind = "content"
 basis = "past_exam"
 where = "slides:5"
+concepts = ["loc", "iloc"]
 key_quote = "last year's exam had a question"
 lines = [
   "Next, selecting rows. There are two ways, {lock|loc|94} and {I lock|iloc|61}.",
@@ -104,6 +110,7 @@ level = "white"
 kind = "content"
 basis = "lecturer_quote"
 where = "this_row"
+concepts = ["read_excel"]
 key_quote = "every data set will be CSV"
 lines = [
   "Q: Can we use read Excel instead if the data is in a spreadsheet?",
@@ -117,6 +124,7 @@ level = "red"
 kind = "content"
 basis = "lecturer_quote"
 where = "this_row"
+concepts = ["shape"]
 key_quote = "this will be on the final"
 lines = [
   "One last thing, and it is not on the slides.",

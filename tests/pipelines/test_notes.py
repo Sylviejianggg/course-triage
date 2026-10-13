@@ -1,0 +1,174 @@
+from typing import Any
+
+import pytest
+
+from course_triage.demo.build import answer_key
+from course_triage.models import MapRow
+from course_triage.pipelines.map import Evidence, to_map
+from course_triage.pipelines.map_inputs import LectureInput
+from course_triage.pipelines.notes import (
+    PURPOSE,
+    SYSTEM,
+    LogisticsOut,
+    NotesError,
+    NotesOut,
+    PointOut,
+    TopicOut,
+    build_request,
+    coverage_gaps,
+    level_of,
+    to_notes,
+)
+from tests.pipelines.test_map import BUILT, full_input
+from tests.pipelines.test_map import reference as reference_map
+
+
+def map_rows(key: str, inp: LectureInput) -> list[MapRow]:
+    return to_map(reference_map(key, inp), inp)[0]
+
+
+def reference(key: str, inp: LectureInput) -> NotesOut:
+    """Notes that cover the answer key: one point per content section, logistics for the rest."""
+    of = inp.section_of_line
+    logistics, topics = [], []
+    for s in answer_key(BUILT[key])["sections"]:
+        if s["kind"] == "logistics":
+            logistics.append(LogisticsOut(text=" ".join(s["concepts"]), section=s["n"]))
+        if s["kind"] != "content":
+            continue
+        line = next(
+            line
+            for line in inp.lines
+            if of[line.n] == s["n"] and s["key_quote"].lower() in line.text.lower()
+        )
+        slides, pages = (
+            (key, [int(s["where"][7:])]) if s["where"].startswith("slides:") else (None, [])
+        )
+        related = {
+            "practice_lab": ["lab1" if key == "w1l1" else "lab2"],
+            "past_exam": ["past_exam"],
+        }
+        point = PointOut(
+            title=s["title"],
+            first_section=s["n"],
+            last_section=s["n"],
+            slides=slides,
+            pages=pages,
+            body="Covers " + ", ".join(s["concepts"]) + ".",
+            evidence=Evidence(line=line.n, quote=s["key_quote"]),
+            related=related.get(s["basis"], []),
+        )
+        topics.append(TopicOut(title=s["title"], points=[point]))
+    return NotesOut(logistics=logistics, topics=topics)
+
+
+def edit_point(out: NotesOut, index: int, **changes: Any) -> NotesOut:
+    topics = list(out.topics)
+    t = topics[index]
+    topics[index] = t.model_copy(update={"points": [t.points[0].model_copy(update=changes)]})
+    return out.model_copy(update={"topics": topics})
+
+
+@pytest.mark.parametrize("key", BUILT)
+def test_notes_covering_the_answer_key_pass_every_check(key: str) -> None:
+    inp = full_input(key)
+    logistics, points = to_notes(reference(key, inp), inp)
+    assert [p.problems for p in points] == [()] * len(points)
+    assert [n.problems for n in logistics] == [()] * len(logistics)
+    assert coverage_gaps(inp, map_rows(key, inp), points) == ([], [])
+
+
+def test_coverage_gaps_name_what_is_missing() -> None:
+    inp = full_input("w1l1")
+    out = reference("w1l1", inp)
+    _, points = to_notes(out.model_copy(update={"topics": out.topics[2:]}), inp)
+    # §4 and §5 had the first two points; §4 is red on the map
+    assert coverage_gaps(inp, map_rows("w1l1", inp), points) == ([4, 5], [4])
+
+
+def test_a_point_takes_the_highest_level_of_its_sections() -> None:
+    inp = full_input("w1l1")
+    rows = map_rows("w1l1", inp)
+    _, points = to_notes(
+        edit_point(reference("w1l1", inp), 1, first_section=5, last_section=6), inp
+    )
+    assert [r.level for r in rows[4:6]] == ["yellow", "red"]
+    assert level_of(points[1], rows) == "red"
+    assert level_of(points[0], rows) == "red"  # §4 alone
+
+
+@pytest.mark.parametrize(
+    ("changes", "problem"),
+    [
+        ({"first_section": 12, "last_section": 12}, "outside §1..§9"),
+        ({"first_section": 5, "last_section": 4}, "runs backwards"),
+    ],
+)
+def test_a_broken_structure_is_rejected(changes: dict[str, int], problem: str) -> None:
+    inp = full_input("w1l1")
+    with pytest.raises(NotesError, match=problem):
+        to_notes(edit_point(reference("w1l1", inp), 0, **changes), inp)
+
+
+def test_notes_without_points_are_rejected() -> None:
+    inp = full_input("w1l1")
+    with pytest.raises(NotesError, match="no knowledge points"):
+        to_notes(NotesOut(logistics=[], topics=[]), inp)
+
+
+def problems_of(key: str, index: int, **changes: Any) -> tuple[str, ...]:
+    inp = full_input(key)
+    _, points = to_notes(edit_point(reference(key, inp), index, **changes), inp)
+    return points[index].problems
+
+
+def test_unverifiable_references_are_flagged() -> None:
+    assert problems_of("w1l1", 0, evidence=Evidence(line=0, quote="good morning everyone")) == (
+        "evidence: line 0 is in §1, outside §4..§4",
+    )
+    assert problems_of("w1l1", 0, pages=[9]) == ("slides: 'w1l1' has no page 9 (1..6)",)
+    assert problems_of("w1l1", 0, related=["exam-2019"]) == (
+        "related: no document 'exam-2019' was given",
+    )
+
+
+def test_nothing_comes_from_a_graded_section_alone() -> None:
+    """Red line: the model never saw §6 of w1l2, so anything it puts there is not from it."""
+    inp = full_input("w1l2")
+    out = reference("w1l2", inp)
+    invented = PointOut(
+        title="Assignment 1 task 2",
+        first_section=6,
+        last_section=6,
+        slides=None,
+        pages=[],
+        body="Drop duplicate trips first.",
+        evidence=Evidence(line=0, quote="x"),
+        related=[],
+    )
+    across = out.topics[-1].points[0].model_copy(update={"first_section": 5, "last_section": 8})
+    out = out.model_copy(
+        update={
+            "logistics": [*out.logistics, LogisticsOut(text="Assignment 1 due week 4", section=6)],
+            "topics": [*out.topics, TopicOut(title="A1", points=[invented, across])],
+        }
+    )
+    logistics, points = to_notes(out, inp)
+    assert all("Assignment" not in n.text for n in logistics)
+    assert all("duplicate" not in p.body for p in points)
+    assert points[-1].first_section == 5 and points[-1].last_section == 8  # spanning is fine
+
+
+def test_request_has_slides_map_and_document_names_only() -> None:
+    inp = full_input("w1l2")
+    request = build_request(inp, map_rows("w1l2", inp))
+    assert (request.purpose, request.system) == (PURPOSE, SYSTEM)
+    assert '<slides name="w1l2"' in request.prompt
+    assert "<map>\n§1 white (none):" in request.prompt
+    assert (
+        "<course_documents>\noutline (outline)\npast_exam (past_exam)\nlab1 (practice)"
+        in request.prompt
+    )
+    assert "Question 1" not in request.prompt  # document contents stay out
+    assert "<ed_thread" not in request.prompt
+    assert "bike hire" not in request.prompt  # graded lines withheld

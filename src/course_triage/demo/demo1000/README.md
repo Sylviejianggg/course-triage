@@ -30,6 +30,7 @@ Each `[[section]]` is one topic. Its fields are the answer key for that section:
 | `where` | Expected "where to study": `slides:N`, `this_row` (said only in class), `transcript` (the recording; always so for a graded section) or `none` |
 | `kind` | Expected section type: `content` / `logistics` / `chatter` / `graded`. `graded` means the lecturer explains assessed work: the map and the notes may show only a timestamp. A preview of the next lecture is `logistics`; it is taught when it comes. Each section has one clear kind: an answer key with a borderline case would mark a sensible output wrong |
 | `key_quote` | A phrase the section must contain, used to check the generated transcript |
+| `concepts` | Content and logistics sections only: terms the lecture notes must mention (concept recall, ADR 0015) |
 | `lines` | What is said. `Q: ` starts a student question (speaker 2) |
 
 **ASR traps** are written inline as `{heard|meant}` or `{heard|meant|confidence}`:
