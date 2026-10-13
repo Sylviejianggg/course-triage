@@ -116,3 +116,59 @@ class Material:
             raise ValueError("a lecture number needs a week")
         if not self.pages:
             raise ValueError(f"{self.name}: no pages")
+
+
+LEVELS = ("red", "yellow", "white")  # 🔴 key · 🟡 know · ⚪ low priority (ADR 0004)
+BASES = (
+    "lecturer_quote",
+    "assessment_info",
+    "past_exam",
+    "practice_lab",
+    "ed_staff",
+    "inferred",
+)
+WHERE_KINDS = ("slides", "this_row", "transcript", "none")
+KEY_POINT_KINDS = ("formula", "mistake", "forget")  # formulas · ⚠️ mistakes · 🫥 easy to forget
+
+
+@dataclass(frozen=True, slots=True)
+class MapRow:
+    """One § of the lecture map. ``problems`` lists what the program could not verify."""
+
+    section: int
+    level: str
+    basis: str
+    basis_source: str | None  # document name or 'ed:<thread id>'; None for quote/inferred
+    summary: str
+    where_kind: str
+    where_material: str | None
+    where_pages: tuple[int, ...]
+    evidence_quote: str | None  # None only for the graded row the program writes
+    evidence_ms: int | None  # start of the cited line
+    problems: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.level not in LEVELS:
+            raise ValueError(f"level {self.level!r} not in {LEVELS}")
+        if self.basis not in BASES:
+            raise ValueError(f"basis {self.basis!r} not in {BASES}")
+        if self.where_kind not in WHERE_KINDS:
+            raise ValueError(f"where {self.where_kind!r} not in {WHERE_KINDS}")
+
+
+@dataclass(frozen=True, slots=True)
+class KeyPoint:
+    """One entry of 📌 key points, with where it comes from: a § or a page of a material."""
+
+    kind: str
+    text: str
+    section: int | None
+    material: str | None
+    page: int | None
+    problems: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.kind not in KEY_POINT_KINDS:
+            raise ValueError(f"key point kind {self.kind!r} not in {KEY_POINT_KINDS}")
+        if not self.text.strip():
+            raise ValueError("a key point needs text")

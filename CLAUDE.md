@@ -27,8 +27,9 @@
      边界 17/17、类型 17/17，多切 1 处结尾告别，两节共 $0.013。M3 评测：主指标用"边界找到率"，多切只作参考
   5. ✅ 材料导入（ADR 0016，原第 6 步提前；`sources/materials.py`）：inbox 的 `slides/`（`w<周>[l<序号>]-*.pdf|md`）和
      `docs/outline|past_exams|practice/`，pypdf 按页抽文字；迁移 004：material、material_page
-  6. 地图 + 依据列 + 原话引用（行号 + 原话，逐行核对）→ 📌 本节要点（ADR 0011、0016）；graded 节的字幕不发给模型；
-     Ed 进地图（筛选方式待定）；迁移 005：lecture_map、map_row
+  6. 地图（ADR 0004、0011、0016）：✅ 6a 输入组装（`pipelines/map_inputs.py`：graded 节换占位符、Ed 只用 staff）；
+     ✅ 6b 输出结构和校验（`pipelines/map.py`：结构错报错，引用问题记进 `problems` 不报错，graded 行由程序写 🔴 + 录播）；
+     6c 迁移 005 + 入库 + `map` 命令；6d DEMO1000 真实调用、对比答案键
   7. 课堂笔记（LLM，单独一次调用）+ 知识点索引（纯代码，不做 RAG）；迁移 006：knowledge_point、kp_material。
      DEMO1000 剧本补 `kind` 和 `concepts`
 - **开始调用 LLM 之前**：作者需要自己开 Anthropic API key 并设 $30 月度上限，自己放进 `.env`

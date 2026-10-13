@@ -75,7 +75,7 @@ title = "Assignment 1"
 level = "red"
 kind = "graded"
 basis = "assessment_info"
-where = "none"
+where = "transcript"
 key_quote = "deciding that is the point of the task"
 lines = [
   "Now a few words about Assignment one, which is due in week four.",

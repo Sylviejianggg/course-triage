@@ -32,7 +32,7 @@ NEEDS_WORK_BELOW = 70  # Echo360 flags cues whose average confidence is below th
 TRAP = re.compile(r"\{([^{}|]+)\|([^{}|]+)(?:\|(\d{1,3}))?\}")
 PAGE = re.compile(r"^## Page (\d+)\s*$", re.MULTILINE)
 NB_BOX = re.compile(r"^> (?:NB|Note): (.+)$", re.MULTILINE)
-WHERE = re.compile(r"^(?:slides:(\d+)|this_row|none)$")
+WHERE = re.compile(r"^(?:slides:(\d+)|this_row|transcript|none)$")
 PUNCT_AFTER = re.compile(r"[.,!?;:]+")
 
 
@@ -321,9 +321,13 @@ def validate(lecture: Lecture) -> None:
             problems.append(f"{where}: basis {s.basis!r} not in {BASES}")
         if s.kind not in KINDS:
             problems.append(f"{where}: kind {s.kind!r} not in {KINDS}")
+        if s.graded and (s.level, s.where) != ("red", "transcript"):
+            problems.append(f"{where}: a graded section is always red, study it in the recording")
         match = WHERE.match(s.where)
         if not match:
-            problems.append(f"{where}: where {s.where!r} must be slides:N, this_row or none")
+            problems.append(
+                f"{where}: where {s.where!r} must be slides:N, this_row, transcript or none"
+            )
         elif match.group(1) and int(match.group(1)) not in lecture.slides:
             problems.append(f"{where}: slide page {match.group(1)} does not exist")
         if not s.lines:
@@ -388,7 +392,7 @@ def write_course(out_dir: Path, course: DemoCourse | None = None) -> list[Path]:
             f"slides/{lecture.key}.md",
             course.root.joinpath("slides", f"{lecture.key}.md").read_text("utf-8"),
         )
-    for doc in ("outline.md", "past_exam.md", "labels.toml"):
+    for doc in ("outline.md", "past_exam.md", "lab1.md", "lab2.md", "labels.toml"):
         write(doc, course.root.joinpath(doc).read_text("utf-8"))
     return written
 

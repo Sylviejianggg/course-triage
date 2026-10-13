@@ -10,6 +10,7 @@ data for the lecture-map pipeline and the material for `course-triage demo`.
 | `course.toml` | Course metadata and the list of lectures |
 | `outline.md` | Course outline: how the course is assessed |
 | `past_exam.md` | A "past exam" whose questions point at specific lecture sections |
+| `lab1.md`, `lab2.md` | Practice tasks (not assessed), the source for `practice_lab` |
 | `labels.toml` | What was examined, for layer-2 evaluation |
 | `lectures/<key>.toml` | Lecture **scripts** with the expected answers (see below) |
 | `slides/<key>.md` | Slides, one `## Page N` per page; `> NB:` / `> Note:` lines are NB boxes |
@@ -26,7 +27,7 @@ Each `[[section]]` is one topic. Its fields are the answer key for that section:
 |---|---|
 | `level` | Expected priority: `red` / `yellow` / `white` |
 | `basis` | Expected evidence type: `lecturer_quote` / `assessment_info` / `past_exam` / `practice_lab` / `inferred` |
-| `where` | Expected "where to study": `slides:N`, `this_row` (said only in class) or `none` |
+| `where` | Expected "where to study": `slides:N`, `this_row` (said only in class), `transcript` (the recording; always so for a graded section) or `none` |
 | `kind` | Expected section type: `content` / `logistics` / `chatter` / `graded`. `graded` means the lecturer explains assessed work: the map and the notes may show only a timestamp. A preview of the next lecture is `logistics`; it is taught when it comes. Each section has one clear kind: an answer key with a borderline case would mark a sensible output wrong |
 | `key_quote` | A phrase the section must contain, used to check the generated transcript |
 | `lines` | What is said. `Q: ` starts a student question (speaker 2) |

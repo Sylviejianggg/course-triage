@@ -1,0 +1,306 @@
+"""The lecture map: a priority for every §, and 📌 key points (design §6; ADR 0004, 0011, 0016).
+
+The model returns one row per non-graded section and a list of key points. The program then
+checks what it can, the same way segmentation does:
+
+- **Structure** (raises ``MapError``): every non-graded § has exactly one row, no row names a §
+  that does not exist. A broken structure is not repaired.
+- **References** (recorded as ``problems``, never raised): the evidence quote is on the cited
+  line and that line is in the row's §; slide names and pages exist; a basis that needs a
+  source names a document or Ed thread the model was given. One wrong reference does not throw
+  the map away: it is flagged, shown with ⚠️, and counted by the evaluation (design §7).
+- **Graded sections** never reach the model (``map_inputs``). Their row is written here: 🔴,
+  study it in the recording. A key point that cites a graded § is dropped.
+"""
+
+import re
+from collections.abc import Sequence
+from difflib import SequenceMatcher
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from course_triage.llm import LlmClient, LlmError, LlmRequest
+from course_triage.models import GRADED_TITLE, KeyPoint, MapRow, Material, Section
+from course_triage.pipelines.map_inputs import (
+    LectureInput,
+    render_ed,
+    render_materials,
+    render_transcript,
+)
+
+PURPOSE = "map"
+DEFAULT_MODEL = "claude-sonnet-5-5"
+MAX_TOKENS = 64_000
+QUOTE_MATCH = 0.9  # share of the quote's characters found, in order, on the cited line
+SOURCED_BASES = {
+    "assessment_info": "outline",
+    "past_exam": "past_exam",
+    "practice_lab": "practice",
+    "ed_staff": "ed",
+}
+
+SYSTEM = """\
+You make a lecture map for a university student: for every section of one lecture, how likely \
+it is to be examined, why you think so, and where to study it. The map is a prediction that \
+helps the student decide what to study first. It never tells them to skip anything.
+
+You are given the lecture transcript (speech recognition, so expect misheard words), grouped \
+into numbered sections (§) of numbered lines; the slides for this lecture; course documents \
+(outline, past exams, practice and lab tasks); and posts written by the course staff on the \
+Ed discussion board. Sections marked graded have been removed: you cannot see them and must \
+not write rows for them.
+
+For every other section, write one row:
+- section: the § number.
+- level:
+  - red: likely to be examined; study it first. When unsure, choose red.
+  - yellow: know the idea; go deeper if there is time.
+  - white: low priority; may still be examined, study it last. Use white for chatter.
+- basis, the strongest reason for the level:
+  - lecturer_quote: the lecturer says it matters, will be examined, or is a common mistake.
+  - assessment_info: the course outline or an assessment description covers it.
+  - past_exam: a past exam asks about it.
+  - practice_lab: a practice or lab task uses it.
+  - ed_staff: a staff post on Ed says it matters.
+  - inferred: your own judgement, with none of the above.
+- basis_source: for assessment_info, past_exam and practice_lab, the name of the document; \
+for ed_staff, "ed:" and the thread id (for example "ed:501"); otherwise null.
+- summary: one English sentence saying what the section teaches, specific enough to study \
+from (name the function, rule or definition). For logistics, state the facts (dates, \
+weights, rules).
+- where, the best place to study it:
+  - slides: give the slides name and the page numbers that cover it.
+  - this_row: said only in class and not in the slides; the summary must then hold the \
+whole point.
+  - transcript: only the recording does it justice (a long worked example, a demonstration).
+  - none: nothing to study (chatter).
+- evidence: one line number from this section and a short exact quote from that line (at \
+most 15 words) that supports the summary or the level.
+
+Then write key points, what to review before an exam:
+- formula: formulas, theorems, definitions and rules to be able to use. Cite the slides page.
+- mistake: a common mistake, written as "wrong → right".
+- forget: conditions and edge cases that are easy to forget (negative numbers, zero, empty, \
+endpoints, "always", "undefined", "even if", directions). Every NB or Note box on the slides \
+must become a forget key point.
+Each key point cites where it comes from: a slides name and page, or a § number, or both.
+
+Write everything in English. Keep code, identifiers and quoted words exactly as given.
+"""
+
+
+class Evidence(BaseModel):
+    line: int = Field(description="A line number from this section")
+    quote: str = Field(description="Short exact quote from that line, at most 15 words")
+
+
+class Where(BaseModel):
+    kind: Literal["slides", "this_row", "transcript", "none"]
+    material: str | None = Field(description="Slides name, for kind slides; otherwise null")
+    pages: list[int] = Field(description="Page numbers, for kind slides; otherwise empty")
+
+
+class RowOut(BaseModel):
+    section: int
+    level: Literal["red", "yellow", "white"]
+    basis: Literal[
+        "lecturer_quote", "assessment_info", "past_exam", "practice_lab", "ed_staff", "inferred"
+    ]
+    basis_source: str | None
+    summary: str
+    where: Where
+    evidence: Evidence
+
+
+class KeyPointOut(BaseModel):
+    kind: Literal["formula", "mistake", "forget"]
+    text: str
+    section: int | None = Field(description="§ number it comes from, or null")
+    material: str | None = Field(description="Slides or document name, or null")
+    page: int | None = Field(description="Page in that material, or null")
+
+
+class MapOut(BaseModel):
+    rows: list[RowOut] = Field(description="One row per section that is not graded, in order")
+    key_points: list[KeyPointOut]
+
+
+class MapError(LlmError):
+    pass
+
+
+def build_request(inp: LectureInput, model: str = DEFAULT_MODEL) -> LlmRequest[MapOut]:
+    parts = []
+    if materials := render_materials(inp):
+        parts.append(materials)
+    if ed := render_ed(inp):
+        parts.append(ed)
+    parts.append(render_transcript(inp))
+    parts.append("Write the map and the key points for this lecture.")
+    return LlmRequest(
+        purpose=PURPOSE,
+        model=model,
+        system=SYSTEM,
+        prompt="\n\n".join(parts),
+        output_type=MapOut,
+        max_tokens=MAX_TOKENS,
+    )
+
+
+def _normalise(text: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", text.lower()).split())
+
+
+def quote_on_line(quote: str, line: str) -> bool:
+    q, said = _normalise(quote), _normalise(line)
+    if not q:
+        return False
+    if q in said:
+        return True
+    blocks = SequenceMatcher(None, q, said, autojunk=False).get_matching_blocks()
+    matched = sum(b.size for b in blocks)
+    return matched / len(q) >= QUOTE_MATCH
+
+
+def _material_problems(
+    name: str | None, pages: Sequence[int], materials: dict[str, Material], what: str
+) -> list[str]:
+    if name is None:
+        return [f"{what}: no material named"]
+    material = materials.get(name)
+    if material is None:
+        return [f"{what}: no material {name!r} was given"]
+    if not pages:
+        return [f"{what}: no page given for {name!r}"]
+    return [
+        f"{what}: {name!r} has no page {p} (1..{len(material.pages)})"
+        for p in pages
+        if not 1 <= p <= len(material.pages)
+    ]
+
+
+def to_map(out: MapOut, inp: LectureInput) -> tuple[list[MapRow], list[KeyPoint]]:
+    sections = {s.n: s for s in inp.sections}
+    graded = {n for n, s in sections.items() if s.kind == "graded"}
+    expected = [n for n in sections if n not in graded]
+    rows_by_section: dict[int, RowOut] = {}
+    problems = []
+    for r in out.rows:
+        if r.section in graded:
+            continue  # the model cannot know anything about it; the program writes this row
+        if r.section not in sections:
+            problems.append(f"§{r.section} does not exist")
+        elif r.section in rows_by_section:
+            problems.append(f"two rows for §{r.section}")
+        else:
+            rows_by_section[r.section] = r
+    if missing := [n for n in expected if n not in rows_by_section]:
+        problems.append("no row for " + ", ".join(f"§{n}" for n in missing))
+    if problems:
+        raise MapError(
+            "invalid map: " + "; ".join(problems) + ". The response is in the cassette; "
+            "run again with mode 'record' to ask the model again"
+        )
+
+    visible = inp.visible_lines()
+    of = inp.section_of_line
+    slides = {m.name: m for m in inp.slides}
+    all_materials = slides | {m.name: m for m in inp.documents}
+    sources = {
+        "outline": {m.name for m in inp.documents if m.kind == "outline"},
+        "past_exam": {m.name for m in inp.documents if m.kind == "past_exam"},
+        "practice": {m.name for m in inp.documents if m.kind == "practice"},
+        "ed": {f"ed:{t.ed_id}" for t in inp.ed},
+    }
+
+    rows = []
+    for n in sections:
+        if n in graded:
+            rows.append(_graded_row(sections[n]))
+            continue
+        r = rows_by_section[n]
+        found: list[str] = []
+        line = visible.get(r.evidence.line)
+        if line is None:
+            found.append(f"evidence: line {r.evidence.line} is not in the transcript sent")
+        else:
+            if of[line.n] != n:
+                found.append(f"evidence: line {line.n} is in §{of[line.n]}, not §{n}")
+            if not quote_on_line(r.evidence.quote, line.text):
+                found.append(f"evidence: the quote is not on line {line.n}")
+        basis_source = r.basis_source
+        if r.basis in SOURCED_BASES:
+            if basis_source not in sources[SOURCED_BASES[r.basis]]:
+                found.append(f"basis: {r.basis} source {basis_source!r} was not given")
+        else:
+            basis_source = None
+        where = r.where
+        material, pages = None, tuple(where.pages)
+        if where.kind == "slides":
+            material = where.material
+            found += _material_problems(material, pages, slides, "where")
+        else:
+            pages = ()
+        rows.append(
+            MapRow(
+                section=n,
+                level=r.level,
+                basis=r.basis,
+                basis_source=basis_source,
+                summary=" ".join(r.summary.split()),
+                where_kind=where.kind,
+                where_material=material,
+                where_pages=pages,
+                evidence_quote=r.evidence.quote,
+                evidence_ms=line.start_ms if line is not None else None,
+                problems=tuple(found),
+            )
+        )
+
+    key_points = []
+    for k in out.key_points:
+        if k.section in graded:
+            continue  # red line: nothing may be attributed to assessed work
+        found = []
+        if k.section is None and k.material is None:
+            found.append("source: neither a § nor a material")
+        if k.section is not None and k.section not in sections:
+            found.append(f"source: §{k.section} does not exist")
+        if k.material is not None:
+            cited = [k.page] if k.page is not None else []
+            found += _material_problems(k.material, cited, all_materials, "source")
+        if not k.text.strip():
+            continue
+        key_points.append(
+            KeyPoint(
+                kind=k.kind,
+                text=" ".join(k.text.split()),
+                section=k.section,
+                material=k.material,
+                page=k.page,
+                problems=tuple(found),
+            )
+        )
+    return rows, key_points
+
+
+def _graded_row(section: Section) -> MapRow:
+    return MapRow(
+        section=section.n,
+        level="red",
+        basis="assessment_info",
+        basis_source=None,
+        summary=GRADED_TITLE,
+        where_kind="transcript",
+        where_material=None,
+        where_pages=(),
+        evidence_quote=None,
+        evidence_ms=None,
+    )
+
+
+def make_map(
+    llm: LlmClient, inp: LectureInput, model: str = DEFAULT_MODEL
+) -> tuple[list[MapRow], list[KeyPoint]]:
+    return to_map(llm.call(build_request(inp, model)).output, inp)
