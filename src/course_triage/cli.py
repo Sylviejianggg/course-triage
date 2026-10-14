@@ -32,6 +32,7 @@ from course_triage.config import (
 from course_triage.demo.build import cassette_dir as demo_cassette_dir
 from course_triage.demo.build import load_course as load_demo_course
 from course_triage.demo.build import write_inbox as write_demo_inbox
+from course_triage.evals.checks import check_course
 from course_triage.evals.demo import render_scorecard, score_demo, summary_line
 from course_triage.llm import BudgetExceeded, LlmAuthError, LlmClient, LlmError, Mode
 from course_triage.llm.models import model_info
@@ -234,7 +235,7 @@ def notes_one(
     )
     topics = len({p.topic for p in points})
     flagged = sum(bool(p.problems) for p in points) + sum(bool(n.problems) for n in logistics)
-    content, red = coverage_gaps(inp, rows, points)
+    content, red = coverage_gaps(inp.sections, rows, points)
     gaps = (
         "every content § covered"
         if not content
@@ -498,11 +499,15 @@ def run_demo(
                 return code
         conn = connect(config.db_path)
         card = score_demo(conn, course)
+        checked = check_course(conn, course.code, course.term, config.output_dir)
         conn.close()
     report = out_dir / "eval.md"
-    report.write_text(render_scorecard(card), encoding="utf-8")
-    print(f"Eval: {summary_line(card)} ({report})")
-    return EXIT_OK
+    report.write_text(render_scorecard(card, checked), encoding="utf-8")
+    failures = [f"{c.key}: {f}" for c in checked for f in c.failures]
+    for failure in failures:
+        print(f"Check failed: {failure}", file=sys.stderr)
+    print(f"Layer 1: {len(failures)} invariants broken. Layer 3: {summary_line(card)} ({report})")
+    return EXIT_FAILED if failures else EXIT_OK
 
 
 def build_parser() -> argparse.ArgumentParser:

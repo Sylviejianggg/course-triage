@@ -6,10 +6,12 @@ its start; the model may split more finely, which costs nothing but shows up as 
 """
 
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from course_triage.demo.build import DemoCourse, answer_key, build_lecture, load_course
+from course_triage.evals.checks import LectureChecks, render_checks
 from course_triage.models import KeyPoint, KnowledgePoint, LogisticsNote, MapRow, Section
 from course_triage.store.courses import ensure_course
 from course_triage.store.llm_calls import Spend, spend_by_purpose
@@ -200,19 +202,32 @@ def cell(wanted: str, got: str, ok: bool) -> str:
     return got if ok else f"{got} ✗ (key: {wanted})"
 
 
-def render_scorecard(card: Scorecard) -> str:
-    """The scorecard as markdown: examples/eval.md, and eval.md next to the demo output."""
+def render_scorecard(card: Scorecard, checked: Sequence[LectureChecks]) -> str:
+    """The evaluation as markdown: examples/eval.md, and eval.md next to the demo output."""
     out = [
-        "# DEMO1000 evaluation (layer 3)",
+        "# DEMO1000 evaluation",
+        "",
+        "Written by `course-triage demo` (ADR 0005). No LLM is called to evaluate.",
+        "",
+        "## Layer 1: deterministic checks",
+        "",
+        "The checks every lecture gets, real or not. Invariants: the § cover every caption",
+        "without overlapping, each has one map row, the files have the expected shape, and a",
+        "graded § shows only its time. NB boxes are found with a simple rule not yet tried on",
+        "real slides.",
+        "",
+        *render_checks(checked),
+        "",
+        "## Layer 3: against the answer keys",
         "",
         "The run scored against the answer keys written into the lecture scripts",
-        "(`src/course_triage/demo/demo1000/lectures/`). Written by `course-triage demo`.",
+        "(`src/course_triage/demo/demo1000/lectures/`).",
         "",
         "| Metric | Result |",
         "|---|---|",
         *(f"| {name} | {value} |" for _, name, value in metrics(card)),
         "",
-        "## Cost",
+        "### Cost",
         "",
         "What the recorded responses cost (a replay is free).",
         "",
@@ -231,7 +246,7 @@ def render_scorecard(card: Scorecard) -> str:
     for lec in card.lectures:
         out += [
             "",
-            f"## {lec.key}",
+            f"### {lec.key}",
             "",
             "| § | Section | Model § | Kind | Level | Evidence | Where | Concepts |",
             "|---|---|---|---|---|---|---|---|",

@@ -76,7 +76,7 @@ def test_notes_covering_the_answer_key_pass_every_check(key: str) -> None:
     logistics, points = to_notes(reference(key, inp), inp)
     assert [p.problems for p in points] == [()] * len(points)
     assert [n.problems for n in logistics] == [()] * len(logistics)
-    assert coverage_gaps(inp, map_rows(key, inp), points) == ([], [])
+    assert coverage_gaps(inp.sections, map_rows(key, inp), points) == ([], [])
 
 
 def test_coverage_gaps_name_what_is_missing() -> None:
@@ -84,7 +84,7 @@ def test_coverage_gaps_name_what_is_missing() -> None:
     out = reference("w1l1", inp)
     _, points = to_notes(out.model_copy(update={"topics": out.topics[2:]}), inp)
     # §4 and §5 had the first two points; §4 is red on the map
-    assert coverage_gaps(inp, map_rows("w1l1", inp), points) == ([4, 5], [4])
+    assert coverage_gaps(inp.sections, map_rows("w1l1", inp), points) == ([4, 5], [4])
 
 
 def test_a_point_takes_the_highest_level_of_its_sections() -> None:

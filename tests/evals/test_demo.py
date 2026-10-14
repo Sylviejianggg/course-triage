@@ -81,7 +81,7 @@ def test_the_recorded_run_scores_full_marks(run: Run) -> None:
 def test_red_marked_white_is_a_severe_miss(run: Run) -> None:
     scores = card(run.score(rows=row(run, 4, level="white")))
     assert (scores.missed_red, scores.severe_misses) == ((1, 5), 1)
-    assert "white ✗ (key: red)" in render_scorecard(scores)
+    assert "white ✗ (key: red)" in render_scorecard(scores, [])
 
 
 def test_red_marked_yellow_is_a_miss_but_not_severe(run: Run) -> None:
@@ -137,7 +137,7 @@ def test_a_concept_only_counts_in_the_notes_for_its_own_section(run: Run) -> Non
     scores = card(run.score(points=moved))
     hits, total = scores.concept_recall
     assert total == 9 and hits < total
-    assert "✗ missing:" in render_scorecard(scores)
+    assert "✗ missing:" in render_scorecard(scores, [])
 
 
 def test_a_logistics_concept_counts_from_the_logistics_notes(run: Run) -> None:

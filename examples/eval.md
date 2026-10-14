@@ -1,7 +1,23 @@
-# DEMO1000 evaluation (layer 3)
+# DEMO1000 evaluation
+
+Written by `course-triage demo` (ADR 0005). No LLM is called to evaluate.
+
+## Layer 1: deterministic checks
+
+The checks every lecture gets, real or not. Invariants: the § cover every caption
+without overlapping, each has one map row, the files have the expected shape, and a
+graded § shows only its time. NB boxes are found with a simple rule not yet tried on
+real slides.
+
+| Lecture | Invariants | Longest gap | Evidence verified | References resolved | Content § in the notes | 🔴 § in the notes | NB boxes in 🫥 easy to forget |
+|---|---|--:|--:|--:|--:|--:|--:|
+| w1l1 | ✓ | 00:01 | 16/16 | 26/26 | 6/6 | 4/4 | 2/2 |
+| w1l2 | ✓ | 00:01 | 11/11 | 18/18 | 4/4 | 4/4 | 3/3 |
+
+## Layer 3: against the answer keys
 
 The run scored against the answer keys written into the lecture scripts
-(`src/course_triage/demo/demo1000/lectures/`). Written by `course-triage demo`.
+(`src/course_triage/demo/demo1000/lectures/`).
 
 | Metric | Result |
 |---|---|
@@ -16,7 +32,7 @@ The run scored against the answer keys written into the lecture scripts
 | NB boxes in 🫥 easy to forget | 5/5 |
 | Concept recall in the notes | 22/22 |
 
-## Cost
+### Cost
 
 What the recorded responses cost (a replay is free).
 
@@ -27,7 +43,7 @@ What the recorded responses cost (a replay is free).
 | notes | 2 | 7,330 | 2,361 | $0.038 |
 | **Total** | 6 | 20,146 | 6,477 | $0.105 |
 
-## w1l1
+### w1l1
 
 | § | Section | Model § | Kind | Level | Evidence | Where | Concepts |
 |---|---|---|---|---|---|---|---|
@@ -45,7 +61,7 @@ Extra splits: 1.
 
 NB boxes: p.4 ✓, p.5 ✓.
 
-## w1l2
+### w1l2
 
 | § | Section | Model § | Kind | Level | Evidence | Where | Concepts |
 |---|---|---|---|---|---|---|---|

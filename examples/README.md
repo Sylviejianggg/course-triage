@@ -8,7 +8,7 @@ see `src/course_triage/demo/demo1000/`).
 | [`DEMO1000/w1l1-map.md`](DEMO1000/w1l1-map.md), [`w1l2-map.md`](DEMO1000/w1l2-map.md) | Lecture maps: a priority for every §, why, where to study it, and 📌 key points |
 | [`DEMO1000/w1l1-notes.md`](DEMO1000/w1l1-notes.md), [`w1l2-notes.md`](DEMO1000/w1l2-notes.md) | Lecture notes: every knowledge point, in lecture order |
 | [`DEMO1000/index.md`](DEMO1000/index.md) | Knowledge index of the course |
-| [`eval.md`](eval.md) | Layer-3 evaluation: the run scored against the answer keys in the lecture scripts, and what it cost |
+| [`eval.md`](eval.md) | Evaluation: layer-1 checks, then the run scored against the answer keys in the lecture scripts, and what it cost |
 
 Generated on 2026-10-14 by live calls to `claude-sonnet-5-5` (segment, map, notes: about $0.10
 for both lectures), then `course-triage render`. Lecture 2 explains a graded assignment: its

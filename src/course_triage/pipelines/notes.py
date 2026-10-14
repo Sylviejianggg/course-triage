@@ -22,7 +22,7 @@ from collections.abc import Sequence
 from pydantic import BaseModel, Field
 
 from course_triage.llm import LlmClient, LlmError, LlmRequest
-from course_triage.models import LEVELS, KnowledgePoint, LogisticsNote, MapRow, Material
+from course_triage.models import LEVELS, KnowledgePoint, LogisticsNote, MapRow, Material, Section
 from course_triage.pipelines.clean import Cleaner
 from course_triage.pipelines.map import Evidence, lecture_input, material_problems, quote_on_line
 from course_triage.pipelines.map_inputs import LectureInput, render_materials, render_transcript
@@ -234,13 +234,13 @@ def level_of(point: KnowledgePoint, rows: Sequence[MapRow]) -> str:
 
 
 def coverage_gaps(
-    inp: LectureInput, rows: Sequence[MapRow], points: Sequence[KnowledgePoint]
+    sections: Sequence[Section], rows: Sequence[MapRow], points: Sequence[KnowledgePoint]
 ) -> tuple[list[int], list[int]]:
     """(content § with no point, red § with no point): what "write it all" missed."""
     covered = {n for p in points for n in range(p.first_section, p.last_section + 1)}
-    content = [s.n for s in inp.sections if s.kind == "content" and s.n not in covered]
+    content = [s.n for s in sections if s.kind == "content" and s.n not in covered]
     red = {r.section for r in rows if r.level == "red"}
-    graded = {s.n for s in inp.sections if s.kind == "graded"}
+    graded = {s.n for s in sections if s.kind == "graded"}
     return content, sorted(n for n in red - graded if n not in covered)
 
 
