@@ -68,7 +68,7 @@ def reference(key: str, inp: LectureInput) -> MapOut:
             "assessment_info": "outline",
             "past_exam": "past_exam",
             "practice_lab": "lab1" if key == "w1l1" else "lab2",
-        }.get(s["basis"])
+        }.get(s["basis"][0])
         if s["where"].startswith("slides:"):
             where = Where(kind="slides", material=key, pages=[int(s["where"].split(":")[1])])
         else:
@@ -77,7 +77,7 @@ def reference(key: str, inp: LectureInput) -> MapOut:
             RowOut(
                 section=s["n"],
                 level=s["level"],
-                basis=s["basis"],
+                basis=s["basis"][0],
                 basis_source=source,
                 summary=s["title"],
                 where=where,
@@ -105,7 +105,7 @@ def test_the_answer_key_map_passes_every_check(key: str) -> None:
     rows, key_points = to_map(reference(key, inp), inp)
     expected = answer_key(BUILT[key])["sections"]
     assert [(r.section, r.level, r.basis) for r in rows] == [
-        (s["n"], s["level"], s["basis"]) for s in expected
+        (s["n"], s["level"], s["basis"][0]) for s in expected
     ]
     assert [r.problems for r in rows] == [()] * len(rows)
     assert [k.problems for k in key_points] == [()] * len(key_points)

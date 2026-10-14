@@ -141,7 +141,9 @@ def lecture_with(**changes: Any) -> Lecture:
     ("changes", "message"),
     [
         ({"level": "orange"}, "level"),
-        ({"basis": "vibes"}, "basis"),
+        ({"basis": ("vibes",)}, "basis"),
+        ({"basis": ()}, "each evidence type once"),
+        ({"basis": ("inferred", "inferred")}, "each evidence type once"),
         ({"where": "slides:99"}, "page 99 does not exist"),
         ({"where": "somewhere"}, "where"),
         ({"key_quote": "never said"}, "key_quote"),

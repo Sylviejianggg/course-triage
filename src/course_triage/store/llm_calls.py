@@ -65,3 +65,29 @@ def live_spend(conn: sqlite3.Connection, month: str) -> float:
     ).fetchone()
     spent: float = row["spent"]
     return spent
+
+
+@dataclass(frozen=True)
+class Spend:
+    purpose: str
+    calls: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+
+
+def spend_by_purpose(conn: sqlite3.Connection) -> list[Spend]:
+    """Tokens and cost of every recorded call, live or replayed, per purpose (segment, map...).
+
+    A replayed call records the usage of the response it replays: what that response cost.
+    """
+    rows = conn.execute(
+        """
+        SELECT purpose, count(*) AS calls, sum(input_tokens) AS input_tokens,
+               sum(output_tokens) AS output_tokens, sum(cost_usd) AS cost_usd
+        FROM llm_call
+        GROUP BY purpose
+        ORDER BY min(id)
+        """
+    ).fetchall()
+    return [Spend(**dict(row)) for row in rows]

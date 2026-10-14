@@ -40,7 +40,7 @@ PUNCT_AFTER = re.compile(r"[.,!?;:]+")
 class Section:
     title: str
     level: str
-    basis: str
+    basis: tuple[str, ...]  # every evidence type the materials support; the first is the main one
     where: str
     kind: str
     key_quote: str
@@ -254,7 +254,7 @@ def answer_key(built: BuiltLecture) -> dict[str, Any]:
                 "start_ms": start,
                 "end_ms": end,
                 "level": s.level,
-                "basis": s.basis,
+                "basis": list(s.basis),
                 "where": s.where,
                 "kind": s.kind,
                 "key_quote": s.key_quote,
@@ -292,7 +292,7 @@ def parse_lecture(key: str, raw: dict[str, Any], slides: dict[int, str]) -> Lect
         Section(
             title=s["title"],
             level=s["level"],
-            basis=s["basis"],
+            basis=(s["basis"],) if isinstance(s["basis"], str) else tuple(s["basis"]),
             where=s["where"],
             kind=s["kind"],
             key_quote=s["key_quote"],
@@ -320,8 +320,11 @@ def validate(lecture: Lecture) -> None:
         where = f"§{n} {s.title!r}"
         if s.level not in LEVELS:
             problems.append(f"{where}: level {s.level!r} not in {LEVELS}")
-        if s.basis not in BASES:
-            problems.append(f"{where}: basis {s.basis!r} not in {BASES}")
+        if not s.basis or len(set(s.basis)) != len(s.basis):
+            problems.append(f"{where}: basis must list each evidence type once")
+        for basis in s.basis:
+            if basis not in BASES:
+                problems.append(f"{where}: basis {basis!r} not in {BASES}")
         if s.kind not in KINDS:
             problems.append(f"{where}: kind {s.kind!r} not in {KINDS}")
         teaches = s.kind in ("content", "logistics")

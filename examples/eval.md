@@ -1,0 +1,61 @@
+# DEMO1000 evaluation (layer 3)
+
+The run scored against the answer keys written into the lecture scripts
+(`src/course_triage/demo/demo1000/lectures/`). Written by `course-triage demo`.
+
+| Metric | Result |
+|---|---|
+| § boundaries found (main) | 17/17 |
+| Extra splits (reference only) | 1 |
+| § kind | 17/17 |
+| Level | 17/17 |
+| Missed red: 🔴 in the key, not 🔴 on the map | 0/9 |
+| Severe misses: 🔴 in the key, ⚪ on the map | 0 |
+| Evidence type | 17/17 |
+| Where to study | 17/17 |
+| NB boxes in 🫥 easy to forget | 5/5 |
+| Concept recall in the notes | 22/22 |
+
+## Cost
+
+What the recorded responses cost (a replay is free).
+
+| Step | Calls | Input tokens | Output tokens | Cost |
+|---|--:|--:|--:|--:|
+| segment | 2 | 3,647 | 574 | $0.013 |
+| map | 2 | 9,169 | 3,542 | $0.054 |
+| notes | 2 | 7,330 | 2,361 | $0.038 |
+| **Total** | 6 | 20,146 | 6,477 | $0.105 |
+
+## w1l1
+
+| § | Section | Model § | Kind | Level | Evidence | Where | Concepts |
+|---|---|---|---|---|---|---|---|
+| 1 | Welcome | §1 | chatter | white | inferred | none | — |
+| 2 | Slides after each lecture | §2 | logistics | white | inferred | this_row | 1/1 |
+| 3 | How the course is assessed | §3 | logistics | yellow | assessment_info | this_row | 2/2 |
+| 4 | Reading a CSV file | §4 | content | red | practice_lab | slides:2 | 2/2 |
+| 5 | Looking at the data first | §5 | content | yellow | lecturer_quote | slides:3 | 3/3 |
+| 6 | Dates stay as text unless parsed | §6 | content | red | lecturer_quote | slides:4 | 1/1 |
+| 7 | Selecting rows: loc and iloc | §7 | content | red | past_exam | slides:5 | 2/2 |
+| 8 | Question: Excel files | §8 | content | white | lecturer_quote | this_row | 1/1 |
+| 9 | Check the shape around every row change | §9 | content | red | lecturer_quote | this_row | 1/1 |
+
+Extra splits: 1.
+
+NB boxes: p.4 ✓, p.5 ✓.
+
+## w1l2
+
+| § | Section | Model § | Kind | Level | Evidence | Where | Concepts |
+|---|---|---|---|---|---|---|---|
+| 1 | Recap | §1 | chatter | white | inferred | none | — |
+| 2 | What a missing value is | §2 | content | red | past_exam | slides:2 | 2/2 |
+| 3 | Counting missing values | §3 | content | red | past_exam | slides:3 | 2/2 |
+| 4 | dropna returns a new frame | §4 | content | red | lecturer_quote | slides:4 | 2/2 |
+| 5 | Filling missing values | §5 | content | red | past_exam | slides:5 | 2/2 |
+| 6 | Assignment 1 | §6 | graded | red | assessment_info | transcript | — |
+| 7 | A story | §7 | chatter | white | inferred | none | — |
+| 8 | Next week: groupby | §8 | logistics | yellow | past_exam | slides:6 | 1/1 |
+
+NB boxes: p.2 ✓, p.4 ✓, p.5 ✓.

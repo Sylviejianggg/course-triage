@@ -39,7 +39,8 @@
 - **M2 完成（2026-10-14）**。
 - **M3 进行中**：✅ Obsidian 渲染（ADR 0017：`renderers/obsidian.py`、`course-triage render`、`output_dir`，改过的文件不覆盖；
   样例在 `examples/DEMO1000/`，来自 2026-10-14 的真实调用）。✅ `demo` 命令（cassette 在 `demo/demo1000/cassettes/`，测试检查
-  输出和 `examples/` 逐字一致、每个 cassette 都被用到；改了 prompt 要真实重录）。待做：第 1 / 3 层评测（答案键允许多个依据）、按课表运行
+  输出和 `examples/` 逐字一致、每个 cassette 都被用到；改了 prompt 要真实重录）；✅ 第 3 层评测（ADR 0005 修订：`evals/demo.py`，
+  成绩单 `examples/eval.md`，答案键的 `basis` 可以是列表，测试底线只有严重漏标 = 0；当前全部满分，$0.105）。待做：第 1 层评测、按课表运行
   还没做：LLM 清洗可疑片段（ADR 0014，原第 2 步的后半）；用一节真实的课校准 token 和花费、检查 Echo360 字幕的标点和 pypdf 的效果
      （DEMO1000 剧本已有 `kind` 和 `concepts`）
 - **API key**：作者已放进 `.env`（Console 余额 $5，不开自动充值）。真实调用之前仍然先问作者

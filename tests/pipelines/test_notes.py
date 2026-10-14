@@ -57,7 +57,7 @@ def reference(key: str, inp: LectureInput) -> NotesOut:
             pages=pages,
             body="Covers " + ", ".join(s["concepts"]) + ".",
             evidence=Evidence(line=line.n, quote=s["key_quote"]),
-            related=related.get(s["basis"], []),
+            related=related.get(s["basis"][0], []),
         )
         topics.append(TopicOut(title=s["title"], points=[point]))
     return NotesOut(logistics=logistics, topics=topics)

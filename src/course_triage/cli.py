@@ -32,6 +32,7 @@ from course_triage.config import (
 from course_triage.demo.build import cassette_dir as demo_cassette_dir
 from course_triage.demo.build import load_course as load_demo_course
 from course_triage.demo.build import write_inbox as write_demo_inbox
+from course_triage.evals.demo import render_scorecard, score_demo, summary_line
 from course_triage.llm import BudgetExceeded, LlmAuthError, LlmClient, LlmError, Mode
 from course_triage.llm.models import model_info
 from course_triage.models import LEVELS, SECTION_KINDS, RunStatus
@@ -468,7 +469,8 @@ def run_demo(
     work_dir: Path | None = None,
     anthropic_client: anthropic.Anthropic | None = None,
 ) -> int:
-    """Every step on the fake course DEMO1000, from an empty database; the markdown to out_dir.
+    """Every step on the fake course DEMO1000, from an empty database; the markdown to out_dir,
+    with the layer-3 scorecard as out_dir/eval.md.
 
     Replay (the default) uses the cassettes shipped with the package: offline, free, and the
     output is examples/. The database and inbox live in work_dir (default: a temporary folder),
@@ -494,6 +496,12 @@ def run_demo(
         for step in steps:
             if (code := step()) != EXIT_OK:
                 return code
+        conn = connect(config.db_path)
+        card = score_demo(conn, course)
+        conn.close()
+    report = out_dir / "eval.md"
+    report.write_text(render_scorecard(card), encoding="utf-8")
+    print(f"Eval: {summary_line(card)} ({report})")
     return EXIT_OK
 
 

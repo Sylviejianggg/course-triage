@@ -21,7 +21,7 @@ from course_triage.llm import (
 from course_triage.llm.client import FALLBACK_BETA
 from course_triage.llm.models import cost_usd
 from course_triage.store import connect, transaction, utc_now
-from course_triage.store.llm_calls import LlmCall, add_llm_call, live_spend
+from course_triage.store.llm_calls import LlmCall, Spend, add_llm_call, live_spend, spend_by_purpose
 from tests.llm.fake_anthropic import FakeAnthropic, Reply
 
 
@@ -89,6 +89,8 @@ def test_record_then_replay_without_network_or_key(
     assert rows[0]["cost_usd"] == pytest.approx(0.24)
     assert rows[1]["cost_usd"] == rows[0]["cost_usd"]
     assert live_spend(conn, utc_now()[:7]) == pytest.approx(0.24)  # replays are free
+    # What the responses cost, replayed or not: the demo's cost table.
+    assert spend_by_purpose(conn) == [Spend("map", 2, 90_000, 30_000, pytest.approx(0.48))]
 
 
 def test_cassette_is_readable_json(

@@ -27,7 +27,7 @@ Each `[[section]]` is one topic. Its fields are the answer key for that section:
 | Field | Meaning |
 |---|---|
 | `level` | Expected priority: `red` / `yellow` / `white` |
-| `basis` | Expected evidence type: `lecturer_quote` / `assessment_info` / `past_exam` / `practice_lab` / `inferred` |
+| `basis` | Expected evidence type: `lecturer_quote` / `assessment_info` / `past_exam` / `practice_lab` / `inferred`. A list when the materials support more than one (main one first): any of them is right |
 | `where` | Expected "where to study": `slides:N`, `this_row` (said only in class), `transcript` (the recording; always so for a graded section) or `none` |
 | `kind` | Expected section type: `content` / `logistics` / `chatter` / `graded`. `graded` means the lecturer explains assessed work: the map and the notes may show only a timestamp. A preview of the next lecture is `logistics`; it is taught when it comes. Each section has one clear kind: an answer key with a borderline case would mark a sensible output wrong |
 | `key_quote` | A phrase the section must contain, used to check the generated transcript |
