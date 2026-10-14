@@ -30,6 +30,9 @@ evals/reference/
 .browser-profile/
 playwright/.auth/
 
+# ---- `course-triage demo` 的默认输出 ----
+demo-out/
+
 # ---- 本地状态库 ----
 *.sqlite
 *.sqlite3

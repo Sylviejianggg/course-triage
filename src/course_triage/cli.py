@@ -9,6 +9,7 @@ import argparse
 import logging
 import sqlite3
 import sys
+import tempfile
 from collections import Counter
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -23,10 +24,14 @@ from course_triage.config import (
     DEFAULT_ENV,
     Config,
     ConfigError,
+    Course,
     load_config,
     load_env,
     require_secret,
 )
+from course_triage.demo.build import cassette_dir as demo_cassette_dir
+from course_triage.demo.build import load_course as load_demo_course
+from course_triage.demo.build import write_inbox as write_demo_inbox
 from course_triage.llm import BudgetExceeded, LlmAuthError, LlmClient, LlmError, Mode
 from course_triage.llm.models import model_info
 from course_triage.models import LEVELS, SECTION_KINDS, RunStatus
@@ -455,6 +460,43 @@ def run_render(config: Config) -> int:
     return EXIT_OK
 
 
+def run_demo(
+    out_dir: Path,
+    env: dict[str, str],
+    *,
+    mode: Mode = "replay",
+    work_dir: Path | None = None,
+    anthropic_client: anthropic.Anthropic | None = None,
+) -> int:
+    """Every step on the fake course DEMO1000, from an empty database; the markdown to out_dir.
+
+    Replay (the default) uses the cassettes shipped with the package: offline, free, and the
+    output is examples/. The database and inbox live in work_dir (default: a temporary folder),
+    so the local monthly budget sees only this run's spend.
+    """
+    course = load_demo_course()
+    with tempfile.TemporaryDirectory(prefix="course-triage-demo-") as tmp:
+        config = Config(
+            data_dir=work_dir or Path(tmp),
+            courses=(Course(course.code, course.term, course.title),),
+            output=out_dir,
+            cassettes=demo_cassette_dir(),
+        )
+        write_demo_inbox(config.inbox_dir / course.code, course)
+        client = anthropic_client
+        steps: list[Callable[[], int]] = [
+            lambda: run_sync(config, env),
+            lambda: run_segment(config, env, mode=mode, anthropic_client=client),
+            lambda: run_map(config, env, mode=mode, anthropic_client=client),
+            lambda: run_notes(config, env, mode=mode, anthropic_client=client),
+            lambda: run_render(config),
+        ]
+        for step in steps:
+            if (code := step()) != EXIT_OK:
+                return code
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="course-triage",
@@ -484,6 +526,19 @@ def build_parser() -> argparse.ArgumentParser:
         )
         llm_command.add_argument("--model", default=default_model, help="Claude model id")
     sub.add_parser("render", help="write maps, notes and the index as markdown (no LLM)")
+    demo = sub.add_parser(
+        "demo", help="run every step on the fake course DEMO1000 (offline by default)"
+    )
+    demo.add_argument(
+        "out_dir", nargs="?", type=Path, default=Path("demo-out"), help="where the markdown goes"
+    )
+    demo.add_argument(
+        "--mode",
+        choices=get_args(Mode),
+        default="replay",
+        help="replay (default): the recorded responses, no API calls; "
+        "record / auto: call the API with your key and record the responses",
+    )
     return parser
 
 
@@ -497,6 +552,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command is None:
         parser.print_help()
         return EXIT_OK
+    if args.command == "demo":  # needs no config file
+        return run_demo(args.out_dir, load_env(args.env), mode=args.mode)
     try:
         config = load_config(args.config)
     except ConfigError as exc:

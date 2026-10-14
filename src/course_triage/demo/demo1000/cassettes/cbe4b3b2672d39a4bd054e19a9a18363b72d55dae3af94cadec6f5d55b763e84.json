@@ -1,0 +1,269 @@
+{
+  "request": {
+    "betas": [
+      "server-side-fallback-2026-07-01"
+    ],
+    "fallbacks": "default",
+    "max_tokens": 64000,
+    "messages": [
+      {
+        "content": "<slides name=\"w1l2\" pages=\"6\">\n--- page 1 ---\n# Week 1 · Missing values\n\nDEMO1000 Introduction to Data Wrangling\n--- page 2 ---\n# What is missing?\n\n- An empty cell is read as `NaN` (\"not a number\")\n- `NaN` is a float\n\n> NB: one NaN turns an integer column into floats.\n--- page 3 ---\n# Finding missing values\n\n```python\ndf.isna()  # True where missing\ndf.isna().sum()  # missing values per column\n```\n--- page 4 ---\n# Dropping\n\n```python\nclean = df.dropna()\n```\n\n> NB: dropna() returns a new DataFrame; the original is unchanged unless you assign it back.\n--- page 5 ---\n# Filling\n\n```python\ndf[\"price\"] = df[\"price\"].fillna(df[\"price\"].mean())\n```\n\n> NB: mean() skips NaN by default.\n--- page 6 ---\n# Next week\n\n- `groupby`: split, apply, combine\n</slides>\n\n<map>\n§1 white (none): Opening chatter and a recap of last lecture (loading data, dates), with a remark that the quiz showed some students struggled with dates.\n§2 red (w1l2 p.2): A missing cell is read as NaN (not a number), which is a float, so one NaN turns an integer column into floats.\n§3 red (w1l2 p.3): df.isna() gives True where a value is missing, and df.isna().sum() counts missing values per column; run it first on any new data set.\n§4 red (w1l2 p.4): df.dropna() returns a new DataFrame and does not change the original unless you assign the result back (clean = df.dropna()).\n§5 red (w1l2 p.5): fillna fills missing values, commonly with the column mean via df[\"price\"].fillna(df[\"price\"].mean()); mean() skips NaN by default, so it averages only the values present.\n§6 red (transcript): Graded task walkthrough\n§7 white (none): Anecdote about the lecturer deleting half a customer table over one missing value; no examinable content.\n§8 yellow (w1l2 p.6): Next week covers groupby (split, apply, combine) to summarise by category, e.g. total sales for each cafe; read the slides before Monday.\n</map>\n\n<course_documents>\noutline (outline)\npast_exam (past_exam)\nlab1 (practice)\nlab2 (practice)\n</course_documents>\n\n<transcript>\n§1 chatter: Opening and recap of last lecture\n[0] Okay, let's get started. Last time we loaded data and looked at it.\n[1] We also talked about dates, and I can see from the quiz that a few of you already got bitten.\n§2 content: Missing values and NaN in pandas\n[2] Today is all about missing values. In pandas a missing value is naan, which stands for not a number.\n[3] It shows up when a cell in the file is empty.\n[4] naan is a float, so an integer column with one missing value turns into floats.\n[5] You will see this in lab two, so watch for it.\n§3 content: Detecting missing values with isna\n[6] To find them, use is NA, it gives you True where the value is missing.\n[7] Chain it with sum and you get the number of missing values in each column.\n[8] That's the first thing to run on any new data set.\n§4 content: Removing rows with dropna\n[9] If you decide to remove the rows with missing values, use drop in a.\n[10] Here is the trap.\n[11] drop in a does not change your data frame. It gives you a new one.\n[12] If you don't assign the result back, nothing happens, and you will wonder why.\n[13] This will be on the final, I promise you.\n§5 content: Filling missing values with fillna\n[14] The other option is to fill them in, with fill in a.\n[15] A common choice is to fill with the mean of the column.\n[16] Remember, the mean skips missing values by default, so it is the mean of the values you actually have.\n[17] The past exam asked exactly this, what the mean is when some values are missing.\n§6 graded: Graded task walkthrough\n[graded task walkthrough omitted]\n§7 chatter: Story about deleting a customer table\n[22] Quick story. In my first job I deleted half a customer table because of one missing value.\n[23] My manager was very calm about it, which was somehow worse.\n[24] Anyway, that is why I care about this so much.\n§8 logistics: Next week preview and slides to read\n[25] Next week we start group buy, which lets you summarise by category.\n[26] For example, total sales for each cafe.\n[27] Have a look at the slides before Monday if you can. Okay, thanks everyone.\n</transcript>\n\nWrite the notes for this lecture.",
+        "role": "user"
+      }
+    ],
+    "model": "claude-sonnet-5-5",
+    "output_config": {
+      "format": {
+        "schema": {
+          "$defs": {
+            "Evidence": {
+              "additionalProperties": false,
+              "properties": {
+                "line": {
+                  "description": "A line number from this section",
+                  "title": "Line",
+                  "type": "integer"
+                },
+                "quote": {
+                  "description": "Short exact quote from that line, at most 15 words",
+                  "title": "Quote",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "line",
+                "quote"
+              ],
+              "title": "Evidence",
+              "type": "object"
+            },
+            "LogisticsOut": {
+              "additionalProperties": false,
+              "properties": {
+                "section": {
+                  "title": "Section",
+                  "type": "integer"
+                },
+                "text": {
+                  "title": "Text",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
+                "section"
+              ],
+              "title": "LogisticsOut",
+              "type": "object"
+            },
+            "PointOut": {
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "description": "Markdown",
+                  "title": "Body",
+                  "type": "string"
+                },
+                "evidence": {
+                  "$ref": "#/$defs/Evidence"
+                },
+                "first_section": {
+                  "title": "First Section",
+                  "type": "integer"
+                },
+                "last_section": {
+                  "title": "Last Section",
+                  "type": "integer"
+                },
+                "pages": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "title": "Pages",
+                  "type": "array"
+                },
+                "related": {
+                  "description": "Names of course documents, or empty",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Related",
+                  "type": "array"
+                },
+                "slides": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Slides"
+                },
+                "title": {
+                  "title": "Title",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title",
+                "first_section",
+                "last_section",
+                "slides",
+                "pages",
+                "body",
+                "evidence",
+                "related"
+              ],
+              "title": "PointOut",
+              "type": "object"
+            },
+            "TopicOut": {
+              "additionalProperties": false,
+              "properties": {
+                "points": {
+                  "items": {
+                    "$ref": "#/$defs/PointOut"
+                  },
+                  "title": "Points",
+                  "type": "array"
+                },
+                "title": {
+                  "title": "Title",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title",
+                "points"
+              ],
+              "title": "TopicOut",
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "logistics": {
+              "items": {
+                "$ref": "#/$defs/LogisticsOut"
+              },
+              "title": "Logistics",
+              "type": "array"
+            },
+            "topics": {
+              "description": "In lecture order",
+              "items": {
+                "$ref": "#/$defs/TopicOut"
+              },
+              "title": "Topics",
+              "type": "array"
+            }
+          },
+          "required": [
+            "logistics",
+            "topics"
+          ],
+          "title": "NotesOut",
+          "type": "object"
+        },
+        "type": "json_schema"
+      }
+    },
+    "system": "You write lecture notes for a university student: every knowledge point of one lecture, in the order the lecture taught them, complete enough to study from without watching the recording. The student uses them to revise and to look things up later.\n\nYou are given the lecture transcript (speech recognition, so expect misheard words), grouped into numbered sections (§) of numbered lines; the slides for this lecture; the lecture map, which gives each section's priority and summary; and the names of the course documents. Sections marked graded have been removed: you cannot see them, so write nothing about them.\n\nWrite:\n- logistics: how the course runs, as said in this lecture: dates, deadlines, weights, exam format, rules, what to read or prepare. One short line each, with the § it was said in. What will be examined is not logistics: mark it with 💬 in the body of the point it is about.\n- topics, in lecture order. Each topic is a title and its knowledge points. Each point has:\n  - title: a short name a student would search for.\n  - first_section and last_section: the § range it covers.\n  - slides and pages: the slides name and pages that cover it, or null and [] if it was said only in class.\n  - body: markdown. Write it all: definitions, rules, formulas, worked examples and code, in your own words; code and formulas from the slides may be copied exactly. Mark what the lecturer stressed with 💬, common mistakes with ⚠️, and anything said in class but not on the slides with 🎬.\n  - evidence: one line number in the point's range and a short exact quote from that line (at most 15 words).\n  - related: names of course documents that practise or examine this point; [] if none.\n\nEvery section that teaches something must be covered by at least one point; every red section of the map especially. Leave out chatter. Do not add anything the lecture did not teach. Write for the student: never mention the map, the transcript, line numbers or § numbers in the text you write; they belong only in the fields that ask for them. Write in English; keep code, identifiers and quoted words exactly as given.\n"
+  },
+  "response": {
+    "output": {
+      "logistics": [
+        {
+          "section": 8,
+          "text": "Read the slides on groupby (split, apply, combine) before Monday, ahead of next week's lecture."
+        }
+      ],
+      "topics": [
+        {
+          "points": [
+            {
+              "body": "- An empty cell in the file is read by pandas as `NaN` (\"not a number\").\n- `NaN` is a float.\n- ⚠️ Because `NaN` is a float, **one** missing value turns an integer column into floats.\n- 🎬 The lecturer said you will see this in lab two, so watch for it.",
+              "evidence": {
+                "line": 4,
+                "quote": "naan is a float, so an integer column with one missing value turns into floats."
+              },
+              "first_section": 2,
+              "last_section": 2,
+              "pages": [
+                2
+              ],
+              "related": [
+                "lab2"
+              ],
+              "slides": "w1l2",
+              "title": "Missing values and NaN"
+            },
+            {
+              "body": "```python\ndf.isna()  # True where missing\ndf.isna().sum()  # missing values per column\n```\n- `df.isna()` gives `True` wherever a value is missing.\n- Chaining `.sum()` counts the missing values in each column.\n- 💬 This is the first thing to run on any new data set.",
+              "evidence": {
+                "line": 8,
+                "quote": "That's the first thing to run on any new data set."
+              },
+              "first_section": 3,
+              "last_section": 3,
+              "pages": [
+                3
+              ],
+              "related": [],
+              "slides": "w1l2",
+              "title": "Finding missing values with isna"
+            },
+            {
+              "body": "```python\nclean = df.dropna()\n```\n- `dropna()` removes the rows that contain missing values.\n- ⚠️ It does **not** change your DataFrame: it returns a new one. If you don't assign the result back (as in `clean = df.dropna()`), nothing happens and the original is unchanged.\n- 💬 The lecturer promised this will be on the final.",
+              "evidence": {
+                "line": 11,
+                "quote": "drop in a does not change your data frame. It gives you a new one."
+              },
+              "first_section": 4,
+              "last_section": 4,
+              "pages": [
+                4
+              ],
+              "related": [
+                "past_exam"
+              ],
+              "slides": "w1l2",
+              "title": "Removing rows with dropna"
+            },
+            {
+              "body": "```python\ndf[\"price\"] = df[\"price\"].fillna(df[\"price\"].mean())\n```\n- `fillna` fills in missing values instead of removing them.\n- A common choice is to fill with the mean of the column.\n- `mean()` skips `NaN` by default, so it is the mean of only the values actually present.\n- 💬 🎬 The past exam asked exactly this: what the mean is when some values are missing.",
+              "evidence": {
+                "line": 16,
+                "quote": "the mean skips missing values by default, so it is the mean of the values you actually have."
+              },
+              "first_section": 5,
+              "last_section": 5,
+              "pages": [
+                5
+              ],
+              "related": [
+                "past_exam"
+              ],
+              "slides": "w1l2",
+              "title": "Filling missing values with fillna"
+            }
+          ],
+          "title": "Missing values in pandas"
+        }
+      ]
+    },
+    "served_model": "claude-sonnet-5-5",
+    "stop_reason": "end_turn",
+    "usage": [
+      {
+        "cache_read": 0,
+        "cache_write": 0,
+        "input_tokens": 3395,
+        "model": "claude-sonnet-5-5",
+        "output_tokens": 941
+      }
+    ]
+  }
+}

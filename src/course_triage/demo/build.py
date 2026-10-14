@@ -405,6 +405,42 @@ def write_course(out_dir: Path, course: DemoCourse | None = None) -> list[Path]:
     return written
 
 
+def cassette_dir() -> Path:
+    """LLM responses recorded for DEMO1000, shipped with the package (ADR 0006).
+
+    ``course-triage demo --mode record|auto`` writes new ones here: meant for a source checkout.
+    """
+    return Path(str(files("course_triage.demo").joinpath("demo1000", "cassettes")))
+
+
+# Course documents and where they go in the inbox (sources.materials).
+INBOX_DOCS = {
+    "outline.md": "docs/outline",
+    "past_exam.md": "docs/past_exams",
+    "lab1.md": "docs/practice",
+    "lab2.md": "docs/practice",
+}
+
+
+def write_inbox(course_dir: Path, course: DemoCourse | None = None) -> None:
+    """Lay the course out as a user would: ``<inbox>/DEMO1000/`` (folder_import, materials).
+
+    JSON transcripts only (folder_import prefers JSON anyway); no answer keys.
+    """
+    course = course or load_course()
+    for sub in ("slides", *sorted(set(INBOX_DOCS.values()))):
+        (course_dir / sub).mkdir(parents=True, exist_ok=True)
+    for lecture in course.lectures:
+        (course_dir / f"{lecture.key}.json").write_text(
+            to_echo360_json(build_lecture(lecture)), encoding="utf-8"
+        )
+        slides = course.root.joinpath("slides", f"{lecture.key}.md").read_text("utf-8")
+        (course_dir / "slides" / f"{lecture.key}.md").write_text(slides, encoding="utf-8")
+    for doc, folder in INBOX_DOCS.items():
+        text = course.root.joinpath(doc).read_text("utf-8")
+        (course_dir / folder / doc).write_text(text, encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 1:

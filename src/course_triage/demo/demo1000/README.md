@@ -15,6 +15,7 @@ data for the lecture-map pipeline and the material for `course-triage demo`.
 | `lectures/<key>.toml` | Lecture **scripts** with the expected answers (see below) |
 | `slides/<key>.md` | Slides, one `## Page N` per page; `> NB:` / `> Note:` lines are NB boxes |
 | `asr_corrections.toml` | Example ASR correction rules covering every planted trap (ADR 0014) |
+| `cassettes/` | Recorded LLM responses that `course-triage demo` replays offline (ADR 0006) |
 
 Transcripts are **generated** from the scripts (Echo360-style JSON and VTT) by
 `course_triage.demo.build`; they are not committed.

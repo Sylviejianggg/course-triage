@@ -1,0 +1,141 @@
+{
+  "request": {
+    "betas": [
+      "server-side-fallback-2026-07-01"
+    ],
+    "fallbacks": "default",
+    "max_tokens": 32000,
+    "messages": [
+      {
+        "content": "The transcript has 33 lines, numbered 0 to 32.\n\n<transcript>\n[0] Okay, good morning everyone, can you hear me at the back?\n[1] Great. Welcome to DEMO1000, Introduction to Data Wrangling.\n[2] Before we start, did anyone else get caught in the rain this morning? I'm still drying out.\n[3] Will the slides be uploaded after the lecture?\n[4] Yes, the slides go up on the course page after every lecture.\n[5] Let me go through how the course is assessed.\n[6] There is a quiz every week, and it closes on Wednesday at eleven fifty nine in the morning.\n[7] The final exam is worth sixty percent, and it is a hurdle, you need forty percent of the exam to pass the course.\n[8] All of this is in the course outline, so please read it this week.\n[9] So let's load our first data set. We use pandas, and the function is read CSV.\n[10] You give it a path, and it gives you back a data frame.\n[11] In lab one you will load the cafe sales file this way, so make sure you can do it without looking.\n[12] By default the first row of the file becomes the column names.\n[13] Once it is loaded, look at it before you do anything else.\n[14] df dot head shows the first five rows, and df dot info shows the types and how many values are missing.\n[15] Describe gives you quick statistics for the numeric columns.\n[16] You don't need to memorise every option here, just know these exist.\n[17] Now, dates. This one catches people every single year.\n[18] When you read a CSV, a date column stays as plain text unless you ask pandas to parse it.\n[19] So you pass pass dates with the name of the column.\n[20] If you forget, sorting by date sorts the text alphabetically, and your answer will be wrong.\n[21] Next, selecting rows. There are two ways, lock and I lock.\n[22] lock uses the labels, I lock uses the positions, zero, one, two and so on.\n[23] Last year's exam had a question that only made sense if you knew this difference.\n[24] And note that with lock, the end of a slice is included. With I lock, it is not.\n[25] Can we use read Excel instead if the data is in a spreadsheet?\n[26] Yes, read Excel works the same way, but you need an extra package installed.\n[27] In this course every data set will be CSV, so don't worry about it.\n[28] One last thing, and it is not on the slides.\n[29] Before and after any operation that changes the rows, check df dot shape.\n[30] If the number of rows changes and you did not expect it, stop and find out why.\n[31] I mean it, this will be on the final.\n[32] Okay, see you on Thursday.\n</transcript>\n\nSplit it into sections.",
+        "role": "user"
+      }
+    ],
+    "model": "claude-sonnet-5-5",
+    "output_config": {
+      "format": {
+        "schema": {
+          "$defs": {
+            "SectionOut": {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "content",
+                    "logistics",
+                    "chatter",
+                    "graded"
+                  ],
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "start_line": {
+                  "description": "Number of the section's first line",
+                  "title": "Start Line",
+                  "type": "integer"
+                },
+                "title": {
+                  "description": "Short English title, at most eight words",
+                  "title": "Title",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "start_line",
+                "kind",
+                "title"
+              ],
+              "title": "SectionOut",
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "sections": {
+              "description": "All sections, in lecture order",
+              "items": {
+                "$ref": "#/$defs/SectionOut"
+              },
+              "title": "Sections",
+              "type": "array"
+            }
+          },
+          "required": [
+            "sections"
+          ],
+          "title": "SegmentationOut",
+          "type": "object"
+        },
+        "type": "json_schema"
+      }
+    },
+    "system": "You split university lecture transcripts into sections by topic.\n\nThe transcript comes as numbered lines, one sentence each. It was produced by speech recognition, so expect misheard words; follow the meaning, not the exact wording.\n\nStart a new section whenever the lecturer moves on to a new topic, example, exercise or activity. Split by topic, not by time: a section can be short or long. As a guide, a two-hour lecture usually has 25 to 40 sections. Every line belongs to exactly one section; sections follow the order of the lecture.\n\nFor each section, give:\n- start_line: the number of its first line. The first section starts at line 0.\n- kind, one of:\n  - content: teaching. Concepts, definitions, examples, code, demonstrations, worked practice problems, and answers to students' questions about the material.\n  - logistics: running the course. Assessment, deadlines, exam format, marks, labs and tutorials, announcements.\n  - chatter: nothing to learn. Greetings, small talk, setting up, off-topic stories, and short recaps of earlier lectures that add nothing new.\n  - graded: the lecturer explains or works through assessed work that students still have to submit (a graded quiz, assignment or project). Only the time of such a section is kept.\n- title: a short English title for the topic, at most eight words. For a graded section, write exactly \"Graded task walkthrough\" and do not describe the task.\n\nWhen unsure between content and another kind, choose content: leaving out teaching costs students more than keeping some chatter. When unsure whether a walkthrough is of assessed work, choose graded.\n"
+  },
+  "response": {
+    "output": {
+      "sections": [
+        {
+          "kind": "chatter",
+          "start_line": 0,
+          "title": "Greetings and small talk"
+        },
+        {
+          "kind": "logistics",
+          "start_line": 3,
+          "title": "Slides availability"
+        },
+        {
+          "kind": "logistics",
+          "start_line": 5,
+          "title": "Course assessment: quizzes and final exam"
+        },
+        {
+          "kind": "content",
+          "start_line": 9,
+          "title": "Loading data with pandas read_csv"
+        },
+        {
+          "kind": "content",
+          "start_line": 13,
+          "title": "Inspecting data: head, info, describe"
+        },
+        {
+          "kind": "content",
+          "start_line": 17,
+          "title": "Parsing date columns"
+        },
+        {
+          "kind": "content",
+          "start_line": 21,
+          "title": "Selecting rows with loc and iloc"
+        },
+        {
+          "kind": "content",
+          "start_line": 25,
+          "title": "Question: reading Excel files"
+        },
+        {
+          "kind": "content",
+          "start_line": 28,
+          "title": "Checking df.shape around row changes"
+        },
+        {
+          "kind": "chatter",
+          "start_line": 32,
+          "title": "Closing remarks"
+        }
+      ]
+    },
+    "served_model": "claude-sonnet-5-5",
+    "stop_reason": "end_turn",
+    "usage": [
+      {
+        "cache_read": 0,
+        "cache_write": 0,
+        "input_tokens": 1913,
+        "model": "claude-sonnet-5-5",
+        "output_tokens": 316
+      }
+    ]
+  }
+}

@@ -40,6 +40,7 @@ class Config:
     ed_api_base: str = "https://edstem.org/api"
     ed_min_interval_s: float = 1.0
     output: Path | None = None  # None: <data_dir>/out (ADR 0017)
+    cassettes: Path | None = None  # None: <data_dir>/cassettes; the demo uses its own
 
     @property
     def output_dir(self) -> Path:
@@ -58,7 +59,7 @@ class Config:
     @property
     def cassette_dir(self) -> Path:
         """Recorded LLM responses (ADR 0006). They contain course content: data/ only."""
-        return self.data_dir / "cassettes"
+        return self.cassettes if self.cassettes is not None else self.data_dir / "cassettes"
 
     @property
     def asr_rules_path(self) -> Path:
