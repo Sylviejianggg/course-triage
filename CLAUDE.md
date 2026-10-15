@@ -42,7 +42,8 @@
   输出和 `examples/` 逐字一致、每个 cassette 都被用到；改了 prompt 要真实重录）；✅ 第 3 层评测（ADR 0005 修订：`evals/demo.py`，
   成绩单 `examples/eval.md`，答案键的 `basis` 可以是列表，测试底线只有严重漏标 = 0；当前全部满分，$0.105）。✅ 第 1 层检查（`evals/checks.py`，
   结果写在 `eval.md` 开头；硬性要求被违反时 demo 失败）。按课表运行进行中：✅ `run` 命令（sync → segment → map → notes → render，
-  失败时 `--notify` 发 macOS 通知）；待做：课表配置和 `schedule show/install/uninstall`（install 时问是否允许花钱，默认否）
+  失败时 `--notify` 发 macOS 通知）；✅ 课表（`[[courses.timetable]]`）和 `schedule show/install/uninstall`（ADR 0013 修订：
+  课后 90 分钟 + 4 小时补跑；install 时问是否允许花钱，默认否）。**M3 代码完成**；作者还没在自己的 Mac 上 install
   还没做：LLM 清洗可疑片段（ADR 0014，原第 2 步的后半）；用一节真实的课校准 token 和花费、检查 Echo360 字幕的标点和 pypdf 的效果
      （DEMO1000 剧本已有 `kind` 和 `concepts`）
 - **API key**：作者已放进 `.env`（Console 余额 $5，不开自动充值）。真实调用之前仍然先问作者
@@ -82,6 +83,7 @@ uv run course-triage map [--mode replay|record|auto] [--model ID]       # 已分
 uv run course-triage notes [--mode replay|record|auto] [--model ID]     # 有地图的课写笔记（auto/record 会花钱）
 uv run course-triage render                                              # 渲染成 markdown（不调 LLM）
 uv run course-triage run [--no-llm] [--notify]                          # 全部步骤（定时任务跑这个；不加 --no-llm 会花钱）
+uv run course-triage schedule show|install|uninstall [--allow-llm|--no-llm]   # 按课表的 launchd 任务
 uv run course-triage demo [OUT_DIR] [--mode replay|record|auto]         # DEMO1000 全流程，默认离线回放
 uv run course-triage demo examples --mode auto                           # 改 prompt 后重录 cassette、更新样例（花钱）
 uv run python -m course_triage.demo.build OUT_DIR   # 生成 DEMO1000 字幕和答案键

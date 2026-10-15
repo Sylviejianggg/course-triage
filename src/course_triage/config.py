@@ -5,6 +5,7 @@ config.example.toml with the fake DEMO1000 course (ADR 0008).
 """
 
 import os
+import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -25,12 +26,31 @@ class EdCourse:
     course_id: int
 
 
+DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+_CLOCK = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+
+
+@dataclass(frozen=True)
+class LectureTime:
+    """One recorded lecture a week, in this Mac's local time (ADR 0013)."""
+
+    day: int  # 0 = Monday, as DAYS
+    start: int  # minutes after midnight
+    end: int
+
+    def __str__(self) -> str:
+        return f"{DAYS[self.day]} {self.start // 60:02}:{self.start % 60:02}" + (
+            f"\u2013{self.end // 60:02}:{self.end % 60:02}"
+        )
+
+
 @dataclass(frozen=True)
 class Course:
     code: str
     term: str
     title: str = ""
     ed: EdCourse | None = None
+    timetable: tuple[LectureTime, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -74,6 +94,23 @@ def _require(table: Mapping[str, Any], key: str, kind: type, where: str) -> Any:
     return value
 
 
+def _minutes(table: Mapping[str, Any], key: str, where: str) -> int:
+    match = _CLOCK.match(str(table.get(key, "")))
+    if not match:
+        raise ConfigError(f'{where}.{key} must be a 24-hour time like "14:00"')
+    return int(match.group(1)) * 60 + int(match.group(2))
+
+
+def _lecture_time(entry: Mapping[str, Any], where: str) -> LectureTime:
+    day = entry.get("day")
+    if day not in DAYS:
+        raise ConfigError(f"{where}.day must be one of {', '.join(DAYS)}")
+    start, end = _minutes(entry, "start", where), _minutes(entry, "end", where)
+    if end <= start:
+        raise ConfigError(f"{where}: end must be after start, on the same day")
+    return LectureTime(DAYS.index(day), start, end)
+
+
 def parse_config(raw: Mapping[str, Any], base_dir: Path) -> Config:
     courses = []
     for i, entry in enumerate(raw.get("courses", [])):
@@ -87,6 +124,10 @@ def parse_config(raw: Mapping[str, Any], base_dir: Path) -> Config:
                 term=_require(entry, "term", str, where),
                 title=entry.get("title", ""),
                 ed=ed,
+                timetable=tuple(
+                    _lecture_time(t, f"{where}.timetable[{j}]")
+                    for j, t in enumerate(entry.get("timetable", []))
+                ),
             )
         )
     data_dir = Path(raw.get("data_dir", "data"))

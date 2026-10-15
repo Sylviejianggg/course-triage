@@ -19,3 +19,15 @@ title = "Introduction to Data Wrangling"
 
   [courses.ed]
   course_id = 1000
+
+  # Recorded lectures, in this Mac's local time. `course-triage schedule install` runs every
+  # step 90 minutes after each one ends, and again after 4 hours (ADR 0013).
+  [[courses.timetable]]
+  day = "Mon"     # Mon Tue Wed Thu Fri Sat Sun
+  start = "10:00"
+  end = "12:00"
+
+  [[courses.timetable]]
+  day = "Wed"
+  start = "14:00"
+  end = "16:00"

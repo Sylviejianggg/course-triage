@@ -35,6 +35,7 @@ from course_triage.demo.build import write_inbox as write_demo_inbox
 from course_triage.evals.checks import check_course
 from course_triage.evals.demo import render_scorecard, score_demo, summary_line
 from course_triage.llm import BudgetExceeded, LlmAuthError, LlmClient, LlmError, Mode
+from course_triage.llm.client import DEFAULT_MONTHLY_BUDGET_USD
 from course_triage.llm.models import model_info
 from course_triage.models import LEVELS, SECTION_KINDS, RunStatus
 from course_triage.notify import notify as macos_notify
@@ -53,6 +54,17 @@ from course_triage.renderers.obsidian import (
     render_map,
     render_notes,
     write_file,
+)
+from course_triage.schedule import (
+    Launchctl,
+    ScheduleError,
+    agent,
+    install,
+    installed,
+    run_launchctl,
+    run_times,
+    uninstall,
+    week_clock,
 )
 from course_triage.sources.ed.anonymise import (
     Anonymiser,
@@ -505,6 +517,81 @@ def run_all(
     return code
 
 
+LAUNCH_AGENTS = Path.home() / "Library" / "LaunchAgents"
+SPEND_QUESTION = f"""\
+With the LLM steps, each new lecture is split, mapped and written up with the Claude API, on
+your key: an estimated $0.50-0.60 for a two-hour lecture, and never more than the local budget
+of ${DEFAULT_MONTHLY_BUDGET_USD:.2f} a month. Without them, scheduled runs only sync and render,
+and you run segment, map and notes yourself.
+Allow scheduled runs to call the API? [y/N] """
+
+
+def run_schedule(
+    config: Config,
+    config_path: Path,
+    env_path: Path,
+    action: str,
+    *,
+    llm: bool | None = None,
+    ask: Callable[[str], str] | None = None,
+    agents_dir: Path = LAUNCH_AGENTS,
+    launchctl: Launchctl = run_launchctl,
+    platform: str = sys.platform,
+) -> int:
+    """show / install / uninstall the launchd agent that runs every step after each lecture.
+
+    install asks before letting unattended runs spend money (``llm`` None); the answer
+    defaults to no, and without a terminal to ask on, it must be given as ``llm``.
+    """
+    runs = run_times(config.courses)
+    current = installed(agents_dir)
+    if action == "show":
+        print("Runs a week, in this Mac's local time:" if runs else "No [[courses.timetable]].")
+        for at, reasons in runs.items():
+            print(f"  {week_clock(at)}  " + "; ".join(reasons))
+        if current is None:
+            print("Not installed.")
+        else:
+            no_llm = "--no-llm" in current["ProgramArguments"]
+            print(
+                "Installed: "
+                + ("sync and render only." if no_llm else "every step (may call the API).")
+            )
+            if (
+                current["StartCalendarInterval"]
+                != agent(config, config_path, env_path, llm=True)["StartCalendarInterval"]
+            ):
+                print("The timetable changed since: run `schedule install` again.")
+        return EXIT_OK
+    if platform != "darwin":
+        print("The schedule uses launchd, which needs macOS.", file=sys.stderr)
+        return EXIT_CONFIG
+    if action == "uninstall":
+        print("Uninstalled." if uninstall(agents_dir, launchctl) else "Nothing was installed.")
+        return EXIT_OK
+    if not runs:
+        print("Configuration error: no [[courses.timetable]] to schedule.", file=sys.stderr)
+        return EXIT_CONFIG
+    if llm is None:
+        if ask is None:
+            print("Pass --allow-llm or --no-llm: there is no terminal to ask on.", file=sys.stderr)
+            return EXIT_CONFIG
+        print(f"Scheduled runs: {len(runs)} a week.")
+        llm = ask(SPEND_QUESTION).strip().lower() in ("y", "yes")
+    spec = agent(config, config_path, env_path, llm=llm)
+    try:
+        path = install(spec, agents_dir, launchctl)
+    except ScheduleError as exc:
+        print(f"Install failed: {exc}", file=sys.stderr)
+        return EXIT_FAILED
+    print(
+        f"Installed {path}: {len(runs)} runs a week, "
+        + ("every step (may call the API)." if llm else "sync and render only.")
+    )
+    print(f"Log: {spec['StandardOutPath']}. Undo with `course-triage schedule uninstall`.")
+    return EXIT_OK
+
+
 def run_demo(
     out_dir: Path,
     env: dict[str, str],
@@ -593,6 +680,23 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--notify", action="store_true", help="show a macOS notification if the run fails"
     )
+    schedule = sub.add_parser("schedule", help="run every step after each lecture (launchd)")
+    schedule.add_argument("action", choices=("show", "install", "uninstall"))
+    spend = schedule.add_mutually_exclusive_group()
+    spend.add_argument(
+        "--allow-llm",
+        dest="llm",
+        action="store_const",
+        const=True,
+        help="install: let scheduled runs call the API, without asking",
+    )
+    spend.add_argument(
+        "--no-llm",
+        dest="llm",
+        action="store_const",
+        const=False,
+        help="install: scheduled runs only sync and render, without asking",
+    )
     demo = sub.add_parser(
         "demo", help="run every step on the fake course DEMO1000 (offline by default)"
     )
@@ -635,6 +739,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_notes(config, env, mode=args.mode, model=args.model)
     if args.command == "render":
         return run_render(config)
+    if args.command == "schedule":
+        return run_schedule(
+            config,
+            args.config,
+            args.env,
+            args.action,
+            llm=args.llm,
+            ask=input if sys.stdin.isatty() else None,
+        )
     if args.command == "run":
         notify = macos_notify if args.notify else None
         return run_all(config, env, llm=not args.no_llm, notify=notify)

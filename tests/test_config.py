@@ -4,6 +4,7 @@ import pytest
 
 from course_triage.config import (
     ConfigError,
+    LectureTime,
     load_config,
     load_env,
     parse_config,
@@ -21,11 +22,18 @@ def test_example_config_parses() -> None:
     assert course.ed.course_id == 1000
     assert config.data_dir == EXAMPLE.parent / "data"
     assert config.db_path.name == "triage.db"
+    assert course.timetable == (LectureTime(0, 600, 720), LectureTime(2, 840, 960))
+    assert str(course.timetable[1]) == "Wed 14:00\u201316:00"
 
 
 def test_missing_config_explains_what_to_do(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match=r"copy config\.example\.toml"):
         load_config(tmp_path / "config.local.toml")
+
+
+def timetable(changes: dict[str, str]) -> dict:  # type: ignore[type-arg]
+    lecture = {"day": "Wed", "start": "14:00", "end": "16:00"} | changes
+    return {"courses": [{"code": "X", "term": "T1", "timetable": [lecture]}]}
 
 
 @pytest.mark.parametrize(
@@ -35,6 +43,10 @@ def test_missing_config_explains_what_to_do(tmp_path: Path) -> None:
         ({"courses": [{"code": "X", "term": "T1", "ed": {"course_id": "1"}}]}, "course_id"),
         ({"courses": [{"code": "X", "term": "T1", "ed": {"course_id": True}}]}, "course_id"),
         ({"ed": {"min_interval_s": -1}}, "min_interval_s"),
+        (timetable({"day": "Wednesday"}), r"timetable\[0\]\.day must be one of Mon"),
+        (timetable({"start": "2pm"}), r"timetable\[0\]\.start must be a 24-hour time"),
+        (timetable({"end": "24:00"}), r"\.end must be a 24-hour time"),
+        (timetable({"start": "16:00", "end": "14:00"}), "end must be after start"),
     ],
 )
 def test_invalid_config_is_rejected(raw: dict, message: str) -> None:  # type: ignore[type-arg]

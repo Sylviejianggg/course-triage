@@ -1,0 +1,114 @@
+"""Run every step after each lecture, from the timetable (ADR 0013): one launchd agent.
+
+launchd rather than cron: a run missed while the Mac sleeps happens when it wakes (ADR 0002).
+Times are this Mac's local time, as launchd reads them. Each lecture gets two runs: 90 minutes
+after it ends, when the recording is usually out, and again after 4 hours in case it was late.
+Runs are idempotent, so the second costs nothing when the first did the work.
+"""
+
+import os
+import plistlib
+import subprocess
+import sys
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any
+
+from course_triage.config import DAYS, Config, Course
+
+LABEL = "local.course-triage.run"
+RUN_AFTER_MIN = (90, 240)
+DAY = 24 * 60
+WEEK = 7 * DAY
+
+Launchctl = Callable[[list[str]], int]  # arguments → exit code
+
+
+class ScheduleError(Exception):
+    pass
+
+
+def run_times(courses: Sequence[Course]) -> dict[int, list[str]]:
+    """Minute of the week (0 = Monday 00:00) → why it runs, for every scheduled run."""
+    runs: dict[int, list[str]] = {}
+    for course in courses:
+        for lecture in course.timetable:
+            for after in RUN_AFTER_MIN:
+                at = (lecture.day * DAY + lecture.end + after) % WEEK
+                reason = f"{course.code} {lecture} + {after // 60}h{after % 60:02}"
+                runs.setdefault(at, []).append(reason)
+    return dict(sorted(runs.items()))
+
+
+def week_clock(at: int) -> str:
+    return f"{DAYS[at // DAY]} {at % DAY // 60:02}:{at % 60:02}"
+
+
+def agent_path(agents_dir: Path) -> Path:
+    return agents_dir / f"{LABEL}.plist"
+
+
+def agent(
+    config: Config, config_path: Path, env_path: Path, *, llm: bool, python: str = sys.executable
+) -> dict[str, Any]:
+    """The launchd agent: ``course-triage run --notify`` at every run time."""
+    arguments = [python, "-m", "course_triage", "--config", str(config_path.resolve())]
+    arguments += ["--env", str(env_path.resolve()), "run", "--notify"]
+    if not llm:
+        arguments.append("--no-llm")
+    log = str((config.data_dir / "logs" / "run.log").resolve())
+    return {
+        "Label": LABEL,
+        "ProgramArguments": arguments,
+        "WorkingDirectory": str(config_path.resolve().parent),
+        "StartCalendarInterval": [
+            # launchd counts weekdays from Sunday = 0
+            {"Weekday": (at // DAY + 1) % 7, "Hour": at % DAY // 60, "Minute": at % 60}
+            for at in run_times(config.courses)
+        ],
+        "StandardOutPath": log,
+        "StandardErrorPath": log,
+    }
+
+
+def installed(agents_dir: Path) -> dict[str, Any] | None:
+    path = agent_path(agents_dir)
+    if not path.is_file():
+        return None
+    with path.open("rb") as f:
+        loaded: dict[str, Any] = plistlib.load(f)
+    return loaded
+
+
+def run_launchctl(arguments: list[str]) -> int:
+    return subprocess.run(["launchctl", *arguments], capture_output=True, check=False).returncode
+
+
+def _domain() -> str:
+    return f"gui/{os.getuid()}"
+
+
+def install(spec: dict[str, Any], agents_dir: Path, launchctl: Launchctl = run_launchctl) -> Path:
+    """Write the agent and load it, replacing any earlier one."""
+    if not spec["StartCalendarInterval"]:
+        raise ScheduleError("no lecture times: add [[courses.timetable]] to the config")
+    Path(spec["StandardOutPath"]).parent.mkdir(parents=True, exist_ok=True)
+    launchctl(["bootout", f"{_domain()}/{LABEL}"])  # fails harmlessly when none is loaded
+    path = agent_path(agents_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(plistlib.dumps(spec))
+    tmp.replace(path)
+    if launchctl(["bootstrap", _domain(), str(path)]) != 0:
+        raise ScheduleError(f"launchctl could not load {path}")
+    return path
+
+
+def uninstall(agents_dir: Path, launchctl: Launchctl = run_launchctl) -> bool:
+    """Unload and delete the agent; False if there was none."""
+    path = agent_path(agents_dir)
+    launchctl(["bootout", f"{_domain()}/{LABEL}"])
+    if not path.is_file():
+        return False
+    path.unlink()
+    return True
