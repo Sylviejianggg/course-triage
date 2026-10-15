@@ -205,3 +205,24 @@ class KnowledgePoint:
             raise ValueError(f"invalid § range {self.first_section}..{self.last_section}")
         if not self.title.strip() or not self.body.strip():
             raise ValueError("a knowledge point needs a title and a body")
+
+
+LABEL_KINDS = ("correction", "examined")
+
+
+@dataclass(frozen=True, slots=True)
+class Label:
+    """What the user wrote on a map row (M4): a corrected level, or "this § was examined"."""
+
+    section: int
+    kind: str  # one of LABEL_KINDS
+    level: str | None = None  # correction: the level the user set
+    assessment: str = ""  # examined: the assessment's name, if given
+
+    def __post_init__(self) -> None:
+        if self.kind not in LABEL_KINDS:
+            raise ValueError(f"label kind {self.kind!r} not in {LABEL_KINDS}")
+        if (self.kind == "correction") != (self.level in LEVELS):
+            raise ValueError("a correction, and only a correction, has a level")
+        if self.kind == "correction" and self.assessment:
+            raise ValueError("only an examined label names an assessment")
