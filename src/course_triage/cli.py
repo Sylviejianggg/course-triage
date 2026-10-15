@@ -37,6 +37,7 @@ from course_triage.evals.demo import render_scorecard, score_demo, summary_line
 from course_triage.llm import BudgetExceeded, LlmAuthError, LlmClient, LlmError, Mode
 from course_triage.llm.models import model_info
 from course_triage.models import LEVELS, SECTION_KINDS, RunStatus
+from course_triage.notify import notify as macos_notify
 from course_triage.pipelines.clean import Cleaner, Rule, load_rules
 from course_triage.pipelines.index import knowledge_index
 from course_triage.pipelines.map import DEFAULT_MODEL as MAP_MODEL
@@ -462,6 +463,48 @@ def run_render(config: Config) -> int:
     return EXIT_OK
 
 
+# What an unattended run tells the user when it needs them (fixed text only).
+RUN_NOTICES = {
+    EXIT_FAILED: "A run failed; see the log.",
+    EXIT_CONFIG: "A run stopped: configuration error; see the log.",
+    EXIT_LOGIN_EXPIRED: "A run stopped: a login or API key was rejected; update .env.",
+}
+
+
+def run_all(
+    config: Config,
+    env: dict[str, str],
+    *,
+    llm: bool,
+    notify: Callable[[str], None] | None = None,
+    anthropic_client: anthropic.Anthropic | None = None,
+) -> int:
+    """sync, then segment, map and notes (if ``llm``: they may call the API), then render.
+
+    What the scheduled job runs (ADR 0013). A failed step does not stop the later ones, which
+    carry on with what is ready; a configuration error or a rejected credential does, as it
+    needs the user. Returns the first failure's exit code; ``notify`` hears about it.
+    """
+    client = anthropic_client
+    steps: list[Callable[[], int]] = [lambda: run_sync(config, env)]
+    if llm:
+        steps += [
+            lambda: run_segment(config, env, mode="auto", anthropic_client=client),
+            lambda: run_map(config, env, mode="auto", anthropic_client=client),
+            lambda: run_notes(config, env, mode="auto", anthropic_client=client),
+        ]
+    steps.append(lambda: run_render(config))
+    code = EXIT_OK
+    for step in steps:
+        result = step()
+        code = code or result
+        if result in (EXIT_CONFIG, EXIT_LOGIN_EXPIRED):
+            break
+    if code != EXIT_OK and notify is not None:
+        notify(RUN_NOTICES[code])
+    return code
+
+
 def run_demo(
     out_dir: Path,
     env: dict[str, str],
@@ -539,6 +582,17 @@ def build_parser() -> argparse.ArgumentParser:
         )
         llm_command.add_argument("--model", default=default_model, help="Claude model id")
     sub.add_parser("render", help="write maps, notes and the index as markdown (no LLM)")
+    run = sub.add_parser(
+        "run", help="every step: sync, segment, map, notes, render (what the schedule runs)"
+    )
+    run.add_argument(
+        "--no-llm",
+        action="store_true",
+        help="skip segment, map and notes: no API calls, no spending",
+    )
+    run.add_argument(
+        "--notify", action="store_true", help="show a macOS notification if the run fails"
+    )
     demo = sub.add_parser(
         "demo", help="run every step on the fake course DEMO1000 (offline by default)"
     )
@@ -581,4 +635,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_notes(config, env, mode=args.mode, model=args.model)
     if args.command == "render":
         return run_render(config)
+    if args.command == "run":
+        notify = macos_notify if args.notify else None
+        return run_all(config, env, llm=not args.no_llm, notify=notify)
     return run_sync(config, env, full=args.full)
