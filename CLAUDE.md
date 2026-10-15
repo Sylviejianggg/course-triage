@@ -10,7 +10,7 @@
 
 1. **`private/会话交接.md`**（如果存在）：私有的进展和背景，仓库里不能写的都在那里
 2. `docs/01-设计.md`：设计，§13 里程碑、§15 路线图和非目标
-3. `docs/adr/`：每个决定的理由（0001–0017）
+3. `docs/adr/`：每个决定的理由（0001–0018）
 4. `docs/02-数据模型.md`：schema 和关键约束
 
 `docs/00-交接文档.md` 和 `private/` 都是私有的（已 gitignore），永远不要提交。
@@ -44,6 +44,9 @@
   结果写在 `eval.md` 开头；硬性要求被违反时 demo 失败）。按课表运行进行中：✅ `run` 命令（sync → segment → map → notes → render，
   失败时 `--notify` 发 macOS 通知）；✅ 课表（`[[courses.timetable]]`）和 `schedule show/install/uninstall`（ADR 0013 修订：
   课后 90 分钟 + 4 小时补跑；install 时问是否允许花钱，默认否）。**M3 代码完成**；作者还没在自己的 Mac 上 install
+- **M4 进行中**（ADR 0018）：✅ 迁移 007（`label` 表）；✅ 标记读写：改 Level 列的符号 = 纠错，`📝 考试名` = 考到了；
+  `render` 先读标记再写文件，只改了 Level 列的地图会被重写（✏️ 标出纠正过的行），笔记和索引的级别跟着纠正走。
+  待做：`course-triage eval`（第 2 层：漏标率、严重漏标率、省时率；考试标签和纠错分开统计；DEMO 用 `labels.toml`）
   还没做：LLM 清洗可疑片段（ADR 0014，原第 2 步的后半）；用一节真实的课校准 token 和花费、检查 Echo360 字幕的标点和 pypdf 的效果
      （DEMO1000 剧本已有 `kind` 和 `concepts`）
 - **API key**：作者已放进 `.env`（Console 余额 $5，不开自动充值）。真实调用之前仍然先问作者

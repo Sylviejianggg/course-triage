@@ -3,7 +3,7 @@ course: DEMO1000
 lecture: w1l1
 kind: map
 generated_by: course-triage
-content_hash: b06b3deb7bf10a8055dbda43c5600b646b2ad326aa3b3b646b7c37ed3aa5cd27
+content_hash: b29e2fa76766dc026d13d05e219cd9ef1cda455de490812c0a7df7f6bfe28f35
 ---
 # DEMO1000 · Week 1, lecture 1: map
 
@@ -11,6 +11,7 @@ content_hash: b06b3deb7bf10a8055dbda43c5600b646b2ad326aa3b3b646b7c37ed3aa5cd27
 > **This map is a prediction**, made from the lecture and the course materials. It helps you decide what to study first; it does not replace studying the course, and exams can change.
 > 🔴 **Key**: likely to be examined, study first (when unsure, the map says red) · 🟡 **Know**: know the idea, go deeper if there is time · ⚪ **Low priority**: may still be examined, study last. ⚪ never means "skip".
 > ⚠️ marks a reference the program could not verify; see the end of the page.
+> **Your marks** in the Level column are kept: change the symbol to correct a level (✏️ shows it was corrected), add 📝 and the assessment's name once a § was examined.
 
 Study it in the [lecture notes](w1l1-notes.md).
 

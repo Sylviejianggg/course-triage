@@ -12,16 +12,26 @@ place that touches the disk.
 
 import hashlib
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
-from course_triage.models import KeyPoint, KnowledgePoint, LogisticsNote, MapRow, Section
+from course_triage.models import (
+    KeyPoint,
+    KnowledgePoint,
+    Label,
+    LogisticsNote,
+    MapRow,
+    RowMarks,
+    Section,
+)
 from course_triage.pipelines.index import IndexEntry
 from course_triage.pipelines.notes import level_of
 
 LEVEL_MARK = {"red": "🔴", "yellow": "🟡", "white": "⚪"}
+CORRECTED = "✏️"
+EXAMINED = "📝"
 BASIS_NAME = {
     "lecturer_quote": "Lecturer",
     "assessment_info": "Assessment info",
@@ -42,7 +52,9 @@ decide what to study first; it does not replace studying the course, and exams c
 > 🔴 **Key**: likely to be examined, study first (when unsure, the map says red) · \
 🟡 **Know**: know the idea, go deeper if there is time · ⚪ **Low priority**: may still be \
 examined, study last. ⚪ never means "skip".
-> ⚠️ marks a reference the program could not verify; see the end of the page."""
+> ⚠️ marks a reference the program could not verify; see the end of the page.
+> **Your marks** in the Level column are kept: change the symbol to correct a level \
+(✏️ shows it was corrected), add 📝 and the assessment's name once a § was examined."""
 NOTES_NOTE = """\
 > [!NOTE]
 > **AI-written notes** of this lecture, in lecture order. They may contain mistakes: check the \
@@ -104,6 +116,58 @@ def cell(text: str) -> str:
     return " ".join(text.split()).replace("|", "\\|")
 
 
+def level_cell(row: MapRow, labels: Sequence[Label]) -> str:
+    """The Level cell: the corrected level if any (with ✏️), then 📝 and the assessment."""
+    mine = {b.kind: b for b in labels if b.section == row.section}
+    correction, examined = mine.get("correction"), mine.get("examined")
+    cell = LEVEL_MARK[correction.level if correction and correction.level else row.level]
+    if correction:
+        cell += f" {CORRECTED}"
+    if examined:
+        cell += f" {EXAMINED} {examined.assessment}".rstrip()
+    return cell
+
+
+def _table_rows(body: str) -> list[tuple[int, list[str]]]:
+    """(line index, cells) of each § row of the map table."""
+    rows = []
+    for i, line in enumerate(body.splitlines()):
+        cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip())[1:-1]]
+        if len(cells) >= 4 and re.fullmatch(r"§\d+", cells[0]):
+            rows.append((i, cells))
+    return rows
+
+
+def read_marks(body: str) -> dict[int, RowMarks]:
+    """The reader's marks, by §, from the body of a rendered map."""
+    by_symbol = {mark: level for level, mark in LEVEL_MARK.items()}
+    marks = {}
+    for _, cells in _table_rows(body):
+        cell = cells[3].replace("\ufe0f", "")  # emoji presentation selector, as some editors add
+        found = {by_symbol[ch] for ch in cell if ch in by_symbol}
+        examined = EXAMINED in cell
+        assessment = cell.split(EXAMINED, 1)[1] if examined else ""
+        marks[int(cells[0][1:])] = RowMarks(
+            level=found.pop() if len(found) == 1 else None,
+            examined=examined,
+            assessment=" ".join(assessment.replace(CORRECTED.replace("\ufe0f", ""), "").split()),
+        )
+    return marks
+
+
+def only_level_cells_differ(old: str, new: str) -> bool:
+    """True when two map bodies are the same but for what the Level cells say."""
+
+    def without_levels(body: str) -> list[str]:
+        lines = body.splitlines()
+        for i, cells in _table_rows(body):
+            cells[3] = ""
+            lines[i] = "| " + " | ".join(cells) + " |"
+        return lines
+
+    return without_levels(old) == without_levels(new)
+
+
 def front_matter(lecture: Lecture | None, course: str, kind: str, body: str) -> str:
     digest = hashlib.sha256(body.encode()).hexdigest()
     lines = ["---", f"course: {course}"]
@@ -143,7 +207,9 @@ def render_map(
     rows: Sequence[MapRow],
     key_points: Sequence[KeyPoint],
     points: Sequence[KnowledgePoint] = (),
+    labels: Sequence[Label] = (),
 ) -> str:
+    """The map; ``rows`` as the model made them, ``labels`` the reader's marks on them."""
     notes_file = f"{lecture.key}-notes.md"
     anchors = _point_anchors(points)
     by_n = {s.n: s for s in sections}
@@ -173,7 +239,7 @@ def render_map(
             where += " · " + " ".join(dict.fromkeys(links))
         summary = cell(r.summary) + (" ⚠️" if r.problems else "")
         out.append(
-            f"| §{r.section} | {clock(s.start_ms)} | {cell(s.title)} | {LEVEL_MARK[r.level]} "
+            f"| §{r.section} | {clock(s.start_ms)} | {cell(s.title)} | {level_cell(r, labels)} "
             f"| {basis} | {summary} | {where} |"
         )
         unverified += [f"§{r.section}: {p}" for p in r.problems]
@@ -342,13 +408,25 @@ def split_front_matter(text: str) -> tuple[str | None, str]:
     return match.group(1), body
 
 
-def write_file(path: Path, lecture: Lecture | None, course: str, kind: str, body: str) -> Written:
-    """Write a rendered file, unless its reader has edited it since we wrote it."""
+def write_file(
+    path: Path,
+    lecture: Lecture | None,
+    course: str,
+    kind: str,
+    body: str,
+    replaceable: Callable[[str], bool] | None = None,
+) -> Written:
+    """Write a rendered file, unless its reader has edited it since we wrote it.
+
+    An edited file is still replaced when ``replaceable(its body)`` says the edits are all
+    carried into ``body`` (the marks on a map, once they are stored as labels).
+    """
     if path.exists():
         digest, old_body = split_front_matter(path.read_text(encoding="utf-8"))
         if digest is None:
             return Written.FOREIGN
-        if hashlib.sha256(old_body.encode()).hexdigest() != digest:
+        edited = hashlib.sha256(old_body.encode()).hexdigest() != digest
+        if edited and not (replaceable and replaceable(old_body)):
             return Written.EDITED
         if old_body == body:
             return Written.UNCHANGED

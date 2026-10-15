@@ -12,6 +12,7 @@ import sys
 import tempfile
 from collections import Counter
 from collections.abc import Callable, Sequence
+from functools import partial
 from pathlib import Path
 from typing import get_args
 
@@ -37,10 +38,11 @@ from course_triage.evals.demo import render_scorecard, score_demo, summary_line
 from course_triage.llm import BudgetExceeded, LlmAuthError, LlmClient, LlmError, Mode
 from course_triage.llm.client import DEFAULT_MONTHLY_BUDGET_USD
 from course_triage.llm.models import model_info
-from course_triage.models import LEVELS, SECTION_KINDS, RunStatus
+from course_triage.models import LEVELS, SECTION_KINDS, MapRow, RunStatus, Section
 from course_triage.notify import notify as macos_notify
 from course_triage.pipelines.clean import Cleaner, Rule, load_rules
 from course_triage.pipelines.index import knowledge_index
+from course_triage.pipelines.labels import corrected, to_labels
 from course_triage.pipelines.map import DEFAULT_MODEL as MAP_MODEL
 from course_triage.pipelines.map import map_transcript
 from course_triage.pipelines.notes import DEFAULT_MODEL as NOTES_MODEL
@@ -50,9 +52,12 @@ from course_triage.pipelines.segment import segment_transcript
 from course_triage.renderers.obsidian import (
     Lecture,
     Written,
+    only_level_cells_differ,
+    read_marks,
     render_index,
     render_map,
     render_notes,
+    split_front_matter,
     write_file,
 )
 from course_triage.schedule import (
@@ -78,8 +83,9 @@ from course_triage.sources.http import AuthError, HttpError
 from course_triage.sources.materials import sync_materials
 from course_triage.sources.transcripts import load_sources
 from course_triage.sources.transcripts.sync import sync_transcripts
-from course_triage.store import connect
+from course_triage.store import connect, transaction
 from course_triage.store.courses import ensure_course
+from course_triage.store.labels import labels_of, replace_labels
 from course_triage.store.llm_calls import run_spend
 from course_triage.store.maps import map_of, mapped_lectures, unmapped_transcripts
 from course_triage.store.notes import notes_of, unnoted_transcripts
@@ -409,15 +415,48 @@ def run_notes(
     )
 
 
+def collect_marks(
+    conn: sqlite3.Connection,
+    path: Path,
+    transcript_id: int,
+    rows: Sequence[MapRow],
+    sections: Sequence[Section],
+) -> list[str]:
+    """Store the reader's marks on a rendered map as labels (M4); return what was unreadable.
+
+    The file is the source of truth for its lecture. No file, or one we did not write: the
+    stored labels stay as they are.
+    """
+    if not path.is_file():
+        return []
+    digest, body = split_front_matter(path.read_text(encoding="utf-8"))
+    if digest is None:
+        return []
+    labels, problems = to_labels(read_marks(body), rows, sections)
+    with transaction(conn):
+        replace_labels(conn, transcript_id, labels)
+    return problems
+
+
 def render_course(
     conn: sqlite3.Connection, config: Config, code: str, course_id: int
 ) -> Counter[str]:
-    """Write a course's maps, notes and index; return how many files ended up in each state."""
+    """Write a course's maps, notes and index; return how many files ended up in each state.
+
+    The reader's marks on each map are read first and stored as labels, so a render never
+    loses them; a map edited only in its Level column is then rewritten with them.
+    """
     folder = config.output_dir / code
     done: Counter[str] = Counter()
 
-    def write(name: str, lecture: Lecture | None, kind: str, body: str) -> None:
-        status = write_file(folder / name, lecture, code, kind, body)
+    def write(
+        name: str,
+        lecture: Lecture | None,
+        kind: str,
+        body: str,
+        replaceable: Callable[[str], bool] | None = None,
+    ) -> None:
+        status = write_file(folder / name, lecture, code, kind, body, replaceable)
         done[status] += 1
         if status in (Written.EDITED, Written.FOREIGN):
             print(f"  {status} {code}/{name}", file=sys.stderr)
@@ -428,19 +467,19 @@ def render_course(
         mapped = map_of(conn, transcript_id)
         assert mapped is not None
         rows, key_points = mapped
+        map_name = f"{lecture.key}-map.md"
+        for problem in collect_marks(conn, folder / map_name, transcript_id, rows, sections):
+            print(f"  {code}/{map_name}: {problem}", file=sys.stderr)
+        labels = labels_of(conn, transcript_id)
         logistics, points = notes_of(conn, transcript_id) or ([], [])
-        write(
-            f"{lecture.key}-map.md",
-            lecture,
-            "map",
-            render_map(lecture, sections, rows, key_points, points),
-        )
+        body = render_map(lecture, sections, rows, key_points, points, labels)
+        write(map_name, lecture, "map", body, partial(only_level_cells_differ, new=body))
         if points:
             write(
                 f"{lecture.key}-notes.md",
                 lecture,
                 "notes",
-                render_notes(lecture, sections, rows, logistics, points),
+                render_notes(lecture, sections, corrected(rows, labels), logistics, points),
             )
     if entries := knowledge_index(conn, course_id):
         write("index.md", None, "index", render_index(code, entries))

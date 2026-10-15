@@ -21,14 +21,22 @@ from course_triage.models import (
     GRADED_TITLE,
     KeyPoint,
     KnowledgePoint,
+    Label,
     MapRow,
     Material,
     Section,
     Segment,
 )
 from course_triage.pipelines.notes import coverage_gaps
-from course_triage.renderers.obsidian import LEVEL_MARK, Lecture, clock, split_front_matter
+from course_triage.renderers.obsidian import (
+    LEVEL_MARK,
+    Lecture,
+    clock,
+    level_cell,
+    split_front_matter,
+)
 from course_triage.store.courses import ensure_course
+from course_triage.store.labels import labels_of
 from course_triage.store.maps import map_of, mapped_lectures
 from course_triage.store.materials import lecture_slides
 from course_triage.store.notes import notes_of
@@ -100,8 +108,13 @@ def _cells(line: str) -> list[str]:
     return [c.strip() for c in re.split(r"(?<!\\)\|", line.strip())[1:-1]]
 
 
-def map_file_failures(text: str, sections: Sequence[Section], rows: Sequence[MapRow]) -> list[str]:
-    """Shape of the rendered map, and nothing but a time for a graded §."""
+def map_file_failures(
+    text: str, sections: Sequence[Section], rows: Sequence[MapRow], labels: Sequence[Label] = ()
+) -> list[str]:
+    """Shape of the rendered map, and nothing but a time for a graded §.
+
+    A Level cell shows the stored level, or the reader's correction and marks (``labels``).
+    """
     found = []
     body = split_front_matter(text)[1]
     table = [
@@ -119,7 +132,7 @@ def map_file_failures(text: str, sections: Sequence[Section], rows: Sequence[Map
         n, time, topic, level, _, summary, where = cells
         if n != f"§{s.n}" or time != clock(s.start_ms):
             found.append(f"map file: row {n} {time} is not §{s.n} at {clock(s.start_ms)}")
-        if level != LEVEL_MARK.get(by_n[s.n].level if s.n in by_n else ""):
+        if s.n not in by_n or level != level_cell(by_n[s.n], labels):
             found.append(f"map file: §{s.n} level {level!r} is not the stored one")
         if s.n in graded and (topic, summary, where) != (
             GRADED_TITLE,
@@ -178,6 +191,7 @@ def check_lecture(
     slides: Sequence[Material],
     map_text: str | None,
     notes_text: str | None,
+    labels: Sequence[Label] = (),
 ) -> LectureChecks:
     failures = section_failures(sections, captions)
     if sorted(r.section for r in rows) != [s.n for s in sections]:
@@ -185,7 +199,7 @@ def check_lecture(
     if map_text is None:
         failures.append("map file: missing")
     else:
-        failures += map_file_failures(map_text, sections, rows)
+        failures += map_file_failures(map_text, sections, rows, labels)
     if points and notes_text is None:
         failures.append("notes file: missing")
     elif notes_text is not None:
@@ -241,6 +255,7 @@ def check_course(
                 lecture_slides(conn, course_id, week, seq),
                 files["map"],
                 files["notes"],
+                labels_of(conn, transcript_id),
             )
         )
     return checked

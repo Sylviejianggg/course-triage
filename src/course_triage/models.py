@@ -226,3 +226,12 @@ class Label:
             raise ValueError("a correction, and only a correction, has a level")
         if self.kind == "correction" and self.assessment:
             raise ValueError("only an examined label names an assessment")
+
+
+@dataclass(frozen=True, slots=True)
+class RowMarks:
+    """What the reader left in one Level cell of a rendered map (read back by the renderer)."""
+
+    level: str | None  # None: no single level symbol to read
+    examined: bool
+    assessment: str

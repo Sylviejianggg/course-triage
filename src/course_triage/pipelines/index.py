@@ -1,15 +1,17 @@
 """The knowledge-point index of a course (ADR 0015): built from stored notes, no LLM.
 
-One entry per knowledge point: where it was taught (lecture and §), its level (from the map),
-where to study it (slides and pages) and related course documents. Searching is left to the
-reader's tools (Obsidian's search over the rendered index); at a few thousand entries a
-semester, nothing more is needed (no embeddings, no RAG).
+One entry per knowledge point: where it was taught (lecture and §), its level (from the map, as
+the reader corrected it), where to study it (slides and pages) and related course documents.
+Searching is left to the reader's tools (Obsidian's search over the rendered index); at a few
+thousand entries a semester, nothing more is needed (no embeddings, no RAG).
 """
 
 import sqlite3
 from dataclasses import dataclass
 
+from course_triage.pipelines.labels import corrected
 from course_triage.pipelines.notes import level_of
+from course_triage.store.labels import labels_of
 from course_triage.store.maps import map_of
 from course_triage.store.notes import noted_transcripts, notes_of
 
@@ -34,7 +36,7 @@ def knowledge_index(conn: sqlite3.Connection, course_id: int) -> list[IndexEntry
     for transcript_id, week, seq in noted_transcripts(conn, course_id):
         mapped, noted = map_of(conn, transcript_id), notes_of(conn, transcript_id)
         assert mapped is not None and noted is not None  # notes need a map (schema FK)
-        rows, (_, points) = mapped[0], noted
+        rows, (_, points) = corrected(mapped[0], labels_of(conn, transcript_id)), noted
         entries += [
             IndexEntry(
                 title=p.title,
