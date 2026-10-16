@@ -154,17 +154,14 @@ def to_notes(out: NotesOut, inp: LectureInput) -> tuple[list[LogisticsNote], lis
     problems = []
     if not any(t.points for t in out.topics):
         problems.append("no knowledge points")
-    for t in out.topics:
-        for p in t.points:
-            if p.first_section not in sections or p.last_section not in sections:
-                problems.append(
-                    f"{p.title!r}: § range {p.first_section}..{p.last_section} "
-                    f"is outside §1..§{len(sections)}"
-                )
-            elif p.first_section > p.last_section:
-                problems.append(
-                    f"{p.title!r}: § range {p.first_section}..{p.last_section} runs backwards"
-                )
+    # Named by position, not title: the message reaches stderr and the scheduled run's log,
+    # and titles are course content.
+    for i, p in enumerate((p for t in out.topics for p in t.points), 1):
+        span = f"knowledge point {i}: § range {p.first_section}..{p.last_section}"
+        if p.first_section not in sections or p.last_section not in sections:
+            problems.append(f"{span} is outside §1..§{len(sections)}")
+        elif p.first_section > p.last_section:
+            problems.append(f"{span} runs backwards")
     if problems:
         raise NotesError(
             "invalid notes: " + "; ".join(problems) + ". The response is in the cassette; "

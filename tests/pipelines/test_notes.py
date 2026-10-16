@@ -107,8 +107,12 @@ def test_a_point_takes_the_highest_level_of_its_sections() -> None:
 )
 def test_a_broken_structure_is_rejected(changes: dict[str, int], problem: str) -> None:
     inp = full_input("w1l1")
-    with pytest.raises(NotesError, match=problem):
-        to_notes(edit_point(reference("w1l1", inp), 0, **changes), inp)
+    out = edit_point(reference("w1l1", inp), 1, **changes)
+    with pytest.raises(NotesError, match=f"knowledge point 2: .*{problem}") as raised:
+        to_notes(out, inp)
+    # the message goes to the log: no course content in it
+    assert out.topics[1].points[0].title not in str(raised.value)
+    assert out.topics[1].title not in str(raised.value)
 
 
 def test_notes_without_points_are_rejected() -> None:

@@ -273,7 +273,7 @@ SPLIT = [
     [
         ("Now a few words about Assignment one, which is due in week four.", True),
         ("In task 2 you clean the data.", True),
-        ("Read the specification carefully.", True),
+        ("Read the specification carefully.", False),
         ("Please submit it through Moodle.", True),
         ("The project 1 brief is out.", True),
         ("There are two quizzes and a final exam worth sixty percent.", False),

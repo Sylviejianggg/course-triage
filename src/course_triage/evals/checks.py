@@ -48,9 +48,10 @@ MAX_GAP_MS = 5 * 60 * 1000
 # Words that name a piece of assessed work. The red line (design §9) rests on one LLM decision,
 # the segmentation's "graded"; a § that says these but is not graded may be a walkthrough that
 # was missed, and is flagged for the user to look at. Never acted on: logistics say them too.
+# Not "specification": in a real lecture it was the subject matter (a function's spec), not work.
 GRADED_CUES = re.compile(
     r"\b(?:assignments?|projects?|homework|task|lab test)\s+(?:\d+|one|two|three|four|five)\b"
-    r"|\bspec(?:ification)?\b|\bdue (?:in|on|by|next|this)\b|\bsubmi(?:t|ssion)\b"
+    r"|\bdue (?:in|on|by|next|this)\b|\bsubmi(?:t|ssion)\b"
     r"|\bhand(?:ed)? in\b",
     re.IGNORECASE,
 )
