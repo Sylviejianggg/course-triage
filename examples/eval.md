@@ -9,10 +9,10 @@ without overlapping, each has one map row, the files have the expected shape, an
 graded § shows only its time. NB boxes are found with a simple rule not yet tried on
 real slides.
 
-| Lecture | Invariants | Longest gap | Evidence verified | References resolved | Content § in the notes | 🔴 § in the notes | NB boxes in 🫥 easy to forget |
-|---|---|--:|--:|--:|--:|--:|--:|
-| w1l1 | ✓ | 00:01 | 16/16 | 26/26 | 6/6 | 4/4 | 2/2 |
-| w1l2 | ✓ | 00:01 | 11/11 | 18/18 | 4/4 | 4/4 | 3/3 |
+| Lecture | Invariants | Longest gap | Evidence verified | References resolved | Content § in the notes | 🔴 § in the notes | NB boxes in 🫥 easy to forget | Graded work? |
+|---|---|--:|--:|--:|--:|--:|--:|---|
+| w1l1 | ✓ | 00:01 | 16/16 | 26/26 | 6/6 | 4/4 | 2/2 | ✓ |
+| w1l2 | ✓ | 00:01 | 11/11 | 18/18 | 4/4 | 4/4 | 3/3 | ✓ |
 
 ## Layer 2: against what was examined
 

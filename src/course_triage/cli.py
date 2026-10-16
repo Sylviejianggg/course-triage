@@ -33,7 +33,7 @@ from course_triage.config import (
 from course_triage.demo.build import cassette_dir as demo_cassette_dir
 from course_triage.demo.build import load_course as load_demo_course
 from course_triage.demo.build import write_inbox as write_demo_inbox
-from course_triage.evals.checks import check_course
+from course_triage.evals.checks import check_course, possible_graded
 from course_triage.evals.demo import render_scorecard, score_demo, summary_line
 from course_triage.evals.hits import course_labels, hits, render_hits
 from course_triage.llm import BudgetExceeded, LlmAuthError, LlmClient, LlmError, Mode
@@ -92,6 +92,7 @@ from course_triage.store.maps import map_of, mapped_lectures, unmapped_transcrip
 from course_triage.store.notes import notes_of, unnoted_transcripts
 from course_triage.store.runs import finish_run, start_run
 from course_triage.store.sections import sections_of, unsegmented_transcripts
+from course_triage.store.transcripts import segments_of
 
 EXIT_OK, EXIT_FAILED, EXIT_CONFIG, EXIT_LOGIN_EXPIRED = 0, 1, 2, 3
 
@@ -216,7 +217,16 @@ def segment_one(
 ) -> str:
     sections = segment_transcript(conn, llm, cleaner, transcript_id, model)
     kinds = Counter(s.kind for s in sections)
-    return f"{len(sections)} sections (" + ", ".join(f"{kinds[k]} {k}" for k in SECTION_KINDS) + ")"
+    flagged = possible_graded(sections, segments_of(conn, transcript_id))
+    return (
+        f"{len(sections)} sections ("
+        + ", ".join(f"{kinds[k]} {k}" for k in SECTION_KINDS)
+        + ")"
+        + "".join(
+            f"; ⚠️ §{n} names assessed work but is not graded: check its map and notes"
+            for n in flagged
+        )
+    )
 
 
 def map_one(
@@ -521,6 +531,16 @@ RUN_NOTICES = {
     EXIT_CONFIG: "A run stopped: configuration error; see the log.",
     EXIT_LOGIN_EXPIRED: "A run stopped: a login or API key was rejected; update .env.",
 }
+GRADED_NOTICE = "A new lecture may summarise graded work; see the log."
+
+
+def newly_flagged(conn: sqlite3.Connection, transcript_ids: Sequence[int]) -> int:
+    """How many § of these lectures, now segmented, name assessed work but are not graded."""
+    return sum(
+        len(possible_graded(sections, segments_of(conn, tid)))
+        for tid in transcript_ids
+        if (sections := sections_of(conn, tid))
+    )
 
 
 def run_all(
@@ -547,13 +567,31 @@ def run_all(
         ]
     steps.append(lambda: run_render(config))
     code = EXIT_OK
-    for step in steps:
+    pending: list[int] = []  # lectures this run will segment, once sync has found them
+    for i, step in enumerate(steps):
         result = step()
         code = code or result
+        if i == 0 and config.db_path.exists():
+            conn = connect(config.db_path)
+            pending = [
+                tid
+                for course in config.courses
+                for tid, _, _ in unsegmented_transcripts(
+                    conn, ensure_course(conn, course.code, course.term, course.title)
+                )
+            ]
+            conn.close()
         if result in (EXIT_CONFIG, EXIT_LOGIN_EXPIRED):
             break
-    if code != EXIT_OK and notify is not None:
-        notify(RUN_NOTICES[code])
+    if notify is not None:
+        if code != EXIT_OK:
+            notify(RUN_NOTICES[code])
+        elif pending:
+            conn = connect(config.db_path)
+            flagged = newly_flagged(conn, pending)
+            conn.close()
+            if flagged:
+                notify(GRADED_NOTICE)
     return code
 
 

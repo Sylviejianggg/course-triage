@@ -8,7 +8,13 @@ import pytest
 
 from course_triage.cli import run_demo
 from course_triage.demo.build import load_course
-from course_triage.evals.checks import LectureChecks, check_lecture, nb_boxes, render_checks
+from course_triage.evals.checks import (
+    LectureChecks,
+    check_lecture,
+    nb_boxes,
+    possible_graded,
+    render_checks,
+)
 from course_triage.models import (
     KeyPoint,
     KnowledgePoint,
@@ -90,6 +96,7 @@ def test_the_recorded_run_passes(run: Run) -> None:
     assert c.evidence == (11, 11)
     assert c.references == (18, 18)
     assert (c.content_covered, c.red_covered, c.nb_boxes) == ((4, 4), (4, 4), (3, 3))
+    assert c.possible_graded == ()  # the graded walkthrough was found by segmentation
 
 
 # ---------------------------------------------------------------- invariants
@@ -245,3 +252,50 @@ def test_the_examples_show_no_failures() -> None:
     # The demo exits non-zero on any breach; examples/eval.md shows none.
     text = (Path(__file__).parents[2] / "examples" / "eval.md").read_text(encoding="utf-8")
     assert "Failures:" not in text
+
+
+# ---------------------------------------------------------------- graded work not marked graded
+
+
+def caption(start: int, text: str) -> Segment:
+    return Segment(start, start + 1000, text)
+
+
+SPLIT = [
+    Section(1, 0, 10_000, "logistics", "Assessment"),
+    Section(2, 10_000, 20_000, "graded", "Graded task walkthrough"),
+    Section(3, 20_000, 30_000, "content", "Dates"),
+]
+
+
+@pytest.mark.parametrize(
+    ("said", "flagged"),
+    [
+        ("Now a few words about Assignment one, which is due in week four.", True),
+        ("In task 2 you clean the data.", True),
+        ("Read the specification carefully.", True),
+        ("Please submit it through Moodle.", True),
+        ("The project 1 brief is out.", True),
+        ("There are two quizzes and a final exam worth sixty percent.", False),
+        ("The quiz showed some of you struggled with dates.", False),
+        ("Each task in the lab is optional.", False),
+    ],
+)
+def test_possible_graded(said: str, flagged: bool) -> None:
+    captions = [
+        caption(0, said),
+        caption(10_000, "Assignment one: task two."),
+        caption(20_000, "x"),
+    ]
+    # §2 is graded already: never flagged, whatever it says.
+    assert possible_graded(SPLIT, captions) == ([1] if flagged else [])
+
+
+def test_the_table_points_at_what_to_look_at() -> None:
+    c = LectureChecks("w1l2", (), 0, (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (5,))
+    lines = render_checks([c])
+    assert lines[2].endswith("| ⚠️ §5 |")
+    assert lines[-1] == (
+        "- w1l2 §5: names assessed work but is not marked graded; check what its map row "
+        "and notes say"
+    )

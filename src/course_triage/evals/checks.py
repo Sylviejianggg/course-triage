@@ -44,6 +44,16 @@ from course_triage.store.sections import sections_of
 from course_triage.store.transcripts import segments_of
 
 MAX_GAP_MS = 5 * 60 * 1000
+
+# Words that name a piece of assessed work. The red line (design §9) rests on one LLM decision,
+# the segmentation's "graded"; a § that says these but is not graded may be a walkthrough that
+# was missed, and is flagged for the user to look at. Never acted on: logistics say them too.
+GRADED_CUES = re.compile(
+    r"\b(?:assignments?|projects?|homework|task|lab test)\s+(?:\d+|one|two|three|four|five)\b"
+    r"|\bspec(?:ification)?\b|\bdue (?:in|on|by|next|this)\b|\bsubmi(?:t|ssion)\b"
+    r"|\bhand(?:ed)? in\b",
+    re.IGNORECASE,
+)
 REFERENCE_PROBLEMS = ("basis:", "where:", "source:", "slides:", "related:")
 
 # An NB or Note box, as pypdf or markdown gives it: a line starting "NB:" / "N.B." / "Note -",
@@ -63,6 +73,7 @@ class LectureChecks:
     content_covered: tuple[int, int]  # content § with a knowledge point
     red_covered: tuple[int, int]  # red § (not graded) with a knowledge point
     nb_boxes: tuple[int, int]  # NB boxes found on the slides that reached 🫥 easy to forget
+    possible_graded: tuple[int, ...] = ()  # § not graded whose captions name assessed work
 
 
 def nb_boxes(slides: Sequence[Material]) -> list[tuple[str, int, str]]:
@@ -73,6 +84,18 @@ def nb_boxes(slides: Sequence[Material]) -> list[tuple[str, int, str]]:
         for page, body in enumerate(m.pages, 1)
         for text in NB_BOX.findall(body)
     ]
+
+
+def possible_graded(sections: Sequence[Section], captions: Sequence[Segment]) -> list[int]:
+    """§ not marked graded whose captions name assessed work: worth a look (design §9)."""
+    flagged = []
+    for s in sections:
+        if s.kind == "graded":
+            continue
+        said = " ".join(c.text for c in captions if s.start_ms <= c.start_ms < s.end_ms)
+        if GRADED_CUES.search(said):
+            flagged.append(s.n)
+    return flagged
 
 
 def section_failures(sections: Sequence[Section], captions: Sequence[Segment]) -> list[str]:
@@ -226,6 +249,7 @@ def check_lecture(
         content_covered=(n_content - len(content), n_content),
         red_covered=(n_red - len(red), n_red),
         nb_boxes=(sum((name, page) in forgotten for name, page, _ in boxes), len(boxes)),
+        possible_graded=tuple(possible_graded(sections, captions)),
     )
 
 
@@ -269,15 +293,24 @@ def render_checks(checked: Sequence[LectureChecks]) -> list[str]:
     """Markdown lines: one table row per lecture, then every failure."""
     out = [
         "| Lecture | Invariants | Longest gap | Evidence verified | References resolved "
-        "| Content § in the notes | 🔴 § in the notes | NB boxes in 🫥 easy to forget |",
-        "|---|---|--:|--:|--:|--:|--:|--:|",
+        "| Content § in the notes | 🔴 § in the notes | NB boxes in 🫥 easy to forget "
+        "| Graded work? |",
+        "|---|---|--:|--:|--:|--:|--:|--:|---|",
     ]
     for c in checked:
         gap = clock(c.max_gap_ms) + (" ⚠️" if c.max_gap_ms > MAX_GAP_MS else "")
         out.append(
             f"| {c.key} | {'✗ ' + str(len(c.failures)) if c.failures else '✓'} | {gap} "
             f"| {_ratio(c.evidence)} | {_ratio(c.references)} | {_ratio(c.content_covered)} "
-            f"| {_ratio(c.red_covered)} | {_ratio(c.nb_boxes)} |"
+            f"| {_ratio(c.red_covered)} | {_ratio(c.nb_boxes)} "
+            f"| {' '.join(f'⚠️ §{n}' for n in c.possible_graded) or '✓'} |"
         )
     failures = [f"- {c.key}: {f}" for c in checked for f in c.failures]
-    return out + (["", "Failures:", "", *failures] if failures else [])
+    out += ["", "Failures:", "", *failures] if failures else []
+    looks = [
+        f"- {c.key} §{n}: names assessed work but is not marked graded; check what its map row "
+        "and notes say"
+        for c in checked
+        for n in c.possible_graded
+    ]
+    return out + (["", "Look at:", "", *looks] if looks else [])

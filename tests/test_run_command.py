@@ -1,5 +1,6 @@
 """`course-triage run`: every step in order, what the schedule runs (ADR 0013)."""
 
+import json
 import sqlite3
 from dataclasses import replace
 from pathlib import Path
@@ -13,13 +14,28 @@ from course_triage.cli import (
     EXIT_FAILED,
     EXIT_LOGIN_EXPIRED,
     EXIT_OK,
+    GRADED_NOTICE,
     RUN_NOTICES,
     main,
     run_all,
+    run_segment,
+    run_sync,
 )
 from course_triage.config import Config, Course, EdCourse
-from course_triage.demo.build import cassette_dir, write_inbox
+from course_triage.demo.build import (
+    answer_key,
+    build_lecture,
+    cassette_dir,
+    load_course,
+    write_inbox,
+)
+from course_triage.models import Section
+from course_triage.pipelines.segment import SegmentationOut
+from course_triage.store import connect, transaction
+from course_triage.store.courses import ensure_course
+from course_triage.store.sections import add_sections, unsegmented_transcripts
 from tests.llm.fake_anthropic import FakeAnthropic, Reply
+from tests.pipelines.test_segment import reference
 
 
 @pytest.fixture
@@ -134,3 +150,77 @@ def test_no_notification_off_macos(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(notify_module.sys, "platform", "linux")
     monkeypatch.setattr(notify_module.subprocess, "run", lambda *a, **k: pytest.fail("ran"))
     notify_module.notify("x")
+
+
+# ------------------------------------------------------------------ graded work missed
+
+
+def segment_missing_the_graded_walkthrough(config: Config, env: object, **_: object) -> int:
+    """Segment as DEMO's answer keys say, but call the graded walkthrough logistics."""
+    conn = connect(config.db_path)
+    course_id = ensure_course(conn, "DEMO1000", "T1")
+    for transcript_id, week, seq in unsegmented_transcripts(conn, course_id):
+        lecture = next(x for x in load_course().lectures if (x.week, x.seq) == (week, seq))
+        sections = [
+            Section(
+                a["n"],
+                a["start_ms"],
+                a["end_ms"],
+                "logistics" if a["kind"] == "graded" else a["kind"],
+                "Assignment one" if a["kind"] == "graded" else a["title"],
+            )
+            for a in answer_key(build_lecture(lecture))["sections"]
+        ]
+        with transaction(conn):
+            add_sections(conn, transcript_id, sections)
+    conn.close()
+    return EXIT_OK
+
+
+def test_a_missed_graded_walkthrough_is_notified_once(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("course_triage.cli.run_segment", segment_missing_the_graded_walkthrough)
+    monkeypatch.setattr("course_triage.cli.run_map", lambda *a, **k: EXIT_OK)
+    monkeypatch.setattr("course_triage.cli.run_notes", lambda *a, **k: EXIT_OK)
+    heard: list[str] = []
+    assert run_all(config, {}, llm=True, notify=heard.append) == EXIT_OK
+    assert heard == [GRADED_NOTICE]
+    # The next run segments nothing new: no second notification for the same lecture.
+    assert run_all(config, {}, llm=True, notify=heard.append) == EXIT_OK
+    assert heard == [GRADED_NOTICE]
+
+
+def test_a_correct_segmentation_is_not_notified(config: Config) -> None:
+    heard: list[str] = []
+    assert run_all(config, {}, llm=True, notify=heard.append) == EXIT_OK
+    assert heard == []
+
+
+def test_segment_says_which_section_to_check(
+    config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeAnthropic(
+        [Reply(json.dumps(missed(reference(k)).model_dump())) for k in ("w1l1", "w1l2")]
+    )
+    assert run_sync(config, {}) == EXIT_OK
+    empty = replace(config, cassettes=config.data_dir / "none")
+    capsys.readouterr()
+    assert run_segment(empty, {}, mode="auto", anthropic_client=fake.client()) == EXIT_OK
+    out = capsys.readouterr().out
+    assert "w1l1: 9 sections (6 content, 2 logistics, 1 chatter, 0 graded)\n" in out
+    assert (
+        "w1l2: 8 sections (4 content, 2 logistics, 2 chatter, 0 graded); ⚠️ §6 names assessed "
+        "work but is not graded: check its map and notes" in out
+    )
+
+
+def missed(out: SegmentationOut) -> SegmentationOut:
+    """The model's answer with every graded section called logistics."""
+    sections = [
+        s.model_copy(update={"kind": "logistics", "title": "Assignment one"})
+        if s.kind == "graded"
+        else s
+        for s in out.sections
+    ]
+    return out.model_copy(update={"sections": sections})
