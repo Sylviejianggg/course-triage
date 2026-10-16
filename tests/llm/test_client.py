@@ -289,3 +289,22 @@ def test_other_api_errors_are_llm_errors(conn: sqlite3.Connection, tmp_path: Pat
     )
     with pytest.raises(LlmError, match=r"API error 400: .*credit balance is too low"):
         llm(conn, tmp_path, fake, "record").call(request())
+
+
+# ------------------------------------------------------------------ prices
+
+
+def test_haiku_5_5_is_priced_by_prompt_length() -> None:
+    # Up to 100k prompt tokens: $0.10 in, $0.50 out per MTok.
+    assert cost_usd("claude-haiku-5-5", 100_000, 10_000, 0, 0) == pytest.approx(0.015)
+    # Over it, the whole request pays $0.50 / $2.50.
+    assert cost_usd("claude-haiku-5-5", 100_001, 10_000, 0, 0) == pytest.approx(0.0750005)
+    # Cache reads and writes count towards the prompt length.
+    short = cost_usd("claude-haiku-5-5", 60_000, 0, 30_000, 0)
+    long = cost_usd("claude-haiku-5-5", 60_000, 0, 30_000, 20_000)
+    assert short == pytest.approx(0.006 + 0.0003)
+    assert long == pytest.approx(0.03 + 0.0015 + 20_000 * 0.625 / 1e6)
+
+
+def test_sonnet_5_5_cache_hits_are_a_twentieth_of_input() -> None:
+    assert cost_usd("claude-sonnet-5-5", 0, 0, 1_000_000, 0) == pytest.approx(0.10)
