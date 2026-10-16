@@ -6,13 +6,15 @@ its start; the model may split more finely, which costs nothing but shows up as 
 """
 
 import sqlite3
+import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from course_triage.demo.build import DemoCourse, answer_key, build_lecture, load_course
 from course_triage.evals.checks import LectureChecks, render_checks
-from course_triage.models import KeyPoint, KnowledgePoint, LogisticsNote, MapRow, Section
+from course_triage.evals.hits import Hits, LectureLabels, hits, render_hits
+from course_triage.models import KeyPoint, KnowledgePoint, Label, LogisticsNote, MapRow, Section
 from course_triage.store.courses import ensure_course
 from course_triage.store.llm_calls import Spend, spend_by_purpose
 from course_triage.store.maps import map_of, mapped_lectures
@@ -50,6 +52,7 @@ class LectureScore:
 class Scorecard:
     lectures: tuple[LectureScore, ...]
     spend: tuple[Spend, ...]
+    hits: Hits  # layer 2, from the course's post-exam labels
 
     def count(self, ok: Any) -> tuple[int, int]:
         """(hits, total) of ``ok(section)`` over every answer section."""
@@ -110,7 +113,7 @@ def score_lecture(
     starts = {s.start_ms for s in sections}
     scored = []
     for a in answer["sections"]:
-        model = max((s for s in sections if s.start_ms <= a["start_ms"]), key=lambda s: s.n)
+        model = covering(sections, a["start_ms"])
         row = by_n[model.n]
         notes = " ".join(
             [p.title + " " + p.body for p in points if p.first_section <= model.n <= p.last_section]
@@ -150,24 +153,32 @@ def score_demo(conn: sqlite3.Connection, course: DemoCourse | None = None) -> Sc
     course = course or load_course()
     course_id = ensure_course(conn, course.code, course.term, course.title)
     transcripts = {(w, s): t for t, w, s, _ in mapped_lectures(conn, course_id)}
-    lectures = []
+    examined = tomllib.loads(course.root.joinpath("labels.toml").read_text("utf-8"))["label"]
+    lectures, labelled = [], []
     for lecture in course.lectures:
         transcript_id = transcripts.get((lecture.week, lecture.seq))
         mapped = map_of(conn, transcript_id) if transcript_id is not None else None
         if transcript_id is None or mapped is None:
             raise ValueError(f"{lecture.key} has no map: score only a complete run")
         logistics, points = notes_of(conn, transcript_id) or ([], [])
-        lectures.append(
-            score_lecture(
-                lecture.key,
-                answer_key(build_lecture(lecture)),
-                sections_of(conn, transcript_id),
-                *mapped,
-                logistics,
-                points,
-            )
-        )
-    return Scorecard(tuple(lectures), tuple(spend_by_purpose(conn)))
+        answer = answer_key(build_lecture(lecture))
+        sections = sections_of(conn, transcript_id)
+        lectures.append(score_lecture(lecture.key, answer, sections, *mapped, logistics, points))
+        # The labels name the answer key's §: each goes to the run's § that covers its start.
+        starts = {a["n"]: a["start_ms"] for a in answer["sections"]}
+        model_n = {
+            covering(sections, starts[x["section"]]).n
+            for x in examined
+            if x["lecture"] == lecture.key
+        }
+        labels = [Label(n, "examined") for n in sorted(model_n)]
+        labelled.append(LectureLabels(sections, mapped[0], labels))
+    return Scorecard(tuple(lectures), tuple(spend_by_purpose(conn)), hits(labelled))
+
+
+def covering(sections: Sequence[Section], ms: int) -> Section:
+    """The § a moment of the lecture falls in."""
+    return max((s for s in sections if s.start_ms <= ms), key=lambda s: s.n)
 
 
 def ratio(hits_total: tuple[int, int]) -> str:
@@ -217,6 +228,13 @@ def render_scorecard(card: Scorecard, checked: Sequence[LectureChecks]) -> str:
         "real slides.",
         "",
         *render_checks(checked),
+        "",
+        "## Layer 2: against what was examined",
+        "",
+        "The maps' levels against the course's post-exam labels",
+        "(`src/course_triage/demo/demo1000/labels.toml`: topic names and the § that taught them).",
+        "",
+        *render_hits(card.hits),
         "",
         "## Layer 3: against the answer keys",
         "",

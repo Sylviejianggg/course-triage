@@ -35,6 +35,7 @@ from course_triage.demo.build import load_course as load_demo_course
 from course_triage.demo.build import write_inbox as write_demo_inbox
 from course_triage.evals.checks import check_course
 from course_triage.evals.demo import render_scorecard, score_demo, summary_line
+from course_triage.evals.hits import course_labels, hits, render_hits
 from course_triage.llm import BudgetExceeded, LlmAuthError, LlmClient, LlmError, Mode
 from course_triage.llm.client import DEFAULT_MONTHLY_BUDGET_USD
 from course_triage.llm.models import model_info
@@ -675,8 +676,41 @@ def run_demo(
     failures = [f"{c.key}: {f}" for c in checked for f in c.failures]
     for failure in failures:
         print(f"Check failed: {failure}", file=sys.stderr)
-    print(f"Layer 1: {len(failures)} invariants broken. Layer 3: {summary_line(card)} ({report})")
+    h = card.hits
+    print(
+        f"Layer 1: {len(failures)} invariants broken. "
+        f"Layer 2: missed {h.missed}/{h.examined}, severe {h.severe}. "
+        f"Layer 3: {summary_line(card)} ({report})"
+    )
     return EXIT_FAILED if failures else EXIT_OK
+
+
+def run_eval(config: Config) -> int:
+    """Layers 1 and 2 on every configured course (ADR 0005). Local data only; no LLM.
+
+    Renders first, which reads the latest marks from the maps (ADR 0018).
+    """
+    if (code := run_render(config)) != EXIT_OK:
+        return code
+    conn = connect(config.db_path)
+    broken = 0
+    for course in config.courses:
+        lectures = course_labels(conn, course.code, course.term)
+        if not lectures:
+            print(f"\n{course.code}: nothing mapped yet.")
+            continue
+        checked = check_course(conn, course.code, course.term, config.output_dir)
+        failures = [f"{c.key}: {f}" for c in checked for f in c.failures]
+        broken += len(failures)
+        print(f"\n## {course.code}: {len(lectures)} lectures\n")
+        print(f"Layer 1: {len(failures)} invariants broken.")
+        for failure in failures:
+            print(f"  {failure}")
+        print("\nLayer 2:\n")
+        for line in render_hits(hits(lectures)):
+            print(line)
+    conn.close()
+    return EXIT_FAILED if broken else EXIT_OK
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -708,6 +742,9 @@ def build_parser() -> argparse.ArgumentParser:
         )
         llm_command.add_argument("--model", default=default_model, help="Claude model id")
     sub.add_parser("render", help="write maps, notes and the index as markdown (no LLM)")
+    sub.add_parser(
+        "eval", help="checks and hit rates against your marks on the maps (no LLM, local only)"
+    )
     run = sub.add_parser(
         "run", help="every step: sync, segment, map, notes, render (what the schedule runs)"
     )
@@ -778,6 +815,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_notes(config, env, mode=args.mode, model=args.model)
     if args.command == "render":
         return run_render(config)
+    if args.command == "eval":
+        return run_eval(config)
     if args.command == "schedule":
         return run_schedule(
             config,

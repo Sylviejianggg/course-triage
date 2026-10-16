@@ -46,7 +46,9 @@
   课后 90 分钟 + 4 小时补跑；install 时问是否允许花钱，默认否）。**M3 代码完成**；作者还没在自己的 Mac 上 install
 - **M4 进行中**（ADR 0018）：✅ 迁移 007（`label` 表）；✅ 标记读写：改 Level 列的符号 = 纠错，`📝 考试名` = 考到了；
   `render` 先读标记再写文件，只改了 Level 列的地图会被重写（✏️ 标出纠正过的行），笔记和索引的级别跟着纠正走。
-  待做：`course-triage eval`（第 2 层：漏标率、严重漏标率、省时率；考试标签和纠错分开统计；DEMO 用 `labels.toml`）
+  ✅ `course-triage eval`（ADR 0005 修订：先 render 读标记，再打印第 1、2 层；漏标率、严重漏标率、推后的时间；
+  考试标签和纠错分开统计，永远用模型原来的级别；DEMO 用 `labels.toml`，结果在 `examples/eval.md`）。
+  **M4 代码完成**。"替换 v0 生成地图的部分"推迟到真实课程跑起来以后（作者决定）
   还没做：LLM 清洗可疑片段（ADR 0014，原第 2 步的后半）；用一节真实的课校准 token 和花费、检查 Echo360 字幕的标点和 pypdf 的效果
      （DEMO1000 剧本已有 `kind` 和 `concepts`）
 - **API key**：作者已放进 `.env`（Console 余额 $5，不开自动充值）。真实调用之前仍然先问作者
@@ -84,7 +86,8 @@ uv run course-triage sync [--full]        # 同步（需要 config.local.toml �
 uv run course-triage segment [--mode replay|record|auto] [--model ID]   # 新字幕分节（auto/record 会花钱）
 uv run course-triage map [--mode replay|record|auto] [--model ID]       # 已分节的课做地图（auto/record 会花钱）
 uv run course-triage notes [--mode replay|record|auto] [--model ID]     # 有地图的课写笔记（auto/record 会花钱）
-uv run course-triage render                                              # 渲染成 markdown（不调 LLM）
+uv run course-triage render                                              # 先读地图上的标记，再渲染成 markdown（不调 LLM）
+uv run course-triage eval                                                # 第 1、2 层评测（先 render；只在本地终端输出）
 uv run course-triage run [--no-llm] [--notify]                          # 全部步骤（定时任务跑这个；不加 --no-llm 会花钱）
 uv run course-triage schedule show|install|uninstall [--allow-llm|--no-llm]   # 按课表的 launchd 任务
 uv run course-triage demo [OUT_DIR] [--mode replay|record|auto]         # DEMO1000 全流程，默认离线回放

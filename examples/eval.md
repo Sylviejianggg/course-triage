@@ -14,6 +14,18 @@ real slides.
 | w1l1 | ✓ | 00:01 | 16/16 | 26/26 | 6/6 | 4/4 | 2/2 |
 | w1l2 | ✓ | 00:01 | 11/11 | 18/18 | 4/4 | 4/4 | 3/3 |
 
+## Layer 2: against what was examined
+
+The maps' levels against the course's post-exam labels
+(`src/course_triage/demo/demo1000/labels.toml`: topic names and the § that taught them).
+
+| Metric | Result |
+|---|---|
+| **Missed**: examined §, not 🔴 on the map (main) | 0/6 (0%) |
+| Severe misses: examined §, ⚪ on the map | 0/6 (0%) |
+| **Time put off**: lecture time marked 🟡 or ⚪ | 39% |
+| Your corrections | 0 |
+
 ## Layer 3: against the answer keys
 
 The run scored against the answer keys written into the lecture scripts

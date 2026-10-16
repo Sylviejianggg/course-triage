@@ -9,6 +9,7 @@ import pytest
 from course_triage.cli import run_demo
 from course_triage.demo.build import answer_key, build_lecture, load_course
 from course_triage.evals.demo import LectureScore, Scorecard, render_scorecard, score_lecture
+from course_triage.evals.hits import hits
 from course_triage.models import KeyPoint, KnowledgePoint, LogisticsNote, MapRow, Section
 from course_triage.store import connect
 from course_triage.store.maps import map_of
@@ -59,7 +60,7 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> Run:
 
 
 def card(lecture: LectureScore) -> Scorecard:
-    return Scorecard((lecture,), ())
+    return Scorecard((lecture,), (), hits([]))
 
 
 def row(run: Run, n: int, **changes: Any) -> list[MapRow]:
