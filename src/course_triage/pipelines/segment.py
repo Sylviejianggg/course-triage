@@ -23,6 +23,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from course_triage.llm import LlmClient, LlmError, LlmRequest
+from course_triage.llm.models import Effort
 from course_triage.models import GRADED_TITLE, Section
 from course_triage.pipelines.clean import Cleaner
 from course_triage.pipelines.lines import Line, render, to_lines
@@ -32,6 +33,7 @@ from course_triage.store.transcripts import segments_of
 
 PURPOSE = "segment"
 DEFAULT_MODEL = "claude-sonnet-5-5"
+DEFAULT_EFFORT: Effort | None = None  # the model's default
 MAX_TOKENS = 32_000  # adaptive thinking counts towards it; the sections themselves are short
 
 SYSTEM = f"""\
@@ -79,7 +81,9 @@ class SegmentationError(LlmError):
     pass
 
 
-def build_request(lines: Sequence[Line], model: str = DEFAULT_MODEL) -> LlmRequest[SegmentationOut]:
+def build_request(
+    lines: Sequence[Line], model: str = DEFAULT_MODEL, effort: Effort | None = DEFAULT_EFFORT
+) -> LlmRequest[SegmentationOut]:
     prompt = (
         f"The transcript has {len(lines)} lines, numbered 0 to {len(lines) - 1}.\n\n"
         f"<transcript>\n{render(lines)}\n</transcript>\n\n"
@@ -92,6 +96,7 @@ def build_request(lines: Sequence[Line], model: str = DEFAULT_MODEL) -> LlmReque
         prompt=prompt,
         output_type=SegmentationOut,
         max_tokens=MAX_TOKENS,
+        effort=effort,
     )
 
 
@@ -132,10 +137,15 @@ def to_sections(out: SegmentationOut, lines: Sequence[Line]) -> list[Section]:
     return sections
 
 
-def segment(llm: LlmClient, lines: Sequence[Line], model: str = DEFAULT_MODEL) -> list[Section]:
+def segment(
+    llm: LlmClient,
+    lines: Sequence[Line],
+    model: str = DEFAULT_MODEL,
+    effort: Effort | None = DEFAULT_EFFORT,
+) -> list[Section]:
     if not lines:
         raise ValueError("cannot segment an empty transcript")
-    return to_sections(llm.call(build_request(lines, model)).output, lines)
+    return to_sections(llm.call(build_request(lines, model, effort)).output, lines)
 
 
 def segment_transcript(
@@ -144,12 +154,13 @@ def segment_transcript(
     cleaner: Cleaner,
     transcript_id: int,
     model: str = DEFAULT_MODEL,
+    effort: Effort | None = DEFAULT_EFFORT,
 ) -> list[Section]:
     """Segment one stored transcript, unless it already has sections (then return those)."""
     if existing := sections_of(conn, transcript_id):
         return existing
     lines = to_lines(cleaner.clean(segments_of(conn, transcript_id)))
-    sections = segment(llm, lines, model)
+    sections = segment(llm, lines, model, effort)
     with transaction(conn):
         add_sections(conn, transcript_id, sections)
     return sections

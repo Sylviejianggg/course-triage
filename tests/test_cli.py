@@ -237,11 +237,31 @@ def test_map_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[str])
         assert part in prompt
     assert "w1l2" not in prompt.split("<transcript>")[0]  # the other lecture's slides stay out
     assert "bike hire" not in fake.body(1)["messages"][0]["content"]  # graded lines withheld
+    assert "effort" not in fake.body(0)["output_config"]  # the model's default
 
     # Already mapped: nothing to do.
     assert run_map(demo_config, {}, mode="replay") == EXIT_OK
     assert capsys.readouterr().out == ""
     assert len(fake.requests) == 2
+
+
+def test_effort_reaches_the_request(demo_config: Config) -> None:
+    segmented(demo_config)
+    replies = [
+        Reply(json.dumps(reference_map(k, full_input(k)).model_dump())) for k in ("w1l1", "w1l2")
+    ]
+    fake = FakeAnthropic(replies)
+    code = run_map(demo_config, {}, mode="auto", effort="medium", anthropic_client=fake.client())
+    assert code == EXIT_OK
+    assert [fake.body(i)["output_config"]["effort"] for i in (0, 1)] == ["medium", "medium"]
+
+    replies = [
+        Reply(json.dumps(reference_notes(k, full_input(k)).model_dump())) for k in ("w1l1", "w1l2")
+    ]
+    fake = FakeAnthropic(replies)
+    code = run_notes(demo_config, {}, mode="auto", effort="low", anthropic_client=fake.client())
+    assert code == EXIT_OK
+    assert fake.body(0)["output_config"]["effort"] == "low"
 
 
 # ------------------------------------------------------------------ notes and index

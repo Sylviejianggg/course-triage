@@ -22,6 +22,7 @@ from collections.abc import Sequence
 from pydantic import BaseModel, Field
 
 from course_triage.llm import LlmClient, LlmError, LlmRequest
+from course_triage.llm.models import Effort
 from course_triage.models import LEVELS, KnowledgePoint, LogisticsNote, MapRow, Material, Section
 from course_triage.pipelines.clean import Cleaner
 from course_triage.pipelines.map import Evidence, lecture_input, material_problems, quote_on_line
@@ -33,6 +34,7 @@ from course_triage.store.notes import add_notes, notes_of
 
 PURPOSE = "notes"
 DEFAULT_MODEL = "claude-sonnet-5-5"
+DEFAULT_EFFORT: Effort | None = None  # the model's default
 MAX_TOKENS = 64_000
 
 SYSTEM = """\
@@ -130,7 +132,10 @@ def render_document_names(documents: Sequence[Material]) -> str:
 
 
 def build_request(
-    inp: LectureInput, rows: Sequence[MapRow], model: str = DEFAULT_MODEL
+    inp: LectureInput,
+    rows: Sequence[MapRow],
+    model: str = DEFAULT_MODEL,
+    effort: Effort | None = DEFAULT_EFFORT,
 ) -> LlmRequest[NotesOut]:
     slides_only = LectureInput(inp.lines, inp.sections, inp.slides, (), ())
     parts = [p for p in (render_materials(slides_only),) if p]
@@ -145,6 +150,7 @@ def build_request(
         prompt="\n\n".join(parts),
         output_type=NotesOut,
         max_tokens=MAX_TOKENS,
+        effort=effort,
     )
 
 
@@ -250,6 +256,7 @@ def notes_transcript(
     week: int,
     seq: int,
     model: str = DEFAULT_MODEL,
+    effort: Effort | None = DEFAULT_EFFORT,
 ) -> tuple[LectureInput, list[MapRow], list[LogisticsNote], list[KnowledgePoint]]:
     """Write notes for one mapped transcript, unless it already has notes (then return those)."""
     mapped = map_of(conn, transcript_id)
@@ -262,7 +269,7 @@ def notes_transcript(
     )
     if existing := notes_of(conn, transcript_id):
         return inp, rows, *existing
-    result = llm.call(build_request(inp, rows, model))
+    result = llm.call(build_request(inp, rows, model, effort))
     logistics, points = to_notes(result.output, inp)
     with transaction(conn):
         add_notes(conn, transcript_id, result.call.served_model, logistics, points)

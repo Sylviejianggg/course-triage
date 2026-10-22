@@ -38,16 +38,19 @@ from course_triage.evals.demo import render_scorecard, score_demo, summary_line
 from course_triage.evals.hits import course_labels, hits, render_hits
 from course_triage.llm import BudgetExceeded, LlmAuthError, LlmClient, LlmError, Mode
 from course_triage.llm.client import DEFAULT_MONTHLY_BUDGET_USD
-from course_triage.llm.models import model_info
+from course_triage.llm.models import Effort, model_info
 from course_triage.models import LEVELS, SECTION_KINDS, MapRow, RunStatus, Section
 from course_triage.notify import notify as macos_notify
 from course_triage.pipelines.clean import Cleaner, Rule, load_rules
 from course_triage.pipelines.index import knowledge_index
 from course_triage.pipelines.labels import corrected, to_labels
+from course_triage.pipelines.map import DEFAULT_EFFORT as MAP_EFFORT
 from course_triage.pipelines.map import DEFAULT_MODEL as MAP_MODEL
 from course_triage.pipelines.map import map_transcript
+from course_triage.pipelines.notes import DEFAULT_EFFORT as NOTES_EFFORT
 from course_triage.pipelines.notes import DEFAULT_MODEL as NOTES_MODEL
 from course_triage.pipelines.notes import coverage_gaps, notes_transcript
+from course_triage.pipelines.segment import DEFAULT_EFFORT as SEGMENT_EFFORT
 from course_triage.pipelines.segment import DEFAULT_MODEL as SEGMENT_MODEL
 from course_triage.pipelines.segment import segment_transcript
 from course_triage.renderers.obsidian import (
@@ -201,7 +204,9 @@ def run_sync(
 
 # One LLM step for one lecture; returns the line to print. Counts only: titles, summaries and
 # key points are course content.
-LectureStep = Callable[[sqlite3.Connection, int, Cleaner, LlmClient, str, int, int, int], str]
+LectureStep = Callable[
+    [sqlite3.Connection, int, Cleaner, LlmClient, str, Effort | None, int, int, int], str
+]
 Pending = Callable[[sqlite3.Connection, int], list[tuple[int, int, int]]]
 
 
@@ -211,11 +216,12 @@ def segment_one(
     cleaner: Cleaner,
     llm: LlmClient,
     model: str,
+    effort: Effort | None,
     transcript_id: int,
     week: int,
     seq: int,
 ) -> str:
-    sections = segment_transcript(conn, llm, cleaner, transcript_id, model)
+    sections = segment_transcript(conn, llm, cleaner, transcript_id, model, effort)
     kinds = Counter(s.kind for s in sections)
     flagged = possible_graded(sections, segments_of(conn, transcript_id))
     return (
@@ -235,12 +241,13 @@ def map_one(
     cleaner: Cleaner,
     llm: LlmClient,
     model: str,
+    effort: Effort | None,
     transcript_id: int,
     week: int,
     seq: int,
 ) -> str:
     rows, key_points = map_transcript(
-        conn, llm, cleaner, course_id, transcript_id, week, seq, model
+        conn, llm, cleaner, course_id, transcript_id, week, seq, model, effort
     )
     levels = Counter(r.level for r in rows)
     flagged = sum(bool(r.problems) for r in rows) + sum(bool(k.problems) for k in key_points)
@@ -256,12 +263,13 @@ def notes_one(
     cleaner: Cleaner,
     llm: LlmClient,
     model: str,
+    effort: Effort | None,
     transcript_id: int,
     week: int,
     seq: int,
 ) -> str:
     inp, rows, logistics, points = notes_transcript(
-        conn, llm, cleaner, course_id, transcript_id, week, seq, model
+        conn, llm, cleaner, course_id, transcript_id, week, seq, model, effort
     )
     topics = len({p.topic for p in points})
     flagged = sum(bool(p.problems) for p in points) + sum(bool(n.problems) for n in logistics)
@@ -285,6 +293,7 @@ def run_lectures(
     rules: Sequence[Rule],
     llm: LlmClient,
     model: str,
+    effort: Effort | None,
     pending: Pending,
     step: LectureStep,
 ) -> list[str]:
@@ -300,7 +309,9 @@ def run_lectures(
         for transcript_id, week, seq in pending(conn, course_id):
             label = f"{course.code} w{week}l{seq}"
             try:
-                summary = step(conn, course_id, cleaner, llm, model, transcript_id, week, seq)
+                summary = step(
+                    conn, course_id, cleaner, llm, model, effort, transcript_id, week, seq
+                )
             except (BudgetExceeded, LlmAuthError):
                 raise
             except LlmError as exc:
@@ -320,6 +331,7 @@ def run_llm_command(
     step: LectureStep,
     mode: Mode,
     model: str,
+    effort: Effort | None = None,
     anthropic_client: anthropic.Anthropic | None = None,
 ) -> int:
     """An LLM step over every lecture that needs it, recorded as one run."""
@@ -342,7 +354,7 @@ def run_llm_command(
     )
     status, error, code = RunStatus.SUCCEEDED, None, EXIT_OK
     try:
-        failures = run_lectures(conn, config, rules, llm, model, pending, step)
+        failures = run_lectures(conn, config, rules, llm, model, effort, pending, step)
         if failures:
             status, error, code = RunStatus.FAILED, "failed: " + ", ".join(failures), EXIT_FAILED
     except BudgetExceeded as exc:
@@ -369,6 +381,7 @@ def run_segment(
     *,
     mode: Mode,
     model: str = SEGMENT_MODEL,
+    effort: Effort | None = SEGMENT_EFFORT,
     anthropic_client: anthropic.Anthropic | None = None,
 ) -> int:
     """Split new transcripts into § sections."""
@@ -380,6 +393,7 @@ def run_segment(
         step=segment_one,
         mode=mode,
         model=model,
+        effort=effort,
         anthropic_client=anthropic_client,
     )
 
@@ -390,6 +404,7 @@ def run_map(
     *,
     mode: Mode,
     model: str = MAP_MODEL,
+    effort: Effort | None = MAP_EFFORT,
     anthropic_client: anthropic.Anthropic | None = None,
 ) -> int:
     """Map every segmented lecture that has no map yet."""
@@ -401,6 +416,7 @@ def run_map(
         step=map_one,
         mode=mode,
         model=model,
+        effort=effort,
         anthropic_client=anthropic_client,
     )
 
@@ -411,6 +427,7 @@ def run_notes(
     *,
     mode: Mode,
     model: str = NOTES_MODEL,
+    effort: Effort | None = NOTES_EFFORT,
     anthropic_client: anthropic.Anthropic | None = None,
 ) -> int:
     """Write notes for every mapped lecture that has none yet."""
@@ -422,6 +439,7 @@ def run_notes(
         step=notes_one,
         mode=mode,
         model=model,
+        effort=effort,
         anthropic_client=anthropic_client,
     )
 
@@ -765,10 +783,20 @@ def build_parser() -> argparse.ArgumentParser:
     sync.add_argument(
         "--full", action="store_true", help="re-fetch everything, not just what changed"
     )
-    for name, help_text, default_model in (
-        ("segment", "split new transcripts into § sections (LLM)", SEGMENT_MODEL),
-        ("map", "map segmented lectures: a level per §, and key points (LLM)", MAP_MODEL),
-        ("notes", "write notes for mapped lectures: every knowledge point (LLM)", NOTES_MODEL),
+    for name, help_text, default_model, default_effort in (
+        ("segment", "split new transcripts into § sections (LLM)", SEGMENT_MODEL, SEGMENT_EFFORT),
+        (
+            "map",
+            "map segmented lectures: a level per §, and key points (LLM)",
+            MAP_MODEL,
+            MAP_EFFORT,
+        ),
+        (
+            "notes",
+            "write notes for mapped lectures: every knowledge point (LLM)",
+            NOTES_MODEL,
+            NOTES_EFFORT,
+        ),
     ):
         llm_command = sub.add_parser(name, help=help_text)
         llm_command.add_argument(
@@ -779,6 +807,12 @@ def build_parser() -> argparse.ArgumentParser:
             "auto (default): replay when a cassette exists, otherwise call the API",
         )
         llm_command.add_argument("--model", default=default_model, help="Claude model id")
+        llm_command.add_argument(
+            "--effort",
+            choices=get_args(Effort),
+            default=default_effort,
+            help="how much the model thinks (billed as output); default: the model's own",
+        )
     sub.add_parser("render", help="write maps, notes and the index as markdown (no LLM)")
     sub.add_parser(
         "eval", help="checks and hit rates against your marks on the maps (no LLM, local only)"
@@ -846,11 +880,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_CONFIG
     env = load_env(args.env)
     if args.command == "segment":
-        return run_segment(config, env, mode=args.mode, model=args.model)
+        return run_segment(config, env, mode=args.mode, model=args.model, effort=args.effort)
     if args.command == "map":
-        return run_map(config, env, mode=args.mode, model=args.model)
+        return run_map(config, env, mode=args.mode, model=args.model, effort=args.effort)
     if args.command == "notes":
-        return run_notes(config, env, mode=args.mode, model=args.model)
+        return run_notes(config, env, mode=args.mode, model=args.model, effort=args.effort)
     if args.command == "render":
         return run_render(config)
     if args.command == "eval":

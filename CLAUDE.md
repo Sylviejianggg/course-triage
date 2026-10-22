@@ -53,9 +53,10 @@
   ✅ DEMO 对比：全 Haiku 漏判了计分作业 → ✅ 加了不靠 LLM 的兜底检查（`GRADED_CUES`：分节时提示、第 1 层"Graded work?"列、
   定时运行通知一次）；✅ 一节真实的课（115 分钟）校准：全 Sonnet $0.49，和设计估算吻合；Haiku 地图少标 🔴、笔记结构错误被拒收。
   ✅ `GRADED_CUES` 去掉 `spec(ification)`（真实课程误报）；✅ `NotesError` 只报知识点编号，不带标题（报错会进日志）。
-  **等作者决定**：默认模型保持 Sonnet（建议）
+  ✅ effort 实验（`--effort`、`scripts/compare_runs.py`）：地图和笔记用 medium 省 29%，但少标 🔴、证据核对 47/50，
+  没达到事先定的标准 → **不采用**，保持模型默认（high）。**等作者决定**：默认模型保持 Sonnet（建议）
 - **之后的选项**（作者选）：M5（README、GIF、设计文章、审查历史后公开）；LLM 清洗可疑片段（ADR 0014 后半）；
-  Sonnet 在 medium effort 下能否降成本；pypdf 的 fontTools 警告（数学符号可能丢失，暂未见影响）
+  Batch API（半价、不影响质量，但三步串行，要改定时运行的设计）；pypdf 的 fontTools 警告（数学符号可能丢失，暂未见影响）
 - **API key**：作者已放进 `.env`（Console 余额 $5，不开自动充值）。真实调用之前仍然先问作者
 
 ## 和作者一起工作的约定
@@ -88,15 +89,16 @@ uv run pytest -q                          # 测试
 uv run mypy && uv run ruff check . && uv run ruff format --check .
 uv run pre-commit run --all-files         # 隐私检查、gitleaks、lint
 uv run course-triage sync [--full]        # 同步（需要 config.local.toml 和 .env）
-uv run course-triage segment [--mode replay|record|auto] [--model ID]   # 新字幕分节（auto/record 会花钱）
-uv run course-triage map [--mode replay|record|auto] [--model ID]       # 已分节的课做地图（auto/record 会花钱）
-uv run course-triage notes [--mode replay|record|auto] [--model ID]     # 有地图的课写笔记（auto/record 会花钱）
+uv run course-triage segment [--mode replay|record|auto] [--model ID] [--effort E]   # 新字幕分节（auto/record 会花钱）
+uv run course-triage map [--mode replay|record|auto] [--model ID] [--effort E]       # 已分节的课做地图（auto/record 会花钱）
+uv run course-triage notes [--mode replay|record|auto] [--model ID] [--effort E]     # 有地图的课写笔记（auto/record 会花钱）
 uv run course-triage render                                              # 先读地图上的标记，再渲染成 markdown（不调 LLM）
 uv run course-triage eval                                                # 第 1、2 层评测（先 render；只在本地终端输出）
 uv run course-triage run [--no-llm] [--notify]                          # 全部步骤（定时任务跑这个；不加 --no-llm 会花钱）
 uv run course-triage schedule show|install|uninstall [--allow-llm|--no-llm]   # 按课表的 launchd 任务
 uv run course-triage demo [OUT_DIR] [--mode replay|record|auto]         # DEMO1000 全流程，默认离线回放
 uv run course-triage demo examples --mode auto                           # 改 prompt 后重录 cassette、更新样例（花钱）
+uv run python scripts/compare_runs.py A.toml B.toml   # 两次运行比较（换模型/effort/prompt；先各自 render；只输出数字）
 uv run python -m course_triage.demo.build OUT_DIR   # 生成 DEMO1000 字幕和答案键
 uv run python scripts/ed_probe.py         # 检查真实 Ed API 字段（只打印字段名）
 ```

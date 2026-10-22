@@ -12,7 +12,7 @@ from typing import Any, Literal
 import anthropic
 from pydantic import BaseModel, ValidationError
 
-from course_triage.llm.models import cost_usd, model_info
+from course_triage.llm.models import Effort, cost_usd, model_info
 from course_triage.store import transaction, utc_now
 from course_triage.store.llm_calls import LlmCall, add_llm_call, live_spend
 
@@ -53,7 +53,7 @@ class LlmRequest[T: BaseModel]:
     prompt: str
     output_type: type[T]
     max_tokens: int = 16000
-    effort: str | None = None  # None: the model's default
+    effort: Effort | None = None  # None: the model's default
 
     def params(self) -> dict[str, Any]:
         """The full request. The output schema goes in as plain JSON schema and the response

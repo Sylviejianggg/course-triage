@@ -7,8 +7,13 @@ called: its cost could not be recorded or checked against the budget. Cache writ
 """
 
 from dataclasses import dataclass
+from typing import Literal
 
 PRICES_AS_OF = "2026-10-16"
+
+# output_config.effort: how much the model thinks. None in a request means the model's
+# default (high on Sonnet 5.5, medium on Haiku 5.5). Thinking is billed as output.
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
 
 @dataclass(frozen=True)

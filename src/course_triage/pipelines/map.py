@@ -22,6 +22,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from course_triage.llm import LlmClient, LlmError, LlmRequest
+from course_triage.llm.models import Effort
 from course_triage.models import GRADED_TITLE, KeyPoint, MapRow, Material, Section
 from course_triage.pipelines.clean import Cleaner
 from course_triage.pipelines.lines import to_lines
@@ -40,6 +41,7 @@ from course_triage.store.transcripts import segments_of
 
 PURPOSE = "map"
 DEFAULT_MODEL = "claude-sonnet-5-5"
+DEFAULT_EFFORT: Effort | None = None  # the model's default
 MAX_TOKENS = 64_000
 QUOTE_MATCH = 0.9  # share of the quote's characters found, in order, on the cited line
 SOURCED_BASES = {
@@ -139,7 +141,9 @@ class MapError(LlmError):
     pass
 
 
-def build_request(inp: LectureInput, model: str = DEFAULT_MODEL) -> LlmRequest[MapOut]:
+def build_request(
+    inp: LectureInput, model: str = DEFAULT_MODEL, effort: Effort | None = DEFAULT_EFFORT
+) -> LlmRequest[MapOut]:
     parts = []
     if materials := render_materials(inp):
         parts.append(materials)
@@ -154,6 +158,7 @@ def build_request(inp: LectureInput, model: str = DEFAULT_MODEL) -> LlmRequest[M
         prompt="\n\n".join(parts),
         output_type=MapOut,
         max_tokens=MAX_TOKENS,
+        effort=effort,
     )
 
 
@@ -338,12 +343,13 @@ def map_transcript(
     week: int,
     seq: int,
     model: str = DEFAULT_MODEL,
+    effort: Effort | None = DEFAULT_EFFORT,
 ) -> tuple[list[MapRow], list[KeyPoint]]:
     """Map one segmented transcript, unless it already has a map (then return that)."""
     if existing := map_of(conn, transcript_id):
         return existing
     inp = lecture_input(conn, cleaner, course_id, transcript_id, week, seq)
-    result = llm.call(build_request(inp, model))
+    result = llm.call(build_request(inp, model, effort))
     rows, key_points = to_map(result.output, inp)
     with transaction(conn):
         add_map(conn, transcript_id, result.call.served_model, rows, key_points)
