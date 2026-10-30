@@ -60,6 +60,7 @@ class Config:
     ed_api_base: str = "https://edstem.org/api"
     ed_min_interval_s: float = 1.0
     output: Path | None = None  # None: <data_dir>/out (ADR 0017)
+    html: bool = False  # also write read-only HTML pages next to the markdown (ADR 0019)
     cassettes: Path | None = None  # None: <data_dir>/cassettes; the demo uses its own
 
     @property
@@ -142,8 +143,12 @@ def parse_config(raw: Mapping[str, Any], base_dir: Path) -> Config:
     output = raw.get("output_dir")
     if output is not None and not isinstance(output, str):
         raise ConfigError("output_dir must be a path")
+    html = raw.get("html", False)
+    if not isinstance(html, bool):
+        raise ConfigError("html must be true or false")
     return Config(
         output=None if output is None else _resolve(Path(output).expanduser(), base_dir),
+        html=html,
         data_dir=data_dir if data_dir.is_absolute() else base_dir / data_dir,
         courses=tuple(courses),
         ed_api_base=ed.get("api_base", "https://edstem.org/api"),

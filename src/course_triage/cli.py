@@ -53,6 +53,7 @@ from course_triage.pipelines.notes import coverage_gaps, notes_transcript
 from course_triage.pipelines.segment import DEFAULT_EFFORT as SEGMENT_EFFORT
 from course_triage.pipelines.segment import DEFAULT_MODEL as SEGMENT_MODEL
 from course_triage.pipelines.segment import segment_transcript
+from course_triage.renderers.html import index_page, lecture_page, write_page
 from course_triage.renderers.obsidian import (
     Lecture,
     Written,
@@ -473,7 +474,8 @@ def render_course(
     """Write a course's maps, notes and index; return how many files ended up in each state.
 
     The reader's marks on each map are read first and stored as labels, so a render never
-    loses them; a map edited only in its Level column is then rewritten with them.
+    loses them; a map edited only in its Level column is then rewritten with them. With
+    ``config.html``, the HTML pages are made from the same text (``done["html"]`` of them).
     """
     folder = config.output_dir / code
     done: Counter[str] = Counter()
@@ -490,6 +492,7 @@ def render_course(
         if status in (Written.EDITED, Written.FOREIGN):
             print(f"  {status} {code}/{name}", file=sys.stderr)
 
+    pages: list[tuple[Lecture, str, str | None]] = []
     for transcript_id, week, seq, title in mapped_lectures(conn, course_id):
         lecture = Lecture(code, week, seq, title)
         sections = sections_of(conn, transcript_id)
@@ -503,15 +506,22 @@ def render_course(
         logistics, points = notes_of(conn, transcript_id) or ([], [])
         body = render_map(lecture, sections, rows, key_points, points, labels)
         write(map_name, lecture, "map", body, partial(only_level_cells_differ, new=body))
+        notes = None
         if points:
-            write(
-                f"{lecture.key}-notes.md",
-                lecture,
-                "notes",
-                render_notes(lecture, sections, corrected(rows, labels), logistics, points),
-            )
+            notes = render_notes(lecture, sections, corrected(rows, labels), logistics, points)
+            write(f"{lecture.key}-notes.md", lecture, "notes", notes)
+        pages.append((lecture, body, notes))
+    index = None
     if entries := knowledge_index(conn, course_id):
-        write("index.md", None, "index", render_index(code, entries))
+        index = render_index(code, entries)
+        write("index.md", None, "index", index)
+    if config.html:
+        for lecture, map_body, notes in pages:
+            page = lecture_page(lecture, map_body, notes, index=index is not None)
+            write_page(folder / "html" / f"{lecture.key}.html", page)
+        if index is not None:
+            write_page(folder / "html" / "index.html", index_page(code, index))
+        done["html"] = len(pages) + (index is not None)
     return done
 
 
@@ -528,6 +538,7 @@ def run_render(config: Config) -> int:
                 print(
                     f"Rendered {course.code} to {config.output_dir / course.code}: "
                     + ", ".join(f"{done[s]} {s.value}" for s in Written if done[s])
+                    + (f"; {done['html']} HTML pages in html/" if done["html"] else "")
                 )
     except OSError as exc:
         finish_run(conn, run_id, RunStatus.FAILED, f"{type(exc).__name__}: {exc}")

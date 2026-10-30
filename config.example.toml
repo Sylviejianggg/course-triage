@@ -8,6 +8,10 @@ data_dir = "data"
 # of your Obsidian vault if you like; files you edit there are never overwritten.
 # output_dir = "~/Obsidian/Courses"
 
+# Also write each lecture as one read-only HTML page (map, then notes) to <output_dir>/<course>/html/,
+# for reading without Obsidian or printing to PDF. Marks only work in the markdown.
+# html = true
+
 [ed]
 api_base = "https://edstem.org/api"
 min_interval_s = 1.0   # seconds between requests; be gentle

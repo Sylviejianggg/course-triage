@@ -43,6 +43,7 @@ def timetable(changes: dict[str, str]) -> dict:  # type: ignore[type-arg]
         ({"courses": [{"code": "X", "term": "T1", "ed": {"course_id": "1"}}]}, "course_id"),
         ({"courses": [{"code": "X", "term": "T1", "ed": {"course_id": True}}]}, "course_id"),
         ({"ed": {"min_interval_s": -1}}, "min_interval_s"),
+        ({"html": "yes"}, "html must be true or false"),
         (timetable({"day": "Wednesday"}), r"timetable\[0\]\.day must be one of Mon"),
         (timetable({"start": "2pm"}), r"timetable\[0\]\.start must be a 24-hour time"),
         (timetable({"end": "24:00"}), r"\.end must be a 24-hour time"),

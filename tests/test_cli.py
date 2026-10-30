@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -338,3 +339,24 @@ def test_render_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[st
     out, err = capsys.readouterr()
     assert ": 4 unchanged, 1 kept: edited by you" in out
     assert "kept: edited by you DEMO1000/w1l1-map.md" in err
+
+
+def test_render_with_html(demo_config: Config, capsys: pytest.CaptureFixture[str]) -> None:
+    config = replace(demo_config, html=True)
+    mapped(config)
+    capsys.readouterr()
+    assert run_render(config) == EXIT_OK  # no notes yet: map pages only, no index
+    assert "; 2 HTML pages in html/" in capsys.readouterr().out
+    html_dir = config.output_dir / "DEMO1000" / "html"
+    assert sorted(p.name for p in html_dir.iterdir()) == ["w1l1.html", "w1l2.html"]
+    assert '<section id="notes">' not in (html_dir / "w1l1.html").read_text()
+
+    replies = [
+        Reply(json.dumps(reference_notes(k, full_input(k)).model_dump())) for k in ("w1l1", "w1l2")
+    ]
+    assert run_notes(config, {}, mode="auto", anthropic_client=FakeAnthropic(replies).client()) == 0
+    assert run_render(config) == EXIT_OK
+    assert "; 3 HTML pages in html/" in capsys.readouterr().out
+    assert sorted(p.name for p in html_dir.iterdir()) == ["index.html", "w1l1.html", "w1l2.html"]
+    page = (html_dir / "w1l1.html").read_text()
+    assert '<section id="notes">' in page and 'href="index.html"' in page
