@@ -12,6 +12,11 @@ data_dir = "data"
 # for reading without Obsidian or printing to PDF. Marks only work in the markdown.
 # html = true
 
+# Where exported transcripts and slides are picked up, one folder per course code
+# (default: <data_dir>/inbox). The transcript exporter in extension/ saves to
+# Downloads/course-triage, so point this there if you use it (ADR 0020).
+# inbox_dir = "~/Downloads/course-triage"
+
 [ed]
 api_base = "https://edstem.org/api"
 min_interval_s = 1.0   # seconds between requests; be gentle

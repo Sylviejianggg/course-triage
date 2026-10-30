@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "course-triage transcript exporter",
+  "version": "0.1.0",
+  "description": "Saves the transcript of the Echo360 lecture open in this tab, for course-triage. One lecture per click.",
+  "permissions": ["activeTab", "scripting", "downloads"],
+  "action": {
+    "default_title": "Export this lecture's transcript",
+    "default_popup": "popup.html"
+  }
+}

@@ -61,6 +61,7 @@ class Config:
     ed_min_interval_s: float = 1.0
     output: Path | None = None  # None: <data_dir>/out (ADR 0017)
     html: bool = False  # also write read-only HTML pages next to the markdown (ADR 0019)
+    inbox: Path | None = None  # None: <data_dir>/inbox (ADR 0020)
     cassettes: Path | None = None  # None: <data_dir>/cassettes; the demo uses its own
 
     @property
@@ -74,8 +75,11 @@ class Config:
 
     @property
     def inbox_dir(self) -> Path:
-        """Exported transcripts go here, one folder per course code (see folder_import)."""
-        return self.data_dir / "inbox"
+        """Exported transcripts go here, one folder per course code (see folder_import).
+
+        May be a folder in Downloads, where the transcript exporter saves (ADR 0020).
+        """
+        return self.inbox if self.inbox is not None else self.data_dir / "inbox"
 
     @property
     def cassette_dir(self) -> Path:
@@ -143,12 +147,16 @@ def parse_config(raw: Mapping[str, Any], base_dir: Path) -> Config:
     output = raw.get("output_dir")
     if output is not None and not isinstance(output, str):
         raise ConfigError("output_dir must be a path")
+    inbox = raw.get("inbox_dir")
+    if inbox is not None and not isinstance(inbox, str):
+        raise ConfigError("inbox_dir must be a path")
     html = raw.get("html", False)
     if not isinstance(html, bool):
         raise ConfigError("html must be true or false")
     return Config(
         output=None if output is None else _resolve(Path(output).expanduser(), base_dir),
         html=html,
+        inbox=None if inbox is None else _resolve(Path(inbox).expanduser(), base_dir),
         data_dir=data_dir if data_dir.is_absolute() else base_dir / data_dir,
         courses=tuple(courses),
         ed_api_base=ed.get("api_base", "https://edstem.org/api"),

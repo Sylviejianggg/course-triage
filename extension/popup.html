@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Export transcript</title>
+<style>
+body{font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;width:16rem;margin:.75rem}
+label{display:block;margin-bottom:.5rem}
+input{display:block;width:100%;box-sizing:border-box;margin-top:.15rem;padding:.25rem}
+.row{display:flex;gap:.5rem}
+.row label{flex:1}
+button{width:100%;padding:.4rem}
+#status{min-height:1.4em;margin:.5rem 0 0}
+</style>
+</head>
+<body>
+<form id="form">
+  <label>Course code
+    <input id="course" list="courses" required pattern="[A-Za-z0-9]{2,12}" autocomplete="off">
+  </label>
+  <datalist id="courses"></datalist>
+  <div class="row">
+    <label>Week <input id="week" type="number" min="0" max="99" required></label>
+    <label>Lecture <input id="seq" type="number" min="1" max="99" value="1" required></label>
+  </div>
+  <button type="submit">Export</button>
+</form>
+<p id="status" role="status"></p>
+<script src="popup.js"></script>
+</body>
+</html>

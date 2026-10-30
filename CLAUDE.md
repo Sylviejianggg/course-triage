@@ -51,8 +51,9 @@
   **M4 代码完成**。"替换 v0 生成地图的部分"推迟到真实课程跑起来以后（作者决定）
 - **不用 Obsidian 的读者**（ADR 0019、0020，2026-10-31）：不做 Obsidian 插件。✅ 可选的 HTML 输出（`html = true`，
   `renderers/html.py`：每节课一页，地图在前、笔记在后，加 `index.html`；由新渲染的 markdown 用 markdown-it-py 转换，
-  只读、自包含、有打印样式；测试用 `examples/` 检查每个链接都落在锚点上）。✅ README"Reading without Obsidian"。待做：
-  单讲字幕导出插件（`extension/`，只有 `activeTab`、`scripting`、`downloads` 权限）和 `inbox_dir` 配置
+  只读、自包含、有打印样式；测试用 `examples/` 检查每个链接都落在锚点上）。✅ README"Reading without Obsidian"。✅ 单讲字幕导出插件（`extension/`，只有 `activeTab`、`scripting`、`downloads` 权限，
+  用户填课程代码、周和序号，存到 `Downloads/course-triage/`）和 `inbox_dir` 配置；2026-10-31 作者在真实 Echo360 上验证过
+  （一门真实课程的两节：条数和时长合理，`folder_import` 认出课程和讲次，非录播页有提示、不保存）
 - **校准和选模型**（设计 §10；细节和文件位置在 `private/会话交接.md`）：✅ Haiku 5.5 价格（按提示长度两档）；
   ✅ DEMO 对比：全 Haiku 漏判了计分作业 → ✅ 加了不靠 LLM 的兜底检查（`GRADED_CUES`：分节时提示、第 1 层"Graded work?"列、
   定时运行通知一次）；✅ 一节真实的课（115 分钟）校准：全 Sonnet $0.49，和设计估算吻合；Haiku 地图少标 🔴、笔记结构错误被拒收。

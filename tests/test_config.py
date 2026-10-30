@@ -44,6 +44,7 @@ def timetable(changes: dict[str, str]) -> dict:  # type: ignore[type-arg]
         ({"courses": [{"code": "X", "term": "T1", "ed": {"course_id": True}}]}, "course_id"),
         ({"ed": {"min_interval_s": -1}}, "min_interval_s"),
         ({"html": "yes"}, "html must be true or false"),
+        ({"inbox_dir": 1}, "inbox_dir must be a path"),
         (timetable({"day": "Wednesday"}), r"timetable\[0\]\.day must be one of Mon"),
         (timetable({"start": "2pm"}), r"timetable\[0\]\.start must be a 24-hour time"),
         (timetable({"end": "24:00"}), r"\.end must be a 24-hour time"),
@@ -75,3 +76,11 @@ def test_require_secret() -> None:
     assert require_secret({"ED_API_TOKEN": "t"}, "ED_API_TOKEN") == "t"
     with pytest.raises(ConfigError, match=r"ED_API_TOKEN is not set"):
         require_secret({"ED_API_TOKEN": ""}, "ED_API_TOKEN")
+
+
+def test_inbox_dir_defaults_to_the_data_dir_and_may_be_elsewhere() -> None:
+    base = Path("/base")
+    assert parse_config({}, base).inbox_dir == base / "data" / "inbox"
+    assert parse_config({"inbox_dir": "drop"}, base).inbox_dir == base / "drop"
+    downloads = parse_config({"inbox_dir": "~/Downloads/course-triage"}, base).inbox_dir
+    assert downloads == Path.home() / "Downloads" / "course-triage"
