@@ -60,7 +60,7 @@
   ✅ `GRADED_CUES` 去掉 `spec(ification)`（真实课程误报）；✅ `NotesError` 只报知识点编号，不带标题（报错会进日志）。
   ✅ effort 实验（`--effort`、`scripts/compare_runs.py`）：地图和笔记用 medium 省 29%，但少标 🔴、证据核对 47/50，
   没达到事先定的标准 → **不采用**，保持模型默认（high）。✅ 默认模型：三步都用 Sonnet（作者决定，2026-10-23）
-- **之后的选项**（作者选）：M5（README、GIF、设计文章、审查历史后公开）；LLM 清洗可疑片段（ADR 0014 后半）；
+- **之后的选项**（作者选）：M5（README、GIF、设计文章、审查历史后公开；README 要让别的学生在自己的 Mac 上装起来用，写清每学期成本）；LLM 清洗可疑片段（ADR 0014 后半）；
   Batch API（半价、不影响质量，但三步串行，要改定时运行的设计）；pypdf 的 fontTools 警告（数学符号可能丢失，暂未见影响）
 - **API key**：作者已放进 `.env`（Console 余额 $5，不开自动充值）。真实调用之前仍然先问作者
 
