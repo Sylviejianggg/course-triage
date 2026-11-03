@@ -82,7 +82,7 @@ writes the maps, notes and index to `demo-out/`, the same files as in `examples/
 
 ## Using it for your own courses
 
-Built for, and tested only at, UNSW (Ed, Echo360, Moodle).
+For UNSW students: recordings from Echo360, and optionally the course's Ed discussion board.
 
 1. **Configure.** Copy `config.example.toml` to `config.local.toml` and add your courses and
    lecture times. Copy `.env.example` to `.env` and add your `ANTHROPIC_API_KEY` from the
