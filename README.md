@@ -92,7 +92,10 @@ For UNSW students: recordings from Echo360, and optionally the course's Ed discu
    `<COURSE>/w<week>l<seq>.json` or `.vtt`. The [transcript exporter](extension/) saves the
    lecture you have open in Echo360 there, in one click; it is a Chrome extension you load
    yourself.
-3. **Add course materials** next to the transcripts, as PDF or markdown:
+3. **Add course materials** next to the transcripts, as PDF, markdown or Jupyter notebooks.
+   Download them from wherever your course posts them (Moodle, WebCMS3, …);
+   [Adding slides and course documents](docs/adding-materials.md) explains where to find them,
+   how to name them, and what to do with PowerPoint files:
 
    ```text
    <COURSE>/slides/w4-relations.pdf     every lecture of week 4

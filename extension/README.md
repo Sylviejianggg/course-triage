@@ -44,7 +44,8 @@ It is not on the Chrome Web Store.
    inbox_dir = "~/Downloads/course-triage"
    ```
 
-   Slides and course documents go in the same folders (see ADR 0016).
+   Slides and course documents go in the same folders (see
+   [Adding slides and course documents](../docs/adding-materials.md)).
 
 Exporting the same lecture again replaces the file; course-triage notices when it changed.
 
