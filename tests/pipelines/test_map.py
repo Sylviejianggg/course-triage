@@ -197,6 +197,18 @@ def test_a_basis_needs_a_source_that_was_given() -> None:
     assert problems_of("w1l1", 7, basis="ed_staff", basis_source="ed:501") == (
         "basis: ed_staff source 'ed:501' was not given",
     )
+    assert problems_of("w1l1", 7, basis_source="w1l2") == (
+        "basis: past_exam source 'w1l2' was not given",
+    )
+    assert problems_of("w1l1", 7, basis="ed_staff", basis_source="w1l1") == (
+        "basis: ed_staff source 'w1l1' was not given",
+    )
+
+
+@pytest.mark.parametrize("basis", ["assessment_info", "past_exam", "practice_lab"])
+def test_the_lectures_slides_can_be_the_source(basis: str) -> None:
+    # Slides can hold an exercise, a past exam question or assessment details.
+    assert problems_of("w1l1", 7, basis=basis, basis_source="w1l1") == ()
 
 
 def test_a_source_for_an_unsourced_basis_is_dropped() -> None:

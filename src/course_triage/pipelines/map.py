@@ -7,8 +7,10 @@ checks what it can, the same way segmentation does:
   that does not exist. A broken structure is not repaired.
 - **References** (recorded as ``problems``, never raised): the evidence quote is on the cited
   line and that line is in the row's §; slide names and pages exist; a basis that needs a
-  source names a document or Ed thread the model was given. One wrong reference does not throw
-  the map away: it is flagged, shown with ⚠️, and counted by the evaluation (design §7).
+  source names a document, the lecture's slides (they can hold an exercise, a past exam
+  question or assessment details) or an Ed thread the model was given. One wrong reference
+  does not throw the map away: it is flagged, shown with ⚠️, and counted by the evaluation
+  (design §7).
 - **Graded sections** never reach the model (``map_inputs``). Their row is written here: 🔴,
   study it in the recording. A key point that cites a graded § is dropped.
 """
@@ -222,9 +224,9 @@ def to_map(out: MapOut, inp: LectureInput) -> tuple[list[MapRow], list[KeyPoint]
     slides = {m.name: m for m in inp.slides}
     all_materials = slides | {m.name: m for m in inp.documents}
     sources = {
-        "outline": {m.name for m in inp.documents if m.kind == "outline"},
-        "past_exam": {m.name for m in inp.documents if m.kind == "past_exam"},
-        "practice": {m.name for m in inp.documents if m.kind == "practice"},
+        "outline": {m.name for m in inp.documents if m.kind == "outline"} | slides.keys(),
+        "past_exam": {m.name for m in inp.documents if m.kind == "past_exam"} | slides.keys(),
+        "practice": {m.name for m in inp.documents if m.kind == "practice"} | slides.keys(),
         "ed": {f"ed:{t.ed_id}" for t in inp.ed},
     }
 

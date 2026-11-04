@@ -13,6 +13,11 @@ course, whatever site it uses.
 | Past exams | Evidence that a topic has been examined before ("Past exam") |
 | Practice and lab tasks | Evidence that a topic is practised ("Practice/lab") |
 
+**Add as much as you can.** Without documents, most levels can only be "Inferred"; every
+outline, past exam and practice or lab task gives the map evidence it can cite and you can
+check. Two costs: every document is sent with every map of its course, so each one makes
+every lecture a little more expensive; and graded work must stay out (see below).
+
 ## 1. Find them
 
 Every course posts its materials somewhere different. At UNSW, look in:

@@ -138,7 +138,7 @@ class MapRow:
     section: int
     level: str
     basis: str
-    basis_source: str | None  # document name or 'ed:<thread id>'; None for quote/inferred
+    basis_source: str | None  # document or slides name, or 'ed:<id>'; None for quote/inferred
     summary: str
     where_kind: str
     where_material: str | None
