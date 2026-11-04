@@ -27,7 +27,7 @@ from course_triage.models import (
     Section,
     Segment,
 )
-from course_triage.pipelines.notes import coverage_gaps
+from course_triage.pipelines.notes import coverage_gaps, without_code
 from course_triage.renderers.obsidian import (
     LEVEL_MARK,
     Lecture,
@@ -55,7 +55,7 @@ GRADED_CUES = re.compile(
     r"|\bhand(?:ed)? in\b",
     re.IGNORECASE,
 )
-REFERENCE_PROBLEMS = ("basis:", "where:", "source:", "slides:", "related:")
+REFERENCE_PROBLEMS = ("basis:", "where:", "source:", "slides:", "related:", "code:")
 
 # An NB or Note box, as pypdf or markdown gives it: a line starting "NB:" / "N.B." / "Note -",
 # perhaps quoted. Not yet calibrated on real slides (design §14).
@@ -177,7 +177,8 @@ def notes_file_failures(
     """Shape of the rendered notes, and nothing but a time for a graded §."""
     found = []
     body = split_front_matter(text)[1]
-    headings = [line for line in body.splitlines() if line.startswith("### ")]
+    # A comment in copied code can look like a heading.
+    headings = [line for line in without_code(body).splitlines() if line.startswith("### ")]
     if len(headings) != len(points):
         found.append(f"notes file: {len(headings)} point headings for {len(points)} points")
     for meta in re.findall(r"^\*(§[^*]*)\*", body, re.MULTILINE):

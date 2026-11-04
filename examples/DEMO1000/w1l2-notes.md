@@ -3,7 +3,7 @@ course: DEMO1000
 lecture: w1l2
 kind: notes
 generated_by: course-triage
-content_hash: 55537b9a31f354ffa1f40f851973eb3e89064a474aac410e255c24f1172f7ca2
+content_hash: b33ef9005ec0ff85a686311c3b13fe9a98e4541bb6db757023206a5c26676093
 ---
 # DEMO1000 · Week 1, lecture 2: notes
 
@@ -15,7 +15,7 @@ Triage it with the [lecture map](w1l2-map.md).
 
 ## 0. Course logistics & assessment
 
-- Read the slides on groupby (split, apply, combine) before Monday, ahead of next week's lecture. (§8)
+- Look at the slides on groupby (split, apply, combine) before Monday, ahead of next week's lecture. (§8)
 - Graded task walkthrough at 01:56 (§6): not summarised; watch the recording.
 
 ## 1. Missing values in pandas
@@ -27,7 +27,7 @@ Triage it with the [lecture map](w1l2-map.md).
 - An empty cell in the file is read by pandas as `NaN` ("not a number").
 - `NaN` is a float.
 - ⚠️ Because `NaN` is a float, **one** missing value turns an integer column into floats.
-- 🎬 The lecturer said you will see this in lab two, so watch for it.
+- 🎬 You will meet this in lab 2, so watch for it.
 
 ### Finding missing values with isna
 
@@ -37,20 +37,22 @@ Triage it with the [lecture map](w1l2-map.md).
 df.isna()  # True where missing
 df.isna().sum()  # missing values per column
 ```
-- `df.isna()` gives `True` wherever a value is missing.
-- Chaining `.sum()` counts the missing values in each column.
-- 💬 This is the first thing to run on any new data set.
 
-### Removing rows with dropna
+- `df.isna()` gives `True` where a value is missing.
+- Chaining `.sum()` counts the missing values in each column.
+- 💬 🎬 This is the first thing to run on any new data set.
+
+### Dropping rows with dropna
 
 *§4 · 🔴 · slides w1l2 p.4 · related: past_exam*
 
 ```python
 clean = df.dropna()
 ```
+
 - `dropna()` removes the rows that contain missing values.
-- ⚠️ It does **not** change your DataFrame: it returns a new one. If you don't assign the result back (as in `clean = df.dropna()`), nothing happens and the original is unchanged.
-- 💬 The lecturer promised this will be on the final.
+- ⚠️ It returns a **new** DataFrame and does not change the original. If you do not assign the result back (as in `clean = df.dropna()`), nothing happens.
+- 💬 The lecturer said this will be on the final exam.
 
 ### Filling missing values with fillna
 
@@ -59,8 +61,9 @@ clean = df.dropna()
 ```python
 df["price"] = df["price"].fillna(df["price"].mean())
 ```
-- `fillna` fills in missing values instead of removing them.
-- A common choice is to fill with the mean of the column.
+
+- `fillna` fills missing values instead of removing them.
+- A common choice is to fill with the column mean.
 - `mean()` skips `NaN` by default, so it is the mean of only the values actually present.
 - 💬 🎬 The past exam asked exactly this: what the mean is when some values are missing.
 

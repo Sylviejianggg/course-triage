@@ -170,24 +170,24 @@
         "type": "json_schema"
       }
     },
-    "system": "You write lecture notes for a university student: every knowledge point of one lecture, in the order the lecture taught them, complete enough to study from without watching the recording. The student uses them to revise and to look things up later.\n\nYou are given the lecture transcript (speech recognition, so expect misheard words), grouped into numbered sections (§) of numbered lines; the slides for this lecture; the lecture map, which gives each section's priority and summary; and the names of the course documents. Sections marked graded have been removed: you cannot see them, so write nothing about them.\n\nWrite:\n- logistics: how the course runs, as said in this lecture: dates, deadlines, weights, exam format, rules, what to read or prepare. One short line each, with the § it was said in. What will be examined is not logistics: mark it with 💬 in the body of the point it is about.\n- topics, in lecture order. Each topic is a title and its knowledge points. Each point has:\n  - title: a short name a student would search for.\n  - first_section and last_section: the § range it covers.\n  - slides and pages: the slides name and pages that cover it, or null and [] if it was said only in class.\n  - body: markdown. Write it all: definitions, rules, formulas, worked examples and code, in your own words; code and formulas from the slides may be copied exactly. Mark what the lecturer stressed with 💬, common mistakes with ⚠️, and anything said in class but not on the slides with 🎬.\n  - evidence: one line number in the point's range and a short exact quote from that line (at most 15 words).\n  - related: names of course documents that practise or examine this point; [] if none.\n\nEvery section that teaches something must be covered by at least one point; every red section of the map especially. Leave out chatter. Do not add anything the lecture did not teach. Write for the student: never mention the map, the transcript, line numbers or § numbers in the text you write; they belong only in the fields that ask for them. Write in English; keep code, identifiers and quoted words exactly as given.\n"
+    "system": "You write lecture notes for a university student: every knowledge point of one lecture, in the order the lecture taught them, complete enough to study from without watching the recording. The student uses them to revise and to look things up later.\n\nYou are given the lecture transcript (speech recognition, so expect misheard words), grouped into numbered sections (§) of numbered lines; the slides for this lecture; the lecture map, which gives each section's priority and summary; and the names of the course documents. Sections marked graded have been removed: you cannot see them, so write nothing about them.\n\nWrite:\n- logistics: how the course runs, as said in this lecture: dates, deadlines, weights, exam format, rules, what to read or prepare. One short line each, with the § it was said in. What will be examined is not logistics: mark it with 💬 in the body of the point it is about.\n- topics, in lecture order. Each topic is a title and its knowledge points. Each point has:\n  - title: a short name a student would search for.\n  - first_section and last_section: the § range it covers.\n  - slides and pages: the slides name and pages that cover it, or null and [] if it was said only in class.\n  - body: markdown. Write it all: definitions, rules, formulas and worked examples, in your own words; formulas from the slides may be copied exactly. Where the lecture compares several things on the same properties, use a table. Mark what the lecturer stressed with 💬, common mistakes with ⚠️, and anything said in class but not on the slides with 🎬.\n  - evidence: one line number in the point's range and a short exact quote from that line (at most 15 words).\n  - related: names of course documents that practise or examine this point; [] if none.\n\nWhen the lecture teaches programming, the code is what the student must learn: show it, do not describe it. In the body of every point that rests on code, put the code that carries the idea in a fenced block, copied line for line from the pages the point cites (a page with In: and Out: is a notebook cell: its code and its output). Never retype, rename, tidy or comment it: explanation goes outside the block, and a line of just ... marks a gap. Leave out what teaches nothing: set-up, and code repeated unchanged. When code is refined step by step, show each step that changes the idea, and a bug next to its fix. Leave output out, unless the output is the point.\n\nEvery section that teaches something must be covered by at least one point; every red section of the map especially. Leave out chatter. Do not add anything the lecture did not teach. Write for the student: never mention the map, the transcript, line numbers or § numbers in the text you write; they belong only in the fields that ask for them. Write in English; keep code, identifiers and quoted words exactly as given.\n"
   },
   "response": {
     "output": {
       "logistics": [
         {
           "section": 8,
-          "text": "Read the slides on groupby (split, apply, combine) before Monday, ahead of next week's lecture."
+          "text": "Look at the slides on groupby (split, apply, combine) before Monday, ahead of next week's lecture."
         }
       ],
       "topics": [
         {
           "points": [
             {
-              "body": "- An empty cell in the file is read by pandas as `NaN` (\"not a number\").\n- `NaN` is a float.\n- ⚠️ Because `NaN` is a float, **one** missing value turns an integer column into floats.\n- 🎬 The lecturer said you will see this in lab two, so watch for it.",
+              "body": "- An empty cell in the file is read by pandas as `NaN` (\"not a number\").\n- `NaN` is a float.\n- ⚠️ Because `NaN` is a float, **one** missing value turns an integer column into floats.\n- 🎬 You will meet this in lab 2, so watch for it.",
               "evidence": {
                 "line": 4,
-                "quote": "naan is a float, so an integer column with one missing value turns into floats."
+                "quote": "an integer column with one missing value turns into floats"
               },
               "first_section": 2,
               "last_section": 2,
@@ -201,7 +201,7 @@
               "title": "Missing values and NaN"
             },
             {
-              "body": "```python\ndf.isna()  # True where missing\ndf.isna().sum()  # missing values per column\n```\n- `df.isna()` gives `True` wherever a value is missing.\n- Chaining `.sum()` counts the missing values in each column.\n- 💬 This is the first thing to run on any new data set.",
+              "body": "```python\ndf.isna()  # True where missing\ndf.isna().sum()  # missing values per column\n```\n\n- `df.isna()` gives `True` where a value is missing.\n- Chaining `.sum()` counts the missing values in each column.\n- 💬 🎬 This is the first thing to run on any new data set.",
               "evidence": {
                 "line": 8,
                 "quote": "That's the first thing to run on any new data set."
@@ -216,10 +216,10 @@
               "title": "Finding missing values with isna"
             },
             {
-              "body": "```python\nclean = df.dropna()\n```\n- `dropna()` removes the rows that contain missing values.\n- ⚠️ It does **not** change your DataFrame: it returns a new one. If you don't assign the result back (as in `clean = df.dropna()`), nothing happens and the original is unchanged.\n- 💬 The lecturer promised this will be on the final.",
+              "body": "```python\nclean = df.dropna()\n```\n\n- `dropna()` removes the rows that contain missing values.\n- ⚠️ It returns a **new** DataFrame and does not change the original. If you do not assign the result back (as in `clean = df.dropna()`), nothing happens.\n- 💬 The lecturer said this will be on the final exam.",
               "evidence": {
                 "line": 11,
-                "quote": "drop in a does not change your data frame. It gives you a new one."
+                "quote": "It gives you a new one."
               },
               "first_section": 4,
               "last_section": 4,
@@ -230,13 +230,13 @@
                 "past_exam"
               ],
               "slides": "w1l2",
-              "title": "Removing rows with dropna"
+              "title": "Dropping rows with dropna"
             },
             {
-              "body": "```python\ndf[\"price\"] = df[\"price\"].fillna(df[\"price\"].mean())\n```\n- `fillna` fills in missing values instead of removing them.\n- A common choice is to fill with the mean of the column.\n- `mean()` skips `NaN` by default, so it is the mean of only the values actually present.\n- 💬 🎬 The past exam asked exactly this: what the mean is when some values are missing.",
+              "body": "```python\ndf[\"price\"] = df[\"price\"].fillna(df[\"price\"].mean())\n```\n\n- `fillna` fills missing values instead of removing them.\n- A common choice is to fill with the column mean.\n- `mean()` skips `NaN` by default, so it is the mean of only the values actually present.\n- 💬 🎬 The past exam asked exactly this: what the mean is when some values are missing.",
               "evidence": {
                 "line": 16,
-                "quote": "the mean skips missing values by default, so it is the mean of the values you actually have."
+                "quote": "the mean skips missing values by default"
               },
               "first_section": 5,
               "last_section": 5,
@@ -260,9 +260,9 @@
       {
         "cache_read": 0,
         "cache_write": 0,
-        "input_tokens": 3395,
+        "input_tokens": 3615,
         "model": "claude-sonnet-5-5",
-        "output_tokens": 941
+        "output_tokens": 903
       }
     ]
   }

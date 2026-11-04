@@ -170,7 +170,7 @@
         "type": "json_schema"
       }
     },
-    "system": "You write lecture notes for a university student: every knowledge point of one lecture, in the order the lecture taught them, complete enough to study from without watching the recording. The student uses them to revise and to look things up later.\n\nYou are given the lecture transcript (speech recognition, so expect misheard words), grouped into numbered sections (§) of numbered lines; the slides for this lecture; the lecture map, which gives each section's priority and summary; and the names of the course documents. Sections marked graded have been removed: you cannot see them, so write nothing about them.\n\nWrite:\n- logistics: how the course runs, as said in this lecture: dates, deadlines, weights, exam format, rules, what to read or prepare. One short line each, with the § it was said in. What will be examined is not logistics: mark it with 💬 in the body of the point it is about.\n- topics, in lecture order. Each topic is a title and its knowledge points. Each point has:\n  - title: a short name a student would search for.\n  - first_section and last_section: the § range it covers.\n  - slides and pages: the slides name and pages that cover it, or null and [] if it was said only in class.\n  - body: markdown. Write it all: definitions, rules, formulas, worked examples and code, in your own words; code and formulas from the slides may be copied exactly. Mark what the lecturer stressed with 💬, common mistakes with ⚠️, and anything said in class but not on the slides with 🎬.\n  - evidence: one line number in the point's range and a short exact quote from that line (at most 15 words).\n  - related: names of course documents that practise or examine this point; [] if none.\n\nEvery section that teaches something must be covered by at least one point; every red section of the map especially. Leave out chatter. Do not add anything the lecture did not teach. Write for the student: never mention the map, the transcript, line numbers or § numbers in the text you write; they belong only in the fields that ask for them. Write in English; keep code, identifiers and quoted words exactly as given.\n"
+    "system": "You write lecture notes for a university student: every knowledge point of one lecture, in the order the lecture taught them, complete enough to study from without watching the recording. The student uses them to revise and to look things up later.\n\nYou are given the lecture transcript (speech recognition, so expect misheard words), grouped into numbered sections (§) of numbered lines; the slides for this lecture; the lecture map, which gives each section's priority and summary; and the names of the course documents. Sections marked graded have been removed: you cannot see them, so write nothing about them.\n\nWrite:\n- logistics: how the course runs, as said in this lecture: dates, deadlines, weights, exam format, rules, what to read or prepare. One short line each, with the § it was said in. What will be examined is not logistics: mark it with 💬 in the body of the point it is about.\n- topics, in lecture order. Each topic is a title and its knowledge points. Each point has:\n  - title: a short name a student would search for.\n  - first_section and last_section: the § range it covers.\n  - slides and pages: the slides name and pages that cover it, or null and [] if it was said only in class.\n  - body: markdown. Write it all: definitions, rules, formulas and worked examples, in your own words; formulas from the slides may be copied exactly. Where the lecture compares several things on the same properties, use a table. Mark what the lecturer stressed with 💬, common mistakes with ⚠️, and anything said in class but not on the slides with 🎬.\n  - evidence: one line number in the point's range and a short exact quote from that line (at most 15 words).\n  - related: names of course documents that practise or examine this point; [] if none.\n\nWhen the lecture teaches programming, the code is what the student must learn: show it, do not describe it. In the body of every point that rests on code, put the code that carries the idea in a fenced block, copied line for line from the pages the point cites (a page with In: and Out: is a notebook cell: its code and its output). Never retype, rename, tidy or comment it: explanation goes outside the block, and a line of just ... marks a gap. Leave out what teaches nothing: set-up, and code repeated unchanged. When code is refined step by step, show each step that changes the idea, and a bug next to its fix. Leave output out, unless the output is the point.\n\nEvery section that teaches something must be covered by at least one point; every red section of the map especially. Leave out chatter. Do not add anything the lecture did not teach. Write for the student: never mention the map, the transcript, line numbers or § numbers in the text you write; they belong only in the fields that ask for them. Write in English; keep code, identifiers and quoted words exactly as given.\n"
   },
   "response": {
     "output": {
@@ -185,7 +185,7 @@
         },
         {
           "section": 3,
-          "text": "The final exam is worth 60% and is a hurdle: you need 40% of the exam to pass the course."
+          "text": "The final exam is worth 60% and is a hurdle: you need at least 40% of the exam to pass the course."
         },
         {
           "section": 3,
@@ -194,17 +194,13 @@
         {
           "section": 4,
           "text": "In lab 1 you will load the cafe sales file with read_csv; be able to do it without looking."
-        },
-        {
-          "section": 10,
-          "text": "Next class is on Thursday."
         }
       ],
       "topics": [
         {
           "points": [
             {
-              "body": "- Use pandas: `import pandas as pd`, then `df = pd.read_csv(\"cafe_sales.csv\")`.\n- You give it a path and it returns a `DataFrame`.\n- By default the first row of the file becomes the column names (`header=0`).\n- 🎬 You will load the cafe sales file this way in lab 1, so be able to do it without looking it up.",
+              "body": "Use pandas to load a data set. `read_csv` takes a path and returns a `DataFrame`.\n\n```python\nimport pandas as pd\n\ndf = pd.read_csv(\"cafe_sales.csv\")\n```\n\n- By default the first row of the file becomes the column names (`header=0`).\n- 🎬 In lab 1 you load the cafe sales file this way; be able to do it without looking.",
               "evidence": {
                 "line": 10,
                 "quote": "You give it a path, and it gives you back a data frame."
@@ -218,13 +214,13 @@
                 "lab1"
               ],
               "slides": "w1l1",
-              "title": "Reading a CSV with pd.read_csv"
+              "title": "Reading a CSV with read_csv"
             },
             {
-              "body": "Look at the data before doing anything else.\n- `df.head()`: first five rows.\n- `df.info()`: column types and non-null counts (shows how many values are missing).\n- `df.describe()`: summary statistics of the numeric columns.\n- 🎬 No need to memorise every option; just know these exist.",
+              "body": "Look at the data before doing anything else.\n\n- `df.head()` shows the first five rows.\n- `df.info()` shows column types and non-null counts (so how many values are missing).\n- `df.describe()` gives summary statistics of the numeric columns.\n\n🎬 You do not need to memorise every option; just know these exist.",
               "evidence": {
-                "line": 13,
-                "quote": "look at it before you do anything else."
+                "line": 14,
+                "quote": "df dot head shows the first five rows"
               },
               "first_section": 5,
               "last_section": 5,
@@ -236,10 +232,10 @@
               "title": "Inspecting data: head, info, describe"
             },
             {
-              "body": "- 💬 A date column stays as plain text when read from a CSV unless you ask pandas to parse it.\n- Pass the column name: `df = pd.read_csv(\"cafe_sales.csv\", parse_dates=[\"date\"])`.\n- ⚠️ If you forget, sorting by date sorts the text alphabetically and gives wrong answers.\n- 🎬 The lecturer said this catches people every year.",
+              "body": "A date column stays as plain text unless you ask pandas to parse it. Pass `parse_dates` with the column name:\n\n```python\ndf = pd.read_csv(\"cafe_sales.csv\", parse_dates=[\"date\"])\n```\n\n⚠️ 💬 If you forget, sorting by date sorts the text alphabetically and your answer will be wrong. The lecturer said this catches people every year.",
               "evidence": {
                 "line": 20,
-                "quote": "sorting by date sorts the text alphabetically, and your answer will be wrong."
+                "quote": "sorting by date sorts the text alphabetically, and your answer will be wrong"
               },
               "first_section": 6,
               "last_section": 6,
@@ -248,10 +244,10 @@
               ],
               "related": [],
               "slides": "w1l1",
-              "title": "Parsing date columns with parse_dates"
+              "title": "Parsing date columns"
             },
             {
-              "body": "| | selects by | end of slice |\n|---|---|---|\n| `df.loc[a:b]` | label | included |\n| `df.iloc[a:b]` | position (0, 1, 2, ...) | excluded |\n\n- 💬 ⚠️ `loc` slices include the end label; `iloc` slices do not.\n- 🎬 Last year's exam had a question that only made sense if you knew this difference.",
+              "body": "| | selects by | end of slice |\n|---|---|---|\n| `df.loc[a:b]` | label | included |\n| `df.iloc[a:b]` | position (0, 1, 2, ...) | excluded |\n\n⚠️ loc slices include the end label; iloc slices do not.\n\n💬 🎬 Last year's exam had a question that only made sense if you knew this difference.",
               "evidence": {
                 "line": 24,
                 "quote": "with lock, the end of a slice is included. With I lock, it is not."
@@ -265,13 +261,13 @@
                 "past_exam"
               ],
               "slides": "w1l1",
-              "title": "Selecting rows: loc vs iloc"
+              "title": "Selecting rows with loc and iloc"
             },
             {
-              "body": "- 🎬 `read_excel` works the same way as `read_csv`, but needs an extra package installed.\n- In this course every data set is CSV, so you don't need it.",
+              "body": "🎬 `read_excel` works like `read_csv` but needs an extra package installed. In this course every data set is CSV, so you do not need it.",
               "evidence": {
-                "line": 26,
-                "quote": "read Excel works the same way, but you need an extra package installed."
+                "line": 27,
+                "quote": "In this course every data set will be CSV, so don't worry about it."
               },
               "first_section": 8,
               "last_section": 8,
@@ -281,7 +277,7 @@
               "title": "Reading Excel files"
             },
             {
-              "body": "- 🎬 Not on the slides. 💬 Said to be on the final.\n- Check `df.shape` before and after any operation that changes the rows.\n- If the number of rows changes unexpectedly, stop and find out why.",
+              "body": "🎬 Not on the slides: before and after any operation that changes the rows, check `df.shape`. If the number of rows changes unexpectedly, stop and find out why.\n\n💬 The lecturer said this will be on the final exam.",
               "evidence": {
                 "line": 29,
                 "quote": "check df dot shape."
@@ -291,7 +287,7 @@
               "pages": [],
               "related": [],
               "slides": null,
-              "title": "Check df.shape around row-changing operations"
+              "title": "Check df.shape around row changes"
             }
           ],
           "title": "Loading and inspecting data"
@@ -304,9 +300,9 @@
       {
         "cache_read": 0,
         "cache_write": 0,
-        "input_tokens": 3935,
+        "input_tokens": 4155,
         "model": "claude-sonnet-5-5",
-        "output_tokens": 1420
+        "output_tokens": 1398
       }
     ]
   }

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -137,6 +138,52 @@ def test_unverifiable_references_are_flagged() -> None:
     )
 
 
+CELLS = ("In:\nfor x in xs:\n    total += x\nOut:\n42", "In:\ntotal = 0")
+
+
+def code_flags(
+    body: str, pages: tuple[int, ...] = (1,), name: str | None = "w1l1", fmt: str = "ipynb"
+) -> tuple[str, ...]:
+    inp = full_input("w1l1")
+    inp = replace(inp, slides=(replace(inp.slides[0], format=fmt, pages=CELLS),))
+    out = edit_point(reference("w1l1", inp), 0, body=body, slides=name, pages=list(pages))
+    return to_notes(out, inp)[1][0].problems
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "for x in xs:\n    total += x",
+        "total += x",  # the indent of a fragment is not part of the code
+        "for x in xs:\n\n    ...\n    total += x",
+        "42",  # output is on the page too
+    ],
+)
+def test_code_copied_from_the_cited_page_passes(code: str) -> None:
+    assert code_flags(f"Add up.\n\n```python\n{code}\n```\n") == ()
+
+
+@pytest.mark.parametrize(
+    ("body", "pages", "problem"),
+    [
+        ("```python\nfor y in xs:\n    total += y\n```", (1,), "2 of 2"),
+        ("```python\nfor x in xs:  # each item\n    total += x\n```", (1,), "1 of 2"),
+        ("```python\ntotal = 0\n```", (1,), "1 of 1"),  # on a page the point does not cite
+        ("```\nfor y in xs:\n", (1,), "1 of 1"),  # a block that never closes
+    ],
+)
+def test_code_not_on_the_cited_pages_is_flagged(
+    body: str, pages: tuple[int, ...], problem: str
+) -> None:
+    assert code_flags(body, pages) == (f"code: {problem} lines not on the cited pages",)
+
+
+def test_code_is_only_checked_against_exact_text() -> None:
+    changed = "```python\ntotal = 1\n```"
+    assert code_flags(changed, fmt="pdf") == ()
+    assert code_flags(changed, name=None, pages=()) == ()
+
+
 def test_nothing_comes_from_a_graded_section_alone() -> None:
     """Red line: the model never saw §6 of w1l2, so anything it puts there is not from it."""
     inp = full_input("w1l2")
@@ -199,6 +246,7 @@ def test_text_about_our_own_inputs_is_flagged() -> None:
         "Join the transcript table on student_id.",
         "Use the map function on each element.",
         "Lines of code are cheap.",
+        "```python\nprint('line 12')  # § 3 of the spec\n```",
     ],
 )
 def test_subject_matter_is_not_flagged_as_meta(text: str) -> None:

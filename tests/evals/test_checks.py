@@ -171,6 +171,8 @@ def test_notes_file_shape(run: Run) -> None:
     assert any("no level" in f for f in run.check(notes_text=no_level).failures)
     one_less = run.check(points=run.points[:-1]).failures
     assert "notes file: 4 point headings for 3 points" in one_less
+    code = run.notes_text + "\n```python\n### a comment, not a heading\n```\n"
+    assert not any("point headings" in f for f in run.check(notes_text=code).failures)
 
 
 # ---------------------------------------------------------------- measurements
@@ -206,6 +208,8 @@ def test_unverified_evidence_and_references_are_counted(run: Run) -> None:
     ]
     c = run.check(rows=rows)
     assert (c.evidence, c.references) == ((11, 11), (17, 18))
+    points = [replace(run.points[0], problems=("code: 1 of 2 lines not on the cited pages",))]
+    assert run.check(points=points + run.points[1:]).references == (17, 18)
 
 
 def test_sections_without_notes(run: Run) -> None:

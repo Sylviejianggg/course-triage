@@ -6,8 +6,9 @@ said in this lecture and a two-level tree: topics, then knowledge points. The pr
 
 - rejects a broken structure (a § that does not exist, a range that runs backwards);
 - flags references it cannot verify (evidence not on the cited line or outside the point's
-  range, a slide page or a related document that was not given), as the map does, and text
-  that talks about our own inputs ("the map says", "line 12") instead of the subject;
+  range, a slide page or a related document that was not given), as the map does, code that is
+  not on the pages the point cites, and text that talks about our own inputs ("the map says",
+  "line 12") instead of the subject;
 - drops logistics, and points, attributed to graded sections only;
 - derives each point's level from the map, so notes and map always agree.
 
@@ -56,13 +57,22 @@ will be examined is not logistics: mark it with 💬 in the body of the point it
   - first_section and last_section: the § range it covers.
   - slides and pages: the slides name and pages that cover it, or null and [] if it was \
 said only in class.
-  - body: markdown. Write it all: definitions, rules, formulas, worked examples and code, \
-in your own words; code and formulas from the slides may be copied exactly. Mark what the \
-lecturer stressed with 💬, common mistakes with ⚠️, and anything said in class but not on the \
-slides with 🎬.
+  - body: markdown. Write it all: definitions, rules, formulas and worked examples, in your \
+own words; formulas from the slides may be copied exactly. Where the lecture compares several \
+things on the same properties, use a table. Mark what the lecturer stressed with 💬, common \
+mistakes with ⚠️, and anything said in class but not on the slides with 🎬.
   - evidence: one line number in the point's range and a short exact quote from that line \
 (at most 15 words).
   - related: names of course documents that practise or examine this point; [] if none.
+
+When the lecture teaches programming, the code is what the student must learn: show it, do \
+not describe it. In the body of every point that rests on code, put the code that carries the \
+idea in a fenced block, copied line for line from the pages the point cites (a page with In: \
+and Out: is a notebook cell: its code and its output). Never retype, rename, tidy or comment \
+it: explanation goes outside the block, and a line of just ... marks a gap. Leave out what \
+teaches nothing: set-up, and code repeated unchanged. When code is refined step by step, show \
+each step that changes the idea, and a bug next to its fix. Leave output out, unless the \
+output is the point.
 
 Every section that teaches something must be covered by at least one point; every red \
 section of the map especially. Leave out chatter. Do not add anything the lecture did not \
@@ -81,8 +91,47 @@ _META = re.compile(
 )
 
 
+_FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,})[^\n]*\n(.*?)(?:^[ \t]*\1[ \t]*$|\Z)", re.M | re.S)
+ELIDED = "..."  # the one line of a code block that is not copied
+
+
+def without_code(text: str) -> str:
+    return _FENCE.sub("", text)
+
+
 def meta_problems(text: str, what: str) -> list[str]:
-    return [f"{what}: mentions {m.group()!r}" for m in _META.finditer(text)]
+    return [f"{what}: mentions {m.group()!r}" for m in _META.finditer(without_code(text))]
+
+
+def _squeeze(line: str) -> str:
+    return " ".join(line.split())
+
+
+def code_problems(
+    body: str, name: str | None, pages: Sequence[int], slides: dict[str, Material]
+) -> list[str]:
+    """Code blocks must be copied from the cited pages, whitespace aside, line by line.
+
+    PDF is left out: its extracted text does not keep code exact, so every block would look
+    wrong.
+    """
+    material = slides.get(name) if name is not None else None
+    if material is None or material.format == "pdf":
+        return []
+    cited = {
+        _squeeze(line)
+        for p in pages
+        if 1 <= p <= len(material.pages)
+        for line in material.pages[p - 1].splitlines()
+    }
+    copied = [
+        _squeeze(line)
+        for match in _FENCE.finditer(body)
+        for line in match.group(2).splitlines()
+        if line.strip() and _squeeze(line) != ELIDED
+    ]
+    missing = sum(line not in cited for line in copied)
+    return [f"code: {missing} of {len(copied)} lines not on the cited pages"] if missing else []
 
 
 class LogisticsOut(BaseModel):
@@ -206,6 +255,7 @@ def to_notes(out: NotesOut, inp: LectureInput) -> tuple[list[LogisticsNote], lis
                     found.append(f"evidence: the quote is not on line {line.n}")
             if p.slides is not None or p.pages:
                 found += material_problems(p.slides, p.pages, slides, "slides")
+            found += code_problems(p.body, p.slides, p.pages, slides)
             found += [
                 f"related: no document {name!r} was given"
                 for name in p.related
