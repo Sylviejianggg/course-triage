@@ -4,7 +4,8 @@ You have six recorded lectures a week and not enough time to study all of them e
 Course Triage reads a lecture's transcript, its slides and the course documents (outline, past
 exams, practice tasks), and writes a **lecture map**: for every part of the lecture, how likely
 it is to be assessed, the evidence behind that, and where to study it. It also writes notes with
-every knowledge point, in lecture order, and an index of the whole course.
+every knowledge point, in lecture order, keeping the key code of programming lectures as it was
+shown, and an index of the whole course.
 
 A map is a **prediction** that helps you decide what to study first. It does not replace
 studying the course.
@@ -28,9 +29,8 @@ lecture that works well. Course Triage is for doing it every week, the same way:
 
 - **Every part of the lecture gets a level, a time and a reason.** The basis is one of a fixed
   set (the lecturer said so, the outline, a past exam, a practice task, a staff post on Ed, or
-  inferred), and every
-  quote and page reference is checked against the sources by the program. What it cannot
-  verify is marked ⚠️.
+  inferred), and every quote, page reference and copied line of code is checked against the
+  sources by the program. What it cannot verify is marked ⚠️.
 - **Graded work stays out.** When a lecture explains a graded assignment or quiz, the map shows
   only its time, and the notes leave it out. Checks in code enforce this, not just the prompt.
 - **It runs after each lecture.** From your timetable, a scheduled job processes new lectures
@@ -58,8 +58,8 @@ A Claude Pro subscription does not include API use.
 
 | | Cost |
 |---|--:|
-| One two-hour lecture (115 minutes, 62 slides, measured) | about $0.49 |
-| Three courses, two lectures a week each, ten weeks | about $30 |
+| One two-hour lecture (three measured) | $0.50–0.55 |
+| Three courses, two lectures a week each, ten weeks | $30–35 |
 | The offline demo | free |
 
 Course Triage records what every call cost and stops calling the API once $30 has been spent
@@ -84,14 +84,16 @@ writes the maps, notes and index to `demo-out/`, the same files as in `examples/
 
 For UNSW students: recordings from Echo360, and optionally the course's Ed discussion board.
 
-1. **Configure.** Copy `config.example.toml` to `config.local.toml` and add your courses and
-   lecture times. Copy `.env.example` to `.env` and add your `ANTHROPIC_API_KEY` from the
-   [Claude Console](https://console.anthropic.com). Ed is optional: add a course's Ed id and
-   `ED_API_TOKEN` and the maps also use staff posts from the discussion board.
+1. **Configure.** Copy `config.example.toml` to `config.local.toml` and replace the fake course
+   with your courses and lecture times. Copy `.env.example` to `.env` and add your
+   `ANTHROPIC_API_KEY` from the [Claude Console](https://console.anthropic.com). Ed is optional:
+   to use it, set the course's Ed id and `ED_API_TOKEN`, and the maps also use staff posts from
+   the discussion board. Otherwise delete the course's `[courses.ed]` block.
 2. **Add lectures.** Each lecture's transcript goes in the inbox as
-   `<COURSE>/w<week>l<seq>.json` or `.vtt`. The [transcript exporter](extension/) saves the
-   lecture you have open in Echo360 there, in one click; it is a Chrome extension you load
-   yourself.
+   `<COURSE>/w<week>l<seq>.json` or `.vtt`. The [transcript exporter](extension/), a Chrome
+   extension you load yourself, saves the lecture you have open in Echo360 in one click, to
+   `Downloads/course-triage`. Set `inbox_dir = "~/Downloads/course-triage"` in your config so
+   that folder is the inbox; without it, the inbox is `data/inbox`.
 3. **Add course materials** next to the transcripts, as PDF, markdown or Jupyter notebooks.
    Download them from wherever your course posts them (Moodle, WebCMS3, …);
    [Adding slides and course documents](docs/adding-materials.md) explains where to find them,
@@ -145,9 +147,27 @@ See [ADR 0019](docs/adr/0019-readers-without-obsidian.md) for why there is no Ob
 
 ## How it is built
 
-Python, SQLite and the Claude API, in four steps per lecture: sections (§) and their kind, then
-the map, then the notes, then rendering, which needs no LLM. Every decision has a record in
-[`docs/adr/`](docs/adr/) (in Chinese), and the design is in [`docs/01-设计.md`](docs/01-设计.md).
+Python, SQLite and the Claude API. Only three steps call the model; the program checks each
+result against the sources, and sections marked as graded are never sent to the later steps.
+
+```mermaid
+flowchart TD
+    T["Transcripts"] --> DB
+    M["Slides and course documents"] --> DB
+    E["Ed staff posts, optional"] --> DB
+    DB[("SQLite, on your Mac")] --> C["Clean captions: rules, no LLM"]
+    C --> S["Sections and their kind: Claude"]
+    S --> P["Map: Claude, then checked"]
+    P --> N["Notes: Claude, then checked"]
+    N --> I["Knowledge index: no LLM"]
+    I --> R["Render: no LLM"]
+    R --> O["Markdown and HTML"]
+    O -->|"your corrections and 📝 marks"| DB
+    DB --> V["course-triage eval: how much the maps missed"]
+```
+
+Every decision has a record in [`docs/adr/`](docs/adr/) (in Chinese), and the design is in
+[`docs/01-设计.md`](docs/01-设计.md).
 
 ```bash
 uv sync
