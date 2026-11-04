@@ -10,6 +10,8 @@ shown, and an index of the whole course.
 A map is a **prediction** that helps you decide what to study first. It does not replace
 studying the course.
 
+![The offline demo running, then a lecture map and its notes](docs/demo.gif)
+
 From [`examples/DEMO1000/w1l1-map.md`](examples/DEMO1000/w1l1-map.md) (a fake course written for
 this project; columns shortened):
 
@@ -29,8 +31,8 @@ lecture that works well. Course Triage is for doing it every week, the same way:
 
 - **Every part of the lecture gets a level, a time and a reason.** The basis is one of a fixed
   set (the lecturer said so, the outline, a past exam, a practice task, a staff post on Ed, or
-  inferred), and every quote, page reference and copied line of code is checked against the
-  sources by the program. What it cannot verify is marked ⚠️.
+  inferred), and every quote and page reference is checked against the sources by the program,
+  as is code copied from a notebook or markdown slides. What it cannot verify is marked ⚠️.
 - **Graded work stays out.** When a lecture explains a graded assignment or quiz, the map shows
   only its time, and the notes leave it out. Checks in code enforce this, not just the prompt.
 - **It runs after each lecture.** From your timetable, a scheduled job processes new lectures
