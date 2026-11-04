@@ -168,8 +168,9 @@ flowchart TD
     DB --> V["course-triage eval: how much the maps missed"]
 ```
 
-Every decision has a record in [`docs/adr/`](docs/adr/) (in Chinese), and the design is in
-[`docs/01-设计.md`](docs/01-设计.md).
+[Making an LLM pipeline you can check](docs/design-article.md) explains how the output is checked
+and what went wrong along the way. Every decision has a record in [`docs/adr/`](docs/adr/) (in
+Chinese), and the design is in [`docs/01-设计.md`](docs/01-设计.md).
 
 ```bash
 uv sync
