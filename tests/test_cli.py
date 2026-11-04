@@ -1,4 +1,5 @@
 import json
+import shutil
 import sqlite3
 from dataclasses import replace
 from pathlib import Path
@@ -143,6 +144,32 @@ def demo_config(tmp_path: Path) -> Config:
         (inbox / dest).write_bytes((demo / src).read_bytes())
     assert run_sync(config, {}) == EXIT_OK
     return config
+
+
+def test_sync_says_when_there_is_no_inbox(
+    demo_config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shutil.rmtree(demo_config.inbox_dir)
+    assert run_sync(demo_config, {}) == EXIT_OK
+    assert f"no inbox at {demo_config.inbox_dir}" in capsys.readouterr().err
+
+
+def test_sync_reports_an_inbox_folder_no_course_owns(
+    demo_config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (demo_config.inbox_dir / "DEMO9999").mkdir()
+    (demo_config.inbox_dir / ".hidden").mkdir()
+    (demo_config.inbox_dir / "notes.txt").write_text("not a course")
+    assert run_sync(demo_config, {}) == EXIT_OK
+    assert capsys.readouterr().err.count("skipped") == 1
+
+
+def test_an_inbox_folder_may_differ_from_its_code_in_case(
+    demo_config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lower = replace(demo_config, courses=(Course("demo1000", "T1"),))  # macOS: the same folder
+    assert run_sync(lower, {}) == EXIT_OK
+    assert "skipped" not in capsys.readouterr().err
 
 
 def test_sync_imports_materials(demo_config: Config, capsys: pytest.CaptureFixture[str]) -> None:

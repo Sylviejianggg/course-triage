@@ -157,6 +157,22 @@ def sync_course_materials(conn: sqlite3.Connection, config: Config) -> None:
             print(f"  skipped {message}", file=sys.stderr)
 
 
+def report_inbox(config: Config) -> None:
+    """Say what the sync would otherwise pass over in silence: a typo in a folder's name would
+    leave its lectures there, unread, with nothing to show for it."""
+    inbox = config.inbox_dir
+    if not inbox.is_dir():
+        print(f"  no inbox at {inbox}: exported lectures go in <COURSE>/ there", file=sys.stderr)
+        return
+    # casefold: on macOS, comp1234/ is the folder that COMP1234 reads.
+    codes = {course.code.casefold() for course in config.courses}
+    for path in sorted(inbox.iterdir()):
+        if path.is_dir() and not path.name.startswith(".") and path.name.casefold() not in codes:
+            print(
+                f"  skipped {path.name}/: no course with this code in the config", file=sys.stderr
+            )
+
+
 def sync_sources(
     conn: sqlite3.Connection,
     config: Config,
@@ -168,6 +184,7 @@ def sync_sources(
     sync_ed(conn, config, env, ed_transport, full=full)
     sync_transcript_sources(conn, config)
     sync_course_materials(conn, config)
+    report_inbox(config)
 
 
 def run_sync(
