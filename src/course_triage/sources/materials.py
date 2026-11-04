@@ -9,13 +9,16 @@ Layout, next to the transcripts of each course::
         docs/past_exams/...            previous exams
         docs/practice/...              practice and lab tasks
 
-Files are ``.pdf`` (text per page via pypdf) or ``.md`` (``## Page N`` headings split pages;
-without them the whole file is one page). Files stay where they are: the content hash makes a
-second import a no-op, and an edited file is imported as a new version under the same name.
+Files are ``.pdf`` (text per page via pypdf), ``.md`` (``## Page N`` headings split pages;
+without them the whole file is one page) or ``.ipynb`` (one page per cell, empty cells included,
+so page N is the Nth cell: some courses show code in a notebook instead of slides).
+Files stay where they are: the content hash makes a second import a no-op, and an edited file
+is imported as a new version under the same name.
 A file that does not fit the layout is reported, never silently ignored.
 """
 
 import hashlib
+import json
 import re
 import sqlite3
 from dataclasses import dataclass, field
@@ -31,7 +34,9 @@ from course_triage.store.materials import add_material
 DOC_FOLDERS = {"outline": "outline", "past_exams": "past_exam", "practice": "practice"}
 _SLIDES_NAME = re.compile(r"^w(\d{1,2})(?:l(\d{1,2}))?(?:[-_ .].*)?$", re.IGNORECASE)
 _PAGE = re.compile(r"^## Page (\d+)\s*$", re.MULTILINE)
-FORMATS = ("pdf", "md")
+FORMATS = ("pdf", "md", "ipynb")
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+OUTPUT_LIMIT = 1500  # characters per cell output; a printed globals() is not worth reading
 
 
 @dataclass
@@ -57,10 +62,58 @@ def pdf_pages(path: Path) -> list[str]:
     return pages
 
 
+def _text(value: object) -> str:
+    """nbformat stores text as a string or as a list of lines."""
+    return "".join(value) if isinstance(value, list) else str(value)
+
+
+def _output_text(output: dict[str, object]) -> str:
+    kind = output.get("output_type")
+    if kind == "stream":
+        text = _text(output.get("text", ""))
+    elif kind in ("execute_result", "display_data"):
+        data = output.get("data")
+        text = _text(data.get("text/plain", "")) if isinstance(data, dict) else ""
+    elif kind == "error":
+        # The traceback repeats the cell with terminal colours; the last line says it all.
+        text = f"{output.get('ename', '')}: {output.get('evalue', '')}"
+    else:
+        text = ""
+    text = _ANSI.sub("", text).strip()
+    if len(text) > OUTPUT_LIMIT:
+        text = text[:OUTPUT_LIMIT] + "\n[output cut]"
+    return text
+
+
+def notebook_pages(text: str) -> list[str]:
+    notebook = json.loads(text)
+    cells = notebook.get("cells") if isinstance(notebook, dict) else None
+    if not isinstance(cells, list) or not cells:
+        raise ValueError("no cells in this notebook")
+    pages = []
+    for cell in cells:
+        source = _text(cell.get("source", "")).strip()
+        if cell.get("cell_type") != "code":
+            pages.append(source)
+            continue
+        outputs = [_output_text(o) for o in cell.get("outputs", []) if isinstance(o, dict)]
+        shown = "\n".join(o for o in outputs if o)
+        if not source and not shown:
+            pages.append("")
+        else:
+            pages.append(f"In:\n{source}\nOut:\n{shown}" if shown else f"In:\n{source}")
+    return pages
+
+
 def read_material(path: Path, kind: str, week: int | None, seq: int | None) -> Material:
     raw = path.read_bytes()
     fmt = path.suffix.lower().removeprefix(".")
-    pages = pdf_pages(path) if fmt == "pdf" else markdown_pages(raw.decode("utf-8"))
+    if fmt == "pdf":
+        pages = pdf_pages(path)
+    elif fmt == "ipynb":
+        pages = notebook_pages(raw.decode("utf-8"))
+    else:
+        pages = markdown_pages(raw.decode("utf-8"))
     return Material(
         kind=kind,
         name=path.stem,
@@ -86,7 +139,7 @@ def scan_materials(course_dir: Path) -> MaterialScan:
         if not path.is_file():
             scan.skipped.append(f"{rel}: not a file")
         elif path.suffix.lower().removeprefix(".") not in FORMATS:
-            scan.skipped.append(f"{rel}: only .pdf and .md are read")
+            scan.skipped.append(f"{rel}: only .pdf, .md and .ipynb are read")
         else:
             try:
                 scan.materials.append(read_material(path, kind, week, seq))

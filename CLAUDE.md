@@ -26,7 +26,7 @@
      DEMO1000 剧本有 `kind`）；✅ `course-triage segment` 命令；✅ DEMO1000 真实调用（2026-10-13，Sonnet 5.5）：
      边界 17/17、类型 17/17，多切 1 处结尾告别，两节共 $0.013。M3 评测：主指标用"边界找到率"，多切只作参考
   5. ✅ 材料导入（ADR 0016，原第 6 步提前；`sources/materials.py`）：inbox 的 `slides/`（`w<周>[l<序号>]-*.pdf|md`）和
-     `docs/outline|past_exams|practice/`，pypdf 按页抽文字；迁移 004：material、material_page
+     `docs/outline|past_exams|practice/`，pypdf 按页抽文字；迁移 004：material、material_page。2026-11-03 加了 `.ipynb`（没有讲义、只有笔记本的课；每个 cell 一页，迁移 008）
   6. 地图（ADR 0004、0011、0016）：✅ 6a 输入组装（`pipelines/map_inputs.py`：graded 节换占位符、Ed 只用 staff）；
      ✅ 6b 输出结构和校验（`pipelines/map.py`：结构错报错，引用问题记进 `problems` 不报错，graded 行由程序写 🔴 + 录播）；
      ✅ 6c 迁移 005（lecture_map / map_row / key_point，graded 有 trigger）+ `course-triage map`；✅ 6d DEMO1000 真实调用（2026-10-14，Sonnet 5.5）：

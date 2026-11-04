@@ -103,7 +103,7 @@ class Material:
     name: str  # file name without extension
     week: int | None  # slides only
     seq: int | None  # slides for one lecture only
-    format: str  # 'pdf' or 'md'
+    format: str  # 'pdf', 'md' or 'ipynb'
     content_hash: str
     pages: tuple[str, ...]
 

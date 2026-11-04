@@ -6,6 +6,7 @@ import pytest
 from course_triage.store import connect, migrate, schema_version, transaction
 from course_triage.store import db as db_module
 from course_triage.store.db import Migration, load_migrations
+from tests.store.conftest import HASH_A
 
 
 def table_names(conn: sqlite3.Connection) -> set[str]:
@@ -71,3 +72,32 @@ def test_transaction_rolls_back_on_error(conn: sqlite3.Connection) -> None:
         _ = 1 / 0
     assert conn.execute("SELECT count(*) FROM course").fetchone()[0] == 0
     assert not conn.in_transaction
+
+
+def test_rebuilding_material_keeps_its_pages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Migration 008 rebuilds material; with foreign keys on, a careless rebuild drops pages."""
+    real = load_migrations()
+    monkeypatch.setattr(db_module, "load_migrations", lambda: real[:7])
+    conn = connect(tmp_path / "v7.db")
+    conn.executescript(
+        f"""
+        INSERT INTO course (code, term) VALUES ('DEMO1000', 'T1');
+        INSERT INTO material (course_id, kind, name, week, format, content_hash, imported_at)
+            VALUES (1, 'slides', 'w1', 1, 'pdf', '{HASH_A}', 'now');
+        INSERT INTO material_page VALUES (1, 1, 'one'), (1, 2, 'two');
+        """
+    )
+    monkeypatch.setattr(db_module, "load_migrations", lambda: real)
+    assert migrate(conn) == len(real)
+
+    rows = conn.execute("SELECT material_id, page, text FROM material_page").fetchall()
+    assert [tuple(r) for r in rows] == [(1, 1, "one"), (1, 2, "two")]
+    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    conn.execute(
+        "INSERT INTO material (course_id, kind, name, week, format, content_hash, imported_at)"
+        f" VALUES (1, 'slides', 'w2', 2, 'ipynb', '{HASH_A}', 'now')"
+    )
+    conn.execute("DELETE FROM material WHERE id = 1")  # pages still follow their material
+    assert conn.execute("SELECT count(*) FROM material_page").fetchone()[0] == 0
