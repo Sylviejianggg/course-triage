@@ -99,10 +99,8 @@ For UNSW students: recordings from Echo360, and optionally the course's Ed discu
    copies it to the inbox once you confirm. Download the lectures in order, so the proposals
    are right.
 
-   Or use the [transcript exporter](extension/), a Chrome extension you load yourself, which
-   saves the lecture you have open to `Downloads/course-triage`. Set
-   `inbox_dir = "~/Downloads/course-triage"` in your config so that folder is the inbox;
-   without it, the inbox is `data/inbox`.
+   There is also a small Chrome extension in [`extension/`](extension/) that saves the open
+   lecture's transcript; its README explains the setup.
 3. **Add course materials** next to the transcripts, as PDF, markdown or Jupyter notebooks.
    Download them from wherever your course posts them (Moodle, WebCMS3, …);
    [Adding slides and course documents](docs/adding-materials.md) explains where to find them,
