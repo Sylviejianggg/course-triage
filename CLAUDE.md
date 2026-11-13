@@ -54,6 +54,9 @@
   只读、自包含、有打印样式；测试用 `examples/` 检查每个链接都落在锚点上）。✅ README"Reading without Obsidian"。✅ 单讲字幕导出插件（`extension/`，只有 `activeTab`、`scripting`、`downloads` 权限，
   用户填课程代码、周和序号，存到 `Downloads/course-triage/`）和 `inbox_dir` 配置；2026-10-31 作者在真实 Echo360 上验证过
   （一门真实课程的两节：条数和时长合理，`folder_import` 认出课程和讲次，非录播页有提示、不保存）
+- **不用插件的字幕导入**（ADR 0021，2026-11-05）：✅ `course-triage add`（`sources/transcripts/downloads.py`）：把 `~/Downloads` 里官方下载的 VTT
+  复制进 inbox，课程看文件名，讲次按下载顺序提议、用户确认，比较字幕文字跳过已有的讲次。已核对：官方 VTT 和插件 JSON 条数、文字、时间都相同；
+  列表页的 Download 没有字幕，要逐节在录播页下载；文件名认不出讲次
 - **校准和选模型**（设计 §10；细节和文件位置在 `private/会话交接.md`）：✅ Haiku 5.5 价格（按提示长度两档）；
   ✅ DEMO 对比：全 Haiku 漏判了计分作业 → ✅ 加了不靠 LLM 的兜底检查（`GRADED_CUES`：分节时提示、第 1 层"Graded work?"列、
   定时运行通知一次）；✅ 一节真实的课（115 分钟）校准：全 Sonnet $0.49，和设计估算吻合；Haiku 地图少标 🔴、笔记结构错误被拒收。
@@ -99,6 +102,7 @@ uv run pytest -q                          # 测试
 uv run mypy && uv run ruff check . && uv run ruff format --check .
 uv run pre-commit run --all-files         # 隐私检查、gitleaks、lint
 uv run course-triage sync [--full]        # 同步（需要 config.local.toml 和 .env）
+uv run course-triage add [--from DIR]     # 把下载的 VTT 放进 inbox，逐个确认讲次（要在终端里运行）
 uv run course-triage segment [--mode replay|record|auto] [--model ID] [--effort E]   # 新字幕分节（auto/record 会花钱）
 uv run course-triage map [--mode replay|record|auto] [--model ID] [--effort E]       # 已分节的课做地图（auto/record 会花钱）
 uv run course-triage notes [--mode replay|record|auto] [--model ID] [--effort E]     # 有地图的课写笔记（auto/record 会花钱）

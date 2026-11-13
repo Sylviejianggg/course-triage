@@ -12,6 +12,7 @@ import sys
 import tempfile
 from collections import Counter
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 from typing import get_args
@@ -87,6 +88,16 @@ from course_triage.sources.ed.sync import sync_ed_course
 from course_triage.sources.http import AuthError, HttpError
 from course_triage.sources.materials import sync_materials
 from course_triage.sources.transcripts import load_sources
+from course_triage.sources.transcripts.downloads import (
+    Download,
+    LectureId,
+    lecture_name,
+    next_lecture,
+    parse_lecture,
+    read_inbox,
+    save_to_inbox,
+    scan_downloads,
+)
 from course_triage.sources.transcripts.sync import sync_transcripts
 from course_triage.store import connect, transaction
 from course_triage.store.courses import ensure_course
@@ -716,6 +727,72 @@ def run_schedule(
     return EXIT_OK
 
 
+def ask_lecture(
+    ask: Callable[[str], str], download: Download, proposed: LectureId, taken: set[LectureId]
+) -> LectureId | None:
+    """Which lecture this download is; None to skip it. A lecture already there is refused."""
+    print(f"{download.path.name}")
+    when = datetime.fromtimestamp(download.downloaded_at).strftime("%d %b %H:%M")
+    print(f'  downloaded {when}, {download.minutes} min, opens: "{download.opening}"')
+    while True:
+        answer = ask(
+            f"  Save as {lecture_name(proposed)}? [Enter: yes, w8l1: another lecture, s: skip] "
+        )
+        answer = answer.strip().lower()
+        if answer == "s":
+            return None
+        lecture = parse_lecture(answer) if answer else proposed
+        if lecture is None:
+            print("  Type w<week>l<seq>, like w8l1, or s to skip.")
+        elif lecture in taken:
+            print(f"  {lecture_name(lecture)} is already in the inbox.")
+        else:
+            return lecture
+
+
+def run_add(config: Config, source: Path, *, ask: Callable[[str], str] | None) -> int:
+    """Copy new transcripts from the downloads folder into the inbox, confirming each lecture.
+
+    A wrong lecture number would cost an LLM run and misfile the notes, so without a terminal to
+    ask on, nothing is saved.
+    """
+    if ask is None:
+        print("Run `add` in a terminal: each lecture needs your confirmation.", file=sys.stderr)
+        return EXIT_CONFIG
+    if not source.is_dir():
+        print(f"No folder at {source}.", file=sys.stderr)
+        return EXIT_FAILED
+    scan = scan_downloads(source, config.courses)
+    for message in scan.skipped:
+        print(f"  skipped {message}", file=sys.stderr)
+    added, already = 0, 0
+    try:
+        for course in config.courses:
+            folder = config.inbox_dir / course.code
+            inbox = read_inbox(folder)
+            for download in scan.downloads:
+                if download.course != course:
+                    continue
+                if download.cues in inbox.cues:
+                    already += 1
+                    continue
+                proposed = next_lecture(inbox.taken, len(course.timetable))
+                lecture = ask_lecture(ask, download, proposed, inbox.taken)
+                if lecture is None:
+                    continue
+                dest = save_to_inbox(download, folder, lecture)
+                inbox.taken.add(lecture)
+                inbox.cues[download.cues] = lecture
+                added += 1
+                print(f"  Saved {course.code}/{dest.name}")
+    except (EOFError, KeyboardInterrupt):
+        print("\nStopped. What was saved stays saved.")
+    print(f"{added} added to the inbox, {already} already there.")
+    if added:
+        print("The next `sync`, or the next scheduled run, imports them.")
+    return EXIT_OK
+
+
 def run_demo(
     out_dir: Path,
     env: dict[str, str],
@@ -841,6 +918,16 @@ def build_parser() -> argparse.ArgumentParser:
             default=default_effort,
             help="how much the model thinks (billed as output); default: the model's own",
         )
+    add = sub.add_parser(
+        "add", help="copy downloaded transcripts into the inbox, confirming each lecture"
+    )
+    add.add_argument(
+        "--from",
+        dest="source",
+        type=Path,
+        default=Path.home() / "Downloads",
+        help="the folder to look in; default: ~/Downloads",
+    )
     sub.add_parser("render", help="write maps, notes and the index as markdown (no LLM)")
     sub.add_parser(
         "eval", help="checks and hit rates against your marks on the maps (no LLM, local only)"
@@ -913,6 +1000,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_map(config, env, mode=args.mode, model=args.model, effort=args.effort)
     if args.command == "notes":
         return run_notes(config, env, mode=args.mode, model=args.model, effort=args.effort)
+    if args.command == "add":
+        return run_add(config, args.source, ask=input if sys.stdin.isatty() else None)
     if args.command == "render":
         return run_render(config)
     if args.command == "eval":

@@ -92,10 +92,17 @@ For UNSW students: recordings from Echo360, and optionally the course's Ed discu
    to use it, set the course's Ed id and `ED_API_TOKEN`, and the maps also use staff posts from
    the discussion board. Otherwise delete the course's `[courses.ed]` block.
 2. **Add lectures.** Each lecture's transcript goes in the inbox as
-   `<COURSE>/w<week>l<seq>.json` or `.vtt`. The [transcript exporter](extension/), a Chrome
-   extension you load yourself, saves the lecture you have open in Echo360 in one click, to
-   `Downloads/course-triage`. Set `inbox_dir = "~/Downloads/course-triage"` in your config so
-   that folder is the inbox; without it, the inbox is `data/inbox`.
+   `<COURSE>/w<week>l<seq>.json` or `.vtt`. On the recording's page in Echo360, choose
+   **Download** and save the **VTT** from the Transcript tab (the Download on the course's list
+   of recordings only has video and audio). Then run `uv run course-triage add`: it finds the
+   new files in `~/Downloads` by their course code, proposes which lecture each one is, and
+   copies it to the inbox once you confirm. Download the lectures in order, so the proposals
+   are right.
+
+   Or use the [transcript exporter](extension/), a Chrome extension you load yourself, which
+   saves the lecture you have open to `Downloads/course-triage`. Set
+   `inbox_dir = "~/Downloads/course-triage"` in your config so that folder is the inbox;
+   without it, the inbox is `data/inbox`.
 3. **Add course materials** next to the transcripts, as PDF, markdown or Jupyter notebooks.
    Download them from wherever your course posts them (Moodle, WebCMS3, …);
    [Adding slides and course documents](docs/adding-materials.md) explains where to find them,

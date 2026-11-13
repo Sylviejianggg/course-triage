@@ -17,8 +17,8 @@ from course_triage.models import Segment
 from course_triage.sources.transcripts import API_VERSION, FetchedTranscript, FetchResult
 from course_triage.sources.transcripts.formats import parse_echo360_json, parse_vtt
 
-_NAME = re.compile(r"^w(\d{1,2})l(\d{1,2})\.(json|vtt)$", re.IGNORECASE)
-_PARSERS: dict[str, Callable[[str], list[Segment]]] = {
+LECTURE_FILE = re.compile(r"^w(\d{1,2})l(\d{1,2})\.(json|vtt)$", re.IGNORECASE)
+PARSERS: dict[str, Callable[[str], list[Segment]]] = {
     "json": parse_echo360_json,
     "vtt": parse_vtt,
 }
@@ -42,7 +42,7 @@ class FolderImport:
             if path.name.startswith(".") or not path.is_file():
                 continue
             rel = f"{course.code}/{path.name}"
-            match = _NAME.match(path.name)
+            match = LECTURE_FILE.match(path.name)
             if match is None:
                 result.skipped.append(f"{rel}: name is not w<week>l<seq>.json|vtt")
                 continue
@@ -58,7 +58,7 @@ class FolderImport:
             path = by_format[fmt]
             try:
                 raw = path.read_bytes()
-                segments = _PARSERS[fmt](raw.decode("utf-8"))
+                segments = PARSERS[fmt](raw.decode("utf-8"))
                 result.transcripts.append(
                     FetchedTranscript(
                         week=week,
