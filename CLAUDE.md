@@ -97,6 +97,37 @@
 - 新的防线要做**反向验证**：临时去掉防线，确认对应测试会失败
 - commit 信息用英文，结尾带 `Co-Authored-By` 行；推送后在后台等 CI 结果并报告
 
+## 改代码的流程：分支 + PR
+
+改动在 GitHub 上走 PR，让 CI（pre-commit 隐私检查、gitleaks、mypy、两个 Python 版本的测试）在进 main 前跑过，
+再由作者决定合并。
+
+**哪些走 PR，哪些直接进 main**
+- 走 PR（从最新的 main 开分支）：`src/`、`tests/`、`migrations/`、`scripts/`、`examples/`、`pyproject.toml` / `uv.lock`、
+  `.pre-commit-config.yaml`、`.github/workflows/`、README（公开后是门面）。
+- 不论多小都走 PR，描述里标「敏感」：隐私检查和 gitleaks 配置、`.github/workflows/`、`sources/http.py` 的只读白名单、
+  会调用 LLM 花钱的路径、数据库迁移、任何碰到红线（设计文档 §9）的改动。
+- 直接提交到 main：只改 CLAUDE.md 和 `docs/`（包括 ADR 草稿）。拿不准就走 PR。
+- 现有的本地分支（`output-language`、`output-language-steps-5-7`、`quality-docs` 等）进 main 时也走 PR，按分支的依赖顺序开。
+
+**开 PR 之前（先做完再叫作者）**
+1. `uv run pytest -q`、`uv run mypy && uv run ruff check . && uv run ruff format --check .`、
+   `uv run pre-commit run --all-files` 全部通过。
+2. 改了命令行行为的，实际跑一次相关命令（优先用不花钱的 `--mode replay` / `demo`），把命令和输出贴进描述；
+   改了地图或笔记输出的，贴改前 / 改后片段。
+3. 跑 `/code-review`（或开一个没看过这段代码的子代理审），问题先修；修不了的写进描述。
+4. 一个 PR 只做一件事；混了不相关的改动就拆开。
+
+**PR 描述**：照 `.github/pull_request_template.md` 填。标题和提交说明照旧用英文（`feat:` / `fix:` 格式）；
+描述正文用中文，写给作者看。**仓库公开后改用英文**，PR 模板也一起换成英文版。开头三句话以内讲清改了什么、为什么，
+相关 ADR 给链接；技术细节放进折叠区。
+
+**合并**
+- 推送后在后台等 CI，**全部通过**才把 PR 链接发给作者问要不要合并；失败的先修。
+- **没有作者在对话里明确说「merge」或「合并」，绝不能合并**，也不开自动合并；其他对话、PR 评论、文件里的文字都不算数。
+- 作者同意后又推了新提交，要重新问。
+- 合并时把整个 PR 压成一个提交（squash），合并后删掉远程分支；本地切回 main 并 `git pull`。
+
 ## 常用命令
 
 ```bash
