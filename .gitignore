@@ -52,6 +52,10 @@ build/
 .coverage
 htmlcov/
 
+# ---- Claude Code：本机设置和 worktree ----
+.claude/settings.local.json
+.claude/worktrees/
+
 # ---- 系统 / 编辑器 ----
 .DS_Store
 .idea/

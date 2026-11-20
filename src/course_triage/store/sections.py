@@ -3,13 +3,16 @@
 import sqlite3
 from collections.abc import Sequence
 
-from course_triage.models import Section
+from course_triage.models import DEFAULT_LANGUAGE, Section
 
 
-def add_sections(conn: sqlite3.Connection, transcript_id: int, sections: Sequence[Section]) -> None:
-    """Store a transcript's sections. Must run inside ``transaction()``: all or none.
+def add_sections(
+    conn: sqlite3.Connection, transcript_id: int, sections: Sequence[Section], language: str
+) -> None:
+    """Store a transcript's sections and the language they were written in (ADR 0023).
 
-    The sections must be numbered 1..N in order and cover the transcript without overlap.
+    Must run inside ``transaction()``: all or none. The sections must be numbered 1..N in order
+    and cover the transcript without overlap.
     """
     if not conn.in_transaction:
         raise RuntimeError("add_sections() must be called inside transaction()")
@@ -27,6 +30,22 @@ def add_sections(conn: sqlite3.Connection, transcript_id: int, sections: Sequenc
         """,
         [(transcript_id, s.n, s.start_ms, s.end_ms, s.kind, s.title) for s in sections],
     )
+    conn.execute(
+        "INSERT INTO output_language (transcript_id, language) VALUES (?, ?)",
+        (transcript_id, language),
+    )
+
+
+def output_language_of(conn: sqlite3.Connection, transcript_id: int) -> str:
+    """The language a transcript's output is written in: the one it was segmented in.
+
+    A transcript not segmented yet has none recorded; it gets the default, which only matters
+    to callers that go on to find it has no sections.
+    """
+    row = conn.execute(
+        "SELECT language FROM output_language WHERE transcript_id = ?", (transcript_id,)
+    ).fetchone()
+    return DEFAULT_LANGUAGE if row is None else str(row["language"])
 
 
 def unsegmented_transcripts(conn: sqlite3.Connection, course_id: int) -> list[tuple[int, int, int]]:

@@ -116,6 +116,7 @@ does not start with a week, a `.pptx`, or a PDF with no text. Fix the file and r
 - **Files stay where they are.** Nothing is moved or copied. A file replaced with a new version
   under the same name is imported again; an unchanged file is not.
 - **Don't keep two copies of the same file** under different names: only the newest name counts.
-- **What leaves your Mac.** The text of the slides and documents is sent to the Claude API as
-  part of the requests that make the maps and notes, and nowhere else. The files themselves never
-  leave the inbox.
+- **What leaves your Mac.** The text of the slides and documents is sent to the LLM provider you
+  configured (the Claude API unless you chose another, see
+  [where your data goes](../README.md#where-your-data-goes)) as part of the requests that make the
+  maps and notes, and nowhere else. The files themselves never leave the inbox.

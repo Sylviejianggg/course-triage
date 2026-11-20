@@ -6,8 +6,9 @@ import pytest
 from course_triage.cli import run_sync
 from course_triage.config import Config, Course, EdCourse
 from course_triage.demo.build import answer_key, build_lecture, load_course
-from course_triage.models import GRADED_TITLE, Material, Section
-from course_triage.pipelines.lines import Line
+from course_triage.models import GRADED_TITLE, Material, Section, Segment
+from course_triage.pipelines.clean import Cleaner, Rule
+from course_triage.pipelines.lines import Line, to_lines
 from course_triage.pipelines.map_inputs import (
     GRADED_PLACEHOLDER,
     LectureInput,
@@ -78,6 +79,33 @@ def test_graded_lines_never_reach_the_model() -> None:
     assert "bike hire" not in text and "duplicate trips" not in text
     assert f"§{graded.n} graded: {GRADED_TITLE}\n{GRADED_PLACEHOLDER}" in text
     assert set(inp.visible_lines()) == {line.n for line in inp.lines} - {h.n for h in hidden}
+
+
+def test_a_new_asr_rule_cannot_pull_graded_words_into_a_visible_line() -> None:
+    """Red line (ADR 0026). §2 is graded and was cut where "etc." ended a line; a rule added
+    later drops that full stop. Reverse-verified: without the section starts this test fails."""
+    segments = [
+        Segment(0, 3000, "We covered joins, etc.", 0.95),
+        Segment(3000, 6000, "The assignment answer is forty two.", 0.95),
+        Segment(6000, 9000, "Back to joins.", 0.95),
+    ]
+    sections = (
+        Section(1, 0, 3000, "content", "Joins"),
+        Section(2, 3000, 6000, "graded", GRADED_TITLE),
+        Section(3, 6000, 9000, "content", "More joins"),
+    )
+    cleaned = Cleaner([Rule("etc.", "etc", "replace")], "X").clean(segments)
+    inp = LectureInput(
+        lines=tuple(to_lines(cleaned, [s.start_ms for s in sections])),
+        sections=sections,
+        slides=(),
+        documents=(),
+        ed=(),
+    )
+    sent = render_transcript(inp)
+    assert "forty two" not in sent
+    assert all("forty two" not in line.text for line in inp.visible_lines().values())
+    assert "We covered joins, etc" in sent and "Back to joins." in sent
 
 
 def test_other_sections_are_sent_in_full() -> None:

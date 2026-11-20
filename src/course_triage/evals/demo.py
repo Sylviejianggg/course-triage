@@ -14,7 +14,15 @@ from typing import Any
 from course_triage.demo.build import DemoCourse, answer_key, build_lecture, load_course
 from course_triage.evals.checks import LectureChecks, render_checks
 from course_triage.evals.hits import Hits, LectureLabels, hits, render_hits
-from course_triage.models import KeyPoint, KnowledgePoint, Label, LogisticsNote, MapRow, Section
+from course_triage.models import (
+    DEFAULT_LANGUAGE,
+    KeyPoint,
+    KnowledgePoint,
+    Label,
+    LogisticsNote,
+    MapRow,
+    Section,
+)
 from course_triage.store.courses import ensure_course
 from course_triage.store.llm_calls import Spend, spend_by_purpose
 from course_triage.store.maps import map_of, mapped_lectures
@@ -32,8 +40,8 @@ class SectionScore:
     level: tuple[str, str]
     basis: tuple[tuple[str, ...], str]  # any of the wanted ones is right
     where: tuple[str, str]
-    concepts: tuple[str, ...]  # wanted in the notes for this §
-    missing_concepts: tuple[str, ...]
+    concepts: tuple[tuple[str, ...], ...]  # wanted in the notes for this §; any spelling counts
+    missing_concepts: tuple[tuple[str, ...], ...]
 
     @property
     def basis_ok(self) -> bool:
@@ -130,8 +138,10 @@ def score_lecture(
                 level=(a["level"], row.level),
                 basis=(tuple(a["basis"]), row.basis),
                 where=(a["where"], a["where"] if where_ok(a["where"], row, key) else where),
-                concepts=tuple(a["concepts"]),
-                missing_concepts=tuple(c for c in a["concepts"] if c.lower() not in notes),
+                concepts=tuple(tuple(c) for c in a["concepts"]),
+                missing_concepts=tuple(
+                    tuple(c) for c in a["concepts"] if not any(x.lower() in notes for x in c)
+                ),
             )
         )
     answer_starts = {a["start_ms"] for a in answer["sections"]}
@@ -213,10 +223,19 @@ def cell(wanted: str, got: str, ok: bool) -> str:
     return got if ok else f"{got} ✗ (key: {wanted})"
 
 
-def render_scorecard(card: Scorecard, checked: Sequence[LectureChecks]) -> str:
-    """The evaluation as markdown: examples/eval.md, and eval.md next to the demo output."""
+def render_scorecard(
+    card: Scorecard, checked: Sequence[LectureChecks], language: str = DEFAULT_LANGUAGE
+) -> str:
+    """The evaluation as markdown: examples/eval.md, and eval.md next to the demo output.
+
+    In English whatever the output language: it is for developers, like the command line
+    (ADR 0023). Only the heading says which output it scores.
+    """
+    heading = "# DEMO1000 evaluation"
+    if language != DEFAULT_LANGUAGE:
+        heading += f" (output language: {language}, ADR 0023)"
     out = [
-        "# DEMO1000 evaluation",
+        heading,
         "",
         "Written by `course-triage demo` (ADR 0005). No LLM is called to evaluate.",
         "",
@@ -240,6 +259,15 @@ def render_scorecard(card: Scorecard, checked: Sequence[LectureChecks]) -> str:
         "",
         "The run scored against the answer keys written into the lecture scripts",
         "(`src/course_triage/demo/demo1000/lectures/`).",
+        "",
+        "The keys were written before any model ran. Wherever the first live runs disagreed",
+        "with them, the materials were read again, and the keys were changed where the",
+        "materials supported the model: the welcome became two sections, a preview of the next",
+        "lecture became logistics, two levels changed (one to 🔴, one to ⚪), and four sections",
+        "accept a second evidence type. One sentence of lab 1 changed too. For Chinese output,",
+        "a concept may also be written as a Chinese word (Wednesday as 周三). Every change and",
+        "its reason: `git log -p -- src/course_triage/demo/demo1000/lectures/",
+        "src/course_triage/demo/demo1000/lab1.md`.",
         "",
         "| Metric | Result |",
         "|---|---|",
@@ -274,7 +302,11 @@ def render_scorecard(card: Scorecard, checked: Sequence[LectureChecks]) -> str:
                 "—"
                 if not s.concepts
                 else ratio((len(s.concepts) - len(s.missing_concepts), len(s.concepts)))
-                + (" ✗ missing: " + ", ".join(s.missing_concepts) if s.missing_concepts else "")
+                + (
+                    " ✗ missing: " + ", ".join(" / ".join(c) for c in s.missing_concepts)
+                    if s.missing_concepts
+                    else ""
+                )
             )
             out.append(
                 f"| {s.n} | {s.title} "

@@ -20,6 +20,7 @@ class LlmCall:
     cost_usd: float
     started_at: str  # ISO 8601 UTC
     duration_ms: int
+    provider: str = "anthropic"  # 'anthropic' or an OpenAI-compatible one (ADR 0025)
 
 
 def add_llm_call(conn: sqlite3.Connection, call: LlmCall) -> int:
@@ -30,8 +31,8 @@ def add_llm_call(conn: sqlite3.Connection, call: LlmCall) -> int:
         INSERT INTO llm_call (
             run_id, purpose, requested_model, served_model, mode, request_hash, stop_reason,
             input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd,
-            started_at, duration_ms
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            started_at, duration_ms, provider
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         RETURNING id
         """,
         astuple(call),

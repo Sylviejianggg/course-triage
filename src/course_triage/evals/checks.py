@@ -18,7 +18,6 @@ from itertools import pairwise
 from pathlib import Path
 
 from course_triage.models import (
-    GRADED_TITLE,
     KeyPoint,
     KnowledgePoint,
     Label,
@@ -35,12 +34,13 @@ from course_triage.renderers.obsidian import (
     level_cell,
     split_front_matter,
 )
+from course_triage.renderers.strings import EN, Strings
 from course_triage.store.courses import ensure_course
 from course_triage.store.labels import labels_of
 from course_triage.store.maps import map_of, mapped_lectures
 from course_triage.store.materials import lecture_slides
 from course_triage.store.notes import notes_of
-from course_triage.store.sections import sections_of
+from course_triage.store.sections import output_language_of, sections_of
 from course_triage.store.transcripts import segments_of
 
 MAX_GAP_MS = 5 * 60 * 1000
@@ -55,6 +55,10 @@ GRADED_CUES = re.compile(
     r"|\bhand(?:ed)? in\b",
     re.IGNORECASE,
 )
+# A citation such as "(§4)" in either kind of bracket: a Chinese file has full-width ones
+# (Strings.cite), and a check that knew only one kind would pass the other unread.
+_OPEN, _CLOSE = "[(\uff08]", "[)\uff09]"
+_CITATION_AT_END = rf"{_OPEN}([^()\uff08\uff09]*){_CLOSE}( ⚠️)?$"
 REFERENCE_PROBLEMS = ("basis:", "where:", "source:", "slides:", "related:", "code:")
 
 # An NB or Note box, as pypdf or markdown gives it: a line starting "NB:" / "N.B." / "Note -",
@@ -133,16 +137,22 @@ def _cells(line: str) -> list[str]:
 
 
 def map_file_failures(
-    text: str, sections: Sequence[Section], rows: Sequence[MapRow], labels: Sequence[Label] = ()
+    text: str,
+    sections: Sequence[Section],
+    rows: Sequence[MapRow],
+    labels: Sequence[Label] = (),
+    strings: Strings = EN,
 ) -> list[str]:
     """Shape of the rendered map, and nothing but a time for a graded §.
 
     A Level cell shows the stored level, or the reader's correction and marks (``labels``).
+    ``strings``: the fixed text of the lecture's language.
     """
     found = []
     body = split_front_matter(text)[1]
+    header = _cells(strings.map_header)  # by cell, so a table its reader aligned still counts
     table = [
-        line for line in body.splitlines() if line.startswith("| §") and "| Time |" not in line
+        line for line in body.splitlines() if line.startswith("| §") and _cells(line) != header
     ]
     if len(table) != len(sections):
         found.append(f"map file: {len(table)} table rows for {len(sections)} §")
@@ -159,20 +169,23 @@ def map_file_failures(
         if s.n not in by_n or level != level_cell(by_n[s.n], labels):
             found.append(f"map file: §{s.n} level {level!r} is not the stored one")
         if s.n in graded and (topic, summary, where) != (
-            GRADED_TITLE,
-            GRADED_TITLE,
-            f"Recording §{s.n}",
+            strings.graded_title,
+            strings.graded_title,
+            strings.where_recording.format(n=s.n),
         ):
             found.append(f"red line: map file shows more than the time of graded §{s.n}")
     for line in body.splitlines():
-        cited = re.search(r"\(([^()]*)\)( ⚠️)?$", line) if line.startswith("- ") else None
+        cited = re.search(_CITATION_AT_END, line) if line.startswith("- ") else None
         if cited and graded & {int(n) for n in re.findall(r"§(\d+)", cited.group(1))}:
             found.append("red line: a key point in the map file cites a graded §")
     return found
 
 
 def notes_file_failures(
-    text: str, sections: Sequence[Section], points: Sequence[KnowledgePoint]
+    text: str,
+    sections: Sequence[Section],
+    points: Sequence[KnowledgePoint],
+    strings: Strings = EN,
 ) -> list[str]:
     """Shape of the rendered notes, and nothing but a time for a graded §."""
     found = []
@@ -189,11 +202,10 @@ def notes_file_failures(
     for s in sections:
         if s.n not in graded:
             continue
-        fixed = (
-            f"- {GRADED_TITLE} at {clock(s.start_ms)} (§{s.n}): not summarised; "
-            "watch the recording."
+        fixed = strings.graded_note.format(
+            title=strings.graded_title, time=clock(s.start_ms), n=s.n
         )
-        if body.count(f"(§{s.n})") != 1 or fixed not in body:
+        if len(re.findall(rf"{_OPEN}§{s.n}{_CLOSE}", body)) != 1 or fixed not in body:
             found.append(f"red line: notes file shows more than the time of graded §{s.n}")
         if re.search(rf"^\*§{s.n} · ", body, re.MULTILINE):
             found.append(f"red line: a knowledge point in the notes file is graded §{s.n} only")
@@ -224,11 +236,11 @@ def check_lecture(
     if map_text is None:
         failures.append("map file: missing")
     else:
-        failures += map_file_failures(map_text, sections, rows, labels)
+        failures += map_file_failures(map_text, sections, rows, labels, lecture.strings)
     if points and notes_text is None:
         failures.append("notes file: missing")
     elif notes_text is not None:
-        failures += notes_file_failures(notes_text, sections, points)
+        failures += notes_file_failures(notes_text, sections, points, lecture.strings)
 
     cited = [r for r in rows if r.evidence_quote is not None]  # all but graded rows
     content, red = coverage_gaps(sections, rows, points)
@@ -262,7 +274,7 @@ def check_course(
     course_id = ensure_course(conn, code, term)
     checked = []
     for transcript_id, week, seq, title in mapped_lectures(conn, course_id):
-        lecture = Lecture(code, week, seq, title)
+        lecture = Lecture(code, week, seq, title, output_language_of(conn, transcript_id))
         mapped = map_of(conn, transcript_id)
         assert mapped is not None
         _, points = notes_of(conn, transcript_id) or ([], [])

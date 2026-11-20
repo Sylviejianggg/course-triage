@@ -1,0 +1,89 @@
+"""What ``course-triage status`` shows: how far each lecture got, and the latest runs.
+
+Counts and states only: no titles, summaries or other course content.
+"""
+
+import sqlite3
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class LectureProgress:
+    week: int
+    seq: int
+    sections: int  # 0: not segmented yet
+    mapped: bool
+    noted: bool
+    language: str | None  # set when it was segmented (ADR 0023)
+    corrected: int  # rows whose level you changed on the map (ADR 0018)
+    examined: int  # rows you marked as examined
+    unchecked: int  # map rows, key points, knowledge points, logistics the program could not check
+
+
+@dataclass(frozen=True)
+class RunRecord:
+    command: str
+    started_at: str
+    status: str
+    error: str | None
+
+
+def course_id_of(conn: sqlite3.Connection, code: str, term: str) -> int | None:
+    row = conn.execute("SELECT id FROM course WHERE code = ? AND term = ?", (code, term)).fetchone()
+    return None if row is None else int(row["id"])
+
+
+def lecture_progress(conn: sqlite3.Connection, course_id: int) -> list[LectureProgress]:
+    """One row per lecture, for its newest transcript (the one every step works on)."""
+    rows = conn.execute(
+        """
+        SELECT l.week, l.seq,
+               (SELECT count(*) FROM section WHERE transcript_id = t.id) AS sections,
+               EXISTS (SELECT 1 FROM lecture_map WHERE transcript_id = t.id) AS mapped,
+               EXISTS (SELECT 1 FROM lecture_notes WHERE transcript_id = t.id) AS noted,
+               (SELECT language FROM output_language WHERE transcript_id = t.id) AS language,
+               (SELECT count(*) FROM label
+                WHERE transcript_id = t.id AND kind = 'correction') AS corrected,
+               (SELECT count(*) FROM label
+                WHERE transcript_id = t.id AND kind = 'examined') AS examined,
+               (SELECT count(*) FROM map_row
+                WHERE transcript_id = t.id AND problems <> '[]')
+             + (SELECT count(*) FROM key_point
+                WHERE transcript_id = t.id AND problems <> '[]')
+             + (SELECT count(*) FROM knowledge_point
+                WHERE transcript_id = t.id AND problems <> '[]')
+             + (SELECT count(*) FROM notes_logistics
+                WHERE transcript_id = t.id AND problems <> '[]') AS unchecked
+        FROM lecture AS l
+        JOIN transcript AS t ON t.id = (
+            SELECT id FROM transcript
+            WHERE lecture_id = l.id
+            ORDER BY imported_at DESC, id DESC
+            LIMIT 1
+        )
+        WHERE l.course_id = ?
+        ORDER BY l.week, l.seq
+        """,
+        (course_id,),
+    ).fetchall()
+    return [
+        LectureProgress(
+            week=row["week"],
+            seq=row["seq"],
+            sections=row["sections"],
+            mapped=bool(row["mapped"]),
+            noted=bool(row["noted"]),
+            language=row["language"],
+            corrected=row["corrected"],
+            examined=row["examined"],
+            unchecked=row["unchecked"],
+        )
+        for row in rows
+    ]
+
+
+def recent_runs(conn: sqlite3.Connection, limit: int) -> list[RunRecord]:
+    rows = conn.execute(
+        "SELECT command, started_at, status, error FROM run ORDER BY id DESC LIMIT ?", (limit,)
+    ).fetchall()
+    return [RunRecord(**dict(row)) for row in rows]

@@ -18,6 +18,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from course_triage.models import (
+    DEFAULT_LANGUAGE,
     KeyPoint,
     KnowledgePoint,
     Label,
@@ -28,42 +29,28 @@ from course_triage.models import (
 )
 from course_triage.pipelines.index import IndexEntry
 from course_triage.pipelines.notes import level_of
+from course_triage.renderers.strings import Strings, strings_for
 
 LEVEL_MARK = {"red": "🔴", "yellow": "🟡", "white": "⚪"}
 CORRECTED = "✏️"
 EXAMINED = "📝"
-BASIS_NAME = {
-    "lecturer_quote": "Lecturer",
-    "assessment_info": "Assessment info",
-    "past_exam": "Past exam",
-    "practice_lab": "Practice/lab",
-    "ed_staff": "Ed (staff)",
-    "inferred": "Inferred",
+# What a reader may type instead of the symbols, in any output language and any case (ADR 0018
+# revision): emoji are awkward to type in a table cell. Whole words only; a render writes the
+# symbols back.
+LEVEL_WORDS = {
+    "red": "red",
+    "yellow": "yellow",
+    "white": "white",
+    "红": "red",
+    "黄": "yellow",
+    "白": "white",
+    # the names the Chinese legend gives the levels
+    "重点": "red",
+    "了解": "yellow",
+    "低优先": "white",
+    "低优先级": "white",
 }
-KEY_POINT_HEADING = {
-    "formula": "Formulas and rules",
-    "mistake": "⚠️ Common mistakes",
-    "forget": "🫥 Easy to forget",
-}
-MAP_NOTE = """\
-> [!NOTE]
-> **This map is a prediction**, made from the lecture and the course materials. It helps you \
-decide what to study first; it does not replace studying the course, and exams can change.
-> 🔴 **Key**: likely to be examined, study first (when unsure, the map says red) · \
-🟡 **Know**: know the idea, go deeper if there is time · ⚪ **Low priority**: may still be \
-examined, study last. ⚪ never means "skip".
-> ⚠️ marks a reference the program could not verify; see the end of the page.
-> **Your marks** in the Level column are kept: change the symbol to correct a level \
-(✏️ shows it was corrected), add 📝 and the assessment's name once a § was examined."""
-NOTES_NOTE = """\
-> [!NOTE]
-> **AI-written notes** of this lecture, in lecture order. They may contain mistakes: check the \
-slides and the recording for anything that matters.
-> 💬 stressed by the lecturer · ⚠️ common mistake · 🎬 said in class, not on the slides"""
-INDEX_NOTE = """\
-> [!NOTE]
-> Every knowledge point of the course, A to Z. Search with your editor's search; each name \
-links to its notes. The level comes from the lecture map."""
+_EXAMINED_WORD = re.compile(r"(?<!\S)(?:exam|考)(?!\S)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -72,15 +59,24 @@ class Lecture:
     week: int
     seq: int
     title: str = ""
+    language: str = DEFAULT_LANGUAGE  # of everything written for this lecture (ADR 0023)
+    # The renderers default to GitHub anchors, as in examples/; a config defaults to Obsidian's.
+    links: str = "github"  # how links point at headings (ADR 0024)
 
     @property
     def key(self) -> str:
         return f"w{self.week}l{self.seq}"
 
     @property
+    def strings(self) -> Strings:
+        return strings_for(self.language)
+
+    @property
     def heading(self) -> str:
-        name = f"{self.course} · Week {self.week}, lecture {self.seq}"
-        return f"{name}: {self.title}" if self.title else name
+        name = self.strings.lecture_heading.format(course=self.course, week=self.week, seq=self.seq)
+        return (
+            self.strings.titled_heading.format(name=name, title=self.title) if self.title else name
+        )
 
 
 def clock(ms: int) -> str:
@@ -93,6 +89,16 @@ def github_slug(heading: str) -> str:
     """The anchor GitHub gives a heading: lower case, punctuation dropped, spaces to hyphens."""
     slug = re.sub(r"[^\w\- ]", "", heading.strip().lower())
     return slug.replace(" ", "-")
+
+
+# Characters that would end or change a link's target in markdown or a URL: percent-encoded in
+# an Obsidian anchor. Everything else, Chinese included, stays readable in the file.
+_ENCODED = {c: f"%{ord(c):02X}" for c in "% ()<>[]#|^\\`"}
+
+
+def obsidian_anchor(heading: str) -> str:
+    """The anchor Obsidian follows to a heading: the heading's text, encoded for a link."""
+    return "".join(_ENCODED.get(c, c) for c in heading.strip())
 
 
 class Slugs:
@@ -144,9 +150,19 @@ def read_marks(body: str) -> dict[int, RowMarks]:
     marks = {}
     for _, cells in _table_rows(body):
         cell = cells[3].replace("\ufe0f", "")  # emoji presentation selector, as some editors add
-        found = {by_symbol[ch] for ch in cell if ch in by_symbol}
-        examined = EXAMINED in cell
-        assessment = cell.split(EXAMINED, 1)[1] if examined else ""
+        # The examined mark: 📝, or the word, whichever comes first; the assessment follows it.
+        starts = [(cell.find(EXAMINED), len(EXAMINED))] if EXAMINED in cell else []
+        if word := _EXAMINED_WORD.search(cell):
+            starts.append((word.start(), len(word.group())))
+        at, length = min(starts) if starts else (len(cell), 0)
+        examined = bool(starts)
+        assessment = cell[at + length :]
+        # Symbols count anywhere, as before; words only before the assessment, a free text.
+        found = {by_symbol[ch] for ch in cell if ch in by_symbol} | {
+            LEVEL_WORDS[w]
+            for w in cell[:at].replace(CORRECTED.replace("\ufe0f", ""), " ").casefold().split()
+            if w in LEVEL_WORDS
+        }
         marks[int(cells[0][1:])] = RowMarks(
             level=found.pop() if len(found) == 1 else None,
             examined=examined,
@@ -155,10 +171,25 @@ def read_marks(body: str) -> dict[int, RowMarks]:
     return marks
 
 
+# A link to a heading: the file part, then the anchor in either style (ADR 0024).
+_HEADING_LINK = re.compile(r"(\]\([^)\s#]+\.md#)([^)\s]+)\)")
+
+
+def _without_anchors(body: str) -> str:
+    """``body`` with the anchor of every link to a heading left out, whatever its style."""
+    return _HEADING_LINK.sub(lambda m: f"{m[1]})", body)
+
+
 def only_level_cells_differ(old: str, new: str) -> bool:
-    """True when two map bodies are the same but for what the Level cells say."""
+    """True when two map bodies are the same but for what the Level cells say.
+
+    Anchors do not count either: the renderer writes them, in the style ``links`` asks for, and
+    GitHub's -1, -2 for a repeated heading have no Obsidian form. So after ``links`` changes, a
+    map the reader marked is still rewritten with the new links (ADR 0024).
+    """
 
     def without_levels(body: str) -> list[str]:
+        body = _without_anchors(body)
         lines = body.splitlines()
         for i, cells in _table_rows(body):
             cells[3] = ""
@@ -183,10 +214,19 @@ def _pages(material: str | None, pages: Sequence[int]) -> str:
     return f"{material} p.{', '.join(map(str, pages))}" if pages else material
 
 
-def _point_anchors(points: Sequence[KnowledgePoint]) -> list[str]:
+def _anchor(heading: str, links: str) -> str:
+    """The anchor of a heading whose text is unique in its file."""
+    return obsidian_anchor(heading) if links == "obsidian" else github_slug(heading)
+
+
+def _point_anchors(
+    points: Sequence[KnowledgePoint], strings: Strings, links: str = "github"
+) -> list[str]:
     """The anchor of each point's heading in the notes file, in the order rendered."""
+    if links == "obsidian":
+        return [obsidian_anchor(p.title) for p in points]
     slugs = Slugs()
-    slugs(NOTES_LOGISTICS)
+    slugs(strings.notes_logistics)
     anchors = []
     topic = None
     n = 0
@@ -198,9 +238,6 @@ def _point_anchors(points: Sequence[KnowledgePoint]) -> list[str]:
     return anchors
 
 
-NOTES_LOGISTICS = "0. Course logistics & assessment"
-
-
 def render_map(
     lecture: Lecture,
     sections: Sequence[Section],
@@ -210,42 +247,46 @@ def render_map(
     labels: Sequence[Label] = (),
 ) -> str:
     """The map; ``rows`` as the model made them, ``labels`` the reader's marks on them."""
+    S = lecture.strings
     notes_file = f"{lecture.key}-notes.md"
-    anchors = _point_anchors(points)
+    anchors = _point_anchors(points, S, lecture.links)
     by_n = {s.n: s for s in sections}
-    out = [f"# {lecture.heading}: map", "", MAP_NOTE, ""]
+    out = [f"# {S.map_title.format(heading=lecture.heading)}", "", S.map_note, ""]
     if points:
-        out += [f"Study it in the [lecture notes]({notes_file}).", ""]
-    out += [
-        "| § | Time | Topic | Level | Basis | Summary | Where to study |",
-        "|---|---|---|---|---|---|---|",
-    ]
+        out += [S.study_in_notes.format(href=notes_file), ""]
+    out += [S.map_header, "|---|---|---|---|---|---|---|"]
     unverified = []
     for r in rows:
         s = by_n[r.section]
-        basis = BASIS_NAME[r.basis] + (f" ({r.basis_source})" if r.basis_source else "")
+        graded = s.kind == "graded"
+        basis = S.basis_name[r.basis]
+        if r.basis_source:
+            basis = S.basis_with_source.format(name=basis, source=r.basis_source)
         where = {
             "slides": _pages(r.where_material, r.where_pages),
-            "this_row": "This row",
-            "transcript": f"Recording §{r.section}",
+            "this_row": S.where_this_row,
+            "transcript": S.where_recording.format(n=r.section),
             "none": "—",
         }[r.where_kind]
         links = [
-            f"[notes]({notes_file}#{anchors[i]})"
+            f"[{S.notes_link}]({notes_file}#{anchors[i]})"
             for i, p in enumerate(points)
             if p.first_section <= r.section <= p.last_section
         ]
-        if links and r.where_kind != "none":
+        # A graded row shows only its time, by § kind: its where_kind is "transcript" too, and a
+        # knowledge point may span it (§5-§7 around a graded §6).
+        if links and r.where_kind != "none" and not graded:
             where += " · " + " ".join(dict.fromkeys(links))
-        summary = cell(r.summary) + (" ⚠️" if r.problems else "")
+        title = S.graded_title if graded else cell(s.title)
+        summary = (S.graded_title if graded else cell(r.summary)) + (" ⚠️" if r.problems else "")
         out.append(
-            f"| §{r.section} | {clock(s.start_ms)} | {cell(s.title)} | {level_cell(r, labels)} "
+            f"| §{r.section} | {clock(s.start_ms)} | {title} | {level_cell(r, labels)} "
             f"| {basis} | {summary} | {where} |"
         )
         unverified += [f"§{r.section}: {p}" for p in r.problems]
 
-    out += ["", "## 📌 Key points"]
-    for kind, heading in KEY_POINT_HEADING.items():
+    out += ["", f"## {S.key_points}"]
+    for kind, heading in S.key_point_heading.items():
         items = [k for k in key_points if k.kind == kind]
         if not items:
             continue
@@ -260,10 +301,12 @@ def render_map(
                 if x
             )
             out.append(
-                f"- {k.text}" + (f" ({source})" if source else "") + (" ⚠️" if k.problems else "")
+                f"- {k.text}"
+                + (S.cite.format(x=source) if source else "")
+                + (" ⚠️" if k.problems else "")
             )
             unverified += [f"📌 {k.text[:40]}…: {p}" for p in k.problems]
-    out += _unverified(unverified)
+    out += _unverified(unverified, S)
     return "\n".join(out) + "\n"
 
 
@@ -274,28 +317,26 @@ def render_notes(
     logistics: Sequence[LogisticsNote],
     points: Sequence[KnowledgePoint],
 ) -> str:
+    S = lecture.strings
     out = [
-        f"# {lecture.heading}: notes",
+        f"# {S.notes_title.format(heading=lecture.heading)}",
         "",
-        NOTES_NOTE,
+        S.notes_note,
         "",
-        f"Triage it with the [lecture map]({lecture.key}-map.md).",
+        S.triage_link.format(href=f"{lecture.key}-map.md"),
         "",
-        f"## {NOTES_LOGISTICS}",
+        f"## {S.notes_logistics}",
         "",
     ]
     unverified = []
     graded = [s for s in sections if s.kind == "graded"]
     if not logistics and not graded:
-        out.append("Nothing about the course itself was said in this lecture.")
+        out.append(S.no_logistics)
     for n in logistics:
-        out.append(f"- {n.text} (§{n.section})" + (" ⚠️" if n.problems else ""))
-        unverified += [f"§{n.section} logistics: {p}" for p in n.problems]
+        out.append(f"- {n.text}{S.cite.format(x=f'§{n.section}')}" + (" ⚠️" if n.problems else ""))
+        unverified += [S.unverified_logistics.format(n=n.section, problem=p) for p in n.problems]
     for s in graded:
-        out.append(
-            f"- Graded task walkthrough at {clock(s.start_ms)} (§{s.n}): not summarised; "
-            "watch the recording."
-        )
+        out.append(S.graded_note.format(title=S.graded_title, time=clock(s.start_ms), n=s.n))
     topic = None
     number = 0
     for p in points:
@@ -305,9 +346,9 @@ def render_notes(
         span = section_span(p.first_section, p.last_section)
         meta = [span, LEVEL_MARK[level_of(p, rows)]]
         if p.slides:
-            meta.append("slides " + _pages(p.slides, p.pages))
+            meta.append(S.slides_meta.format(pages=_pages(p.slides, p.pages)))
         if p.related:
-            meta.append("related: " + ", ".join(p.related))
+            meta.append(S.related_meta.format(names=", ".join(p.related)))
         out += [
             "",
             f"### {p.title}",
@@ -321,19 +362,36 @@ def render_notes(
         "",
         "---",
         "",
-        f"Before an exam, review the [📌 key points]({lecture.key}-map.md#-key-points).",
+        S.review_key_points.format(
+            href=f"{lecture.key}-map.md#{_anchor(S.key_points, lecture.links)}"
+        ),
     ]
-    out += _unverified(unverified)
+    out += _unverified(unverified, S)
     return "\n".join(out) + "\n"
 
 
-def render_index(course: str, entries: Sequence[IndexEntry]) -> str:
+def render_index(
+    course: str,
+    entries: Sequence[IndexEntry],
+    language: str = DEFAULT_LANGUAGE,
+    links: str = "github",
+    lecture_number: Callable[[int, int], int | None] | None = None,
+) -> str:
+    """``lecture_number`` gives which lecture of the course a week and seq is (Course does)."""
+    S = strings_for(language)
+
+    def lecture(week: int, seq: int) -> str:
+        n = lecture_number(week, seq) if lecture_number else None
+        if n is None:
+            return S.index_lecture.format(week=week, seq=seq)
+        return S.index_lecture_number.format(week=week, seq=seq, n=n)
+
     out = [
-        f"# {course} · Knowledge index",
+        f"# {S.index_title.format(course=course)}",
         "",
-        INDEX_NOTE,
+        S.index_note,
         "",
-        "| Knowledge point | Lecture | § | Level | Slides | Related |",
+        S.index_header,
         "|---|---|---|---|---|---|",
     ]
     by_lecture: dict[tuple[int, int], list[IndexEntry]] = {}
@@ -341,7 +399,9 @@ def render_index(course: str, entries: Sequence[IndexEntry]) -> str:
         by_lecture.setdefault((e.week, e.seq), []).append(e)
     linked = []
     for (week, seq), lecture_entries in by_lecture.items():
-        slugs = _point_anchors([_as_point(e) for e in lecture_entries])
+        # Anchors come from the notes file's own headings, in its own language (ADR 0023).
+        notes_strings = strings_for(lecture_entries[0].language)
+        slugs = _point_anchors([_as_point(e) for e in lecture_entries], notes_strings, links)
         linked += [
             (e, f"w{week}l{seq}-notes.md#{a}") for e, a in zip(lecture_entries, slugs, strict=True)
         ]
@@ -349,7 +409,8 @@ def render_index(course: str, entries: Sequence[IndexEntry]) -> str:
         span = section_span(e.first_section, e.last_section)
         flag = "" if e.verified else " ⚠️"
         out.append(
-            f"| [{cell(e.title)}]({href}){flag} | W{e.week} L{e.seq} | {span} "
+            f"| [{cell(e.title)}]({href}){flag} | {lecture(e.week, e.seq)} "
+            f"| {span} "
             f"| {LEVEL_MARK[e.level]} | {_pages(e.slides, e.pages) or '—'} "
             f"| {', '.join(e.related) or '—'} |"
         )
@@ -371,14 +432,14 @@ def _as_point(e: IndexEntry) -> KnowledgePoint:
     )
 
 
-def _unverified(items: Sequence[str]) -> list[str]:
+def _unverified(items: Sequence[str], strings: Strings) -> list[str]:
     if not items:
         return []
     return [
         "",
-        "## Unverified references",
+        f"## {strings.unverified_heading}",
         "",
-        "The program could not check these; read them with care.",
+        strings.unverified_text,
         "",
     ] + [f"- {i}" for i in items]
 

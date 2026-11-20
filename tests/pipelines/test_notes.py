@@ -35,7 +35,9 @@ def reference(key: str, inp: LectureInput) -> NotesOut:
     logistics, topics = [], []
     for s in answer_key(BUILT[key])["sections"]:
         if s["kind"] == "logistics":
-            logistics.append(LogisticsOut(text=" ".join(s["concepts"]), section=s["n"]))
+            logistics.append(
+                LogisticsOut(text=" ".join(c[0] for c in s["concepts"]), section=s["n"])
+            )
         if s["kind"] != "content":
             continue
         line = next(
@@ -56,7 +58,7 @@ def reference(key: str, inp: LectureInput) -> NotesOut:
             last_section=s["n"],
             slides=slides,
             pages=pages,
-            body="Covers " + ", ".join(s["concepts"]) + ".",
+            body="Covers " + ", ".join(c[0] for c in s["concepts"]) + ".",
             evidence=Evidence(line=line.n, quote=s["key_quote"]),
             related=related.get(s["basis"][0], []),
         )
@@ -247,7 +249,27 @@ def test_text_about_our_own_inputs_is_flagged() -> None:
         "Use the map function on each element.",
         "Lines of code are cheap.",
         "```python\nprint('line 12')  # § 3 of the spec\n```",
+        # Chinese notes (ADR 0023): the same narrowness
+        "对每个元素调用 map function（映射函数）。",
+        "这张地图（map）用 GeoPandas 画出来。",
+        "给视频加上字幕（subtitles）。",
+        "```python\n# 第 3 行读取文件\n```",
     ],
 )
 def test_subject_matter_is_not_flagged_as_meta(text: str) -> None:
     assert meta_problems(text, "text") == []
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("地图显示这一节很重要。", "地图显示"),
+        ("讲次地图上标了 🔴。", "讲次地图上标"),
+        ("字幕里讲师说过这一点。", "字幕里"),
+        ("见第 12 行。", "第 12 行"),
+        ("见第12行的例子。", "第12行"),
+        ("如 §4 所示，用 read_csv。", "§4"),
+    ],
+)
+def test_chinese_text_about_our_own_inputs_is_flagged(text: str, found: str) -> None:
+    assert meta_problems(text, "text") == [f"text: mentions {found!r}"]

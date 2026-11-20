@@ -3,7 +3,7 @@ course: DEMO1000
 lecture: w1l2
 kind: map
 generated_by: course-triage
-content_hash: ee54eb9e987bc3430029e98d3f9b6ce26e8fbb80cb05cee70ab6731d3527768c
+content_hash: 6d03ce3122456b4d7f6335bdd9719af27ec51b098b257fef7df3e99e0a3a09ce
 ---
 # DEMO1000 · Week 1, lecture 2: map
 
@@ -11,7 +11,7 @@ content_hash: ee54eb9e987bc3430029e98d3f9b6ce26e8fbb80cb05cee70ab6731d3527768c
 > **This map is a prediction**, made from the lecture and the course materials. It helps you decide what to study first; it does not replace studying the course, and exams can change.
 > 🔴 **Key**: likely to be examined, study first (when unsure, the map says red) · 🟡 **Know**: know the idea, go deeper if there is time · ⚪ **Low priority**: may still be examined, study last. ⚪ never means "skip".
 > ⚠️ marks a reference the program could not verify; see the end of the page.
-> **Your marks** in the Level column are kept: change the symbol to correct a level (✏️ shows it was corrected), add 📝 and the assessment's name once a § was examined.
+> **Your marks are kept.** To correct a level, change it in the Level column: another symbol, or just the word red, yellow or white. Once a § was examined, add 📝 or the word exam, then the assessment's name (`red exam Quiz 1`). The next run reads them, writes the symbols back and adds ✏️ to the rows you corrected.
 
 Study it in the [lecture notes](w1l2-notes.md).
 

@@ -13,6 +13,7 @@ dependencies = [
     "anthropic>=1.11.0",
     "httpx>=0.28.1",
     "markdown-it-py>=4.2.0",
+    "openai>=3.51.0",
     "pypdf>=6.20.1",
 ]
 
@@ -49,6 +50,15 @@ select = [
     "SIM",      # simplify
     "RUF",      # ruff-specific
 ]
+
+[tool.ruff.lint.per-file-ignores]
+# Chinese text uses full-width punctuation on purpose (ADR 0023)
+"src/course_triage/renderers/strings.py" = ["RUF001"]
+"src/course_triage/pipelines/language.py" = ["RUF001"]
+"src/course_triage/pipelines/segment.py" = ["RUF001"]
+"tests/renderers/test_chinese.py" = ["RUF001", "RUF002"]
+"tests/pipelines/test_notes.py" = ["RUF001"]
+"tests/renderers/test_obsidian_links.py" = ["RUF001"]
 
 [tool.mypy]
 strict = true

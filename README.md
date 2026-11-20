@@ -24,6 +24,34 @@ this project; columns shortened):
 
 🔴 study first · 🟡 know the idea · ⚪ study last (never "skip").
 
+## Quick start: the demo, offline
+
+You need [uv](https://docs.astral.sh/uv/) and git. The demo runs on macOS or Linux; scheduled
+runs need macOS.
+
+```bash
+git clone https://github.com/Sylviejianggg/course-triage.git
+cd course-triage
+uv sync
+uv run course-triage demo
+```
+
+This runs every step on DEMO1000 from recorded responses, with no API key and no cost, and
+writes the maps, notes and index to `demo-out/`, the same files as in `examples/`.
+
+## How to use a map
+
+Read the map before the notes. It is built for three uses:
+
+- **See what is coming.** One table shows every part of the lecture, what it is about, and
+  which parts matter most, before you start studying.
+- **Get the big picture without the notes.** The summaries and the 📌 key points tell you what
+  the lecture covered and what its main points are, so you can build the structure of the
+  course week by week.
+- **Review right before an assessment**, such as a quiz. Go through the 🔴 rows and the 📌 key
+  points first. With more time, follow the notes link under "Where to study" to that knowledge
+  point (in Obsidian it opens at the heading).
+
 ## How it differs from asking a chatbot
 
 You can upload a transcript to NotebookLM or a chat assistant and ask what matters, and for one
@@ -33,14 +61,10 @@ lecture that works well. Course Triage is for doing it every week, the same way:
   set (the lecturer said so, the outline, a past exam, a practice task, a staff post on Ed, or
   inferred), and every quote and page reference is checked against the sources by the program,
   as is code copied from a notebook or markdown slides. What it cannot verify is marked ⚠️.
-- **Graded work stays out.** When a lecture explains a graded assignment or quiz, the map shows
-  only its time, and the notes leave it out. Checks in code enforce this, not just the prompt.
 - **It runs after each lecture.** From your timetable, a scheduled job processes new lectures
   90 minutes after they end.
 - **You can check it.** Correct a level on the map, or mark what was examined; `course-triage
   eval` reports how much the maps missed.
-- **Everything stays on your Mac.** Nothing goes anywhere except the Claude API calls that make
-  the maps.
 
 ## Results
 
@@ -48,10 +72,21 @@ On the fake course [DEMO1000](src/course_triage/demo/demo1000/) (two lectures wi
 answer for every part), the current prompts find every section boundary (17/17), give the
 expected level to every section (17/17), miss none of the examined topics (0/6), recall every
 concept in the notes (22/22), and keep the graded assignment out. See
-[`examples/eval.md`](examples/eval.md).
+[`examples/eval.md`](examples/eval.md). In Chinese the scores are the same, except one
+"where to study" answer (16/17): [`examples/zh/eval.md`](examples/zh/eval.md).
 
 The fake course is easy on purpose; it tests the pipeline, not the predictions. Results on real
-courses will be added once a term's exams have been marked against the maps.
+courses will be added once a term's exams have been marked against the maps. What each kind of
+check shows:
+
+- **The tests** (more than 800, offline in CI) show the program does what it is written to do,
+  not that a map is right.
+- **The DEMO numbers** come from one recorded run that `course-triage demo` replays offline. A
+  new run can differ, and the answer keys were corrected after the first runs (`eval.md` says
+  where).
+- **The predictions** on real courses are not measured yet: read the basis before you rely on a
+  level. [Why full marks on a fake course prove less than they seem
+  to](docs/design-article.md#full-marks-on-a-fake-course-prove-less-than-they-seem-to).
 
 ## What it costs
 
@@ -68,36 +103,26 @@ Course Triage records what every call cost and stops calling the API once $30 ha
 in a month. Set a limit in the Console as well; that one is enforced by Anthropic. Cheaper models and lower effort
 were tried and rejected: they marked fewer parts 🔴 (see [design §10](docs/01-设计.md)).
 
-## Quick start: the demo, offline
-
-You need macOS, [uv](https://docs.astral.sh/uv/) and git.
-
-```bash
-git clone https://github.com/Sylviejianggg/course-triage.git
-cd course-triage
-uv sync
-uv run course-triage demo
-```
-
-This runs every step on DEMO1000 from recorded responses, with no API key and no cost, and
-writes the maps, notes and index to `demo-out/`, the same files as in `examples/`.
-
 ## Using it for your own courses
 
 For UNSW students: recordings from Echo360, and optionally the course's Ed discussion board.
 
 1. **Configure.** Copy `config.example.toml` to `config.local.toml` and replace the fake course
    with your courses and lecture times. Copy `.env.example` to `.env` and add your
-   `ANTHROPIC_API_KEY` from the [Claude Console](https://console.anthropic.com). Ed is optional:
+   `ANTHROPIC_API_KEY` from the [Claude Console](https://console.anthropic.com) (or another
+   provider's key, see [Other LLM providers](docs/other-providers.md)). Ed is optional:
    to use it, set the course's Ed id and `ED_API_TOKEN`, and the maps also use staff posts from
    the discussion board. Otherwise delete the course's `[courses.ed]` block.
+   Then `uv run course-triage doctor` checks the setup: the config, whether the keys have a
+   value, the inbox, the database and the schedule. It only reads, and costs nothing.
 2. **Add lectures.** Each lecture's transcript goes in the inbox as
    `<COURSE>/w<week>l<seq>.json` or `.vtt`. On the recording's page in Echo360, choose
    **Download** and save the **VTT** from the Transcript tab (the Download on the course's list
    of recordings only has video and audio). Then run `uv run course-triage add`: it finds the
    new files in `~/Downloads` by their course code, proposes which lecture each one is, and
    copies it to the inbox once you confirm. Download the lectures in order, so the proposals
-   are right.
+   are right. Then it imports them and asks whether to generate the maps and notes now
+   (step 4); the answer defaults to no.
 
    There is also a small Chrome extension in [`extension/`](extension/) that saves the open
    lecture's transcript; its README explains the setup.
@@ -114,23 +139,64 @@ For UNSW students: recordings from Echo360, and optionally the course's Ed discu
    <COURSE>/docs/practice/              practice and lab tasks
    ```
 
-4. **Run it.** `uv run course-triage run` imports what is new, then sections the lectures,
-   maps them, writes the notes and renders the markdown. This step spends money;
-   `run --no-llm` only imports and renders.
+4. **Run it.** `add` offers to do this for you. Otherwise, `uv run course-triage run` imports
+   what is new, then sections the lectures, maps them, writes the notes and renders the
+   markdown. This step spends money; `run --no-llm` only imports and renders.
+   `uv run course-triage status` shows how far each lecture got, the latest runs and this
+   month's spend.
 5. **Schedule it** (optional). `uv run course-triage schedule install` runs every step after
    each lecture on your timetable, and again four hours later. It asks whether scheduled runs
    may call the API; the default is no. You still export each lecture yourself.
 
 The output is in `data/out/<COURSE>/`, or wherever `output_dir` points.
 
+**Output in Simplified Chinese.** Set `language = "zh"` in your config, and new lectures get
+their maps, notes and index in Simplified Chinese. Terms stay in English, with the Chinese in
+brackets the first time, and headings start in English, so the index keeps its A–Z order and
+the terms match the slides. Quotes from the lecture stay in English, so they can still be
+checked against the transcript. A lecture keeps the language it was first processed in:
+changing the setting does not redo, or re-bill, the lectures you already have. On two real
+lectures it cost $0.52 and $0.64, about the same as English. The fake course in Chinese is in
+[`examples/zh/`](examples/zh/).
+
+## Where your data goes
+
+The three LLM steps send each lecture's transcript, the text of its slides, notebooks and course
+documents, and (with Ed) anonymised staff posts to the provider you configured. Before the
+scheduled job or `add` spends anything, it names that provider and its address. Nothing else
+leaves your Mac.
+
+What the providers' own pages say about their paid APIs, as read on 2026-11-14. They change, so
+read them before you send course materials:
+
+| Provider | Trains on API data? | How long it is kept | Where |
+|---|---|---|---|
+| Anthropic (default) | [No, by default](https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training) | [Deleted within 30 days](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data), longer if flagged by safety systems | Not stated |
+| OpenAI | [No, unless you opt in](https://developers.openai.com/api/docs/guides/your-data) | Abuse-monitoring logs up to 30 days | Regional options on request |
+| DeepSeek | [Its privacy policy](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html) lists training its models; it gives a right to opt out, but no API setting | As long as you have an account | China |
+| Google Gemini | [Paid: no. Free: yes, and people may read it](https://aistudio.google.com/docs/terms). **Do not use a free key.** | Paid: logged for a limited time, for abuse | Any country Google has facilities in |
+| OpenRouter | Passes each request to another provider. Course Triage asks it to use only [providers that do not collect data](https://openrouter.ai/docs/features/provider-routing) | Its own logging: not stated | Depends on the provider |
+| Ollama, LM Studio | Stays on your Mac, except Ollama's `-cloud` models, which run on Ollama's servers | | |
+
+For any other provider, read its terms first.
+
+## Other LLM providers (experimental)
+
+Claude is the only tested option. Any API that speaks OpenAI's Chat Completions also runs, and a
+model on your Mac through Ollama or LM Studio; see [Other LLM providers](docs/other-providers.md).
+
 ## Reading the output
 
 `course-triage render` writes plain markdown: a map and notes for each lecture, and an index.
-[Obsidian](https://obsidian.md) is one way to read them, not the only one:
+[Obsidian](https://obsidian.md) is one way to read them, not the only one. In Obsidian, a link
+from the map opens the notes at that knowledge point's heading:
 
-- **Any markdown editor** (Typora, VS Code, …). Marking works there too: change a symbol in a
-  map's Level column to correct it, or add 📝 and the assessment's name once a § was examined.
-  Files you have edited are never overwritten.
+- **Any markdown editor** (Typora, VS Code, …). Marking works there too, and is optional: in a
+  map's Level column, change the symbol, or type red, yellow or white, to correct a level; add
+  📝 or the word exam and the assessment's name once a § was examined (`red exam Quiz 1`). The
+  next render writes the symbols back. Files you have edited are never overwritten. Links open
+  the right file; to have them land on the heading outside Obsidian too, set
+  `links = "github"` in your config.
 - **Notion**: Settings → Import → Text & Markdown, or zip the course folder to keep its
   structure. Links to headings do not survive the import.
 - **HTML pages**: set `html = true` in your config, and every render also writes
@@ -154,8 +220,8 @@ See [ADR 0019](docs/adr/0019-readers-without-obsidian.md) for why there is no Ob
 
 ## How it is built
 
-Python, SQLite and the Claude API. Only three steps call the model; the program checks each
-result against the sources, and sections marked as graded are never sent to the later steps.
+Python, SQLite and the Claude API (or another provider). Only three steps call the model; the
+program checks each result against the sources, and sections marked as graded are never sent to the later steps.
 
 ```mermaid
 flowchart TD
@@ -176,6 +242,8 @@ flowchart TD
 [Making an LLM pipeline you can check](docs/design-article.md) explains how the output is checked
 and what went wrong along the way. Every decision has a record in [`docs/adr/`](docs/adr/) (in
 Chinese), and the design is in [`docs/01-设计.md`](docs/01-设计.md).
+
+## Development
 
 ```bash
 uv sync

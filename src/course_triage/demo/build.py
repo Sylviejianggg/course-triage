@@ -17,6 +17,8 @@ from importlib.resources.abc import Traversable
 from pathlib import Path
 from typing import Any
 
+from course_triage.models import DEFAULT_LANGUAGE, LANGUAGES
+
 LEVELS = ("red", "yellow", "white")
 BASES = ("lecturer_quote", "assessment_info", "past_exam", "practice_lab", "inferred")
 KINDS = ("content", "logistics", "chatter", "graded")  # same as pipelines.segment
@@ -45,7 +47,9 @@ class Section:
     kind: str
     key_quote: str
     lines: tuple[str, ...]
-    concepts: tuple[str, ...] = ()  # must appear in the notes
+    # Each must appear in the notes. A concept is its spellings, any of which counts: a plain
+    # word, unlike a term, is written in the output language (ADR 0023). The first is English.
+    concepts: tuple[tuple[str, ...], ...] = ()
 
     @property
     def graded(self) -> bool:
@@ -258,7 +262,7 @@ def answer_key(built: BuiltLecture) -> dict[str, Any]:
                 "where": s.where,
                 "kind": s.kind,
                 "key_quote": s.key_quote,
-                "concepts": list(s.concepts),
+                "concepts": [list(c) for c in s.concepts],
             }
             for n, (s, (start, end)) in enumerate(
                 zip(lecture.sections, built.spans, strict=True), 1
@@ -297,7 +301,7 @@ def parse_lecture(key: str, raw: dict[str, Any], slides: dict[int, str]) -> Lect
             kind=s["kind"],
             key_quote=s["key_quote"],
             lines=tuple(s["lines"]),
-            concepts=tuple(s.get("concepts", [])),
+            concepts=tuple((c,) if isinstance(c, str) else tuple(c) for c in s.get("concepts", [])),
         )
         for s in raw["section"]
     )
@@ -332,6 +336,9 @@ def validate(lecture: Lecture) -> None:
             problems.append(
                 f"{where}: concepts are for content and logistics sections only, and required there"
             )
+        for concept in s.concepts:
+            if not concept or not all(concept) or len(set(concept)) != len(concept):
+                problems.append(f"{where}: concept {list(concept)} must list each spelling once")
         if s.graded and (s.level, s.where) != ("red", "transcript"):
             problems.append(f"{where}: a graded section is always red, study it in the recording")
         match = WHERE.match(s.where)
@@ -408,12 +415,17 @@ def write_course(out_dir: Path, course: DemoCourse | None = None) -> list[Path]:
     return written
 
 
-def cassette_dir() -> Path:
+def cassette_dir(language: str = DEFAULT_LANGUAGE) -> Path:
     """LLM responses recorded for DEMO1000, shipped with the package (ADR 0006).
 
+    One folder per output language (ADR 0023): each language's demo must use every cassette in
+    its own folder, so a prompt change shows which ones to delete.
     ``course-triage demo --mode record|auto`` writes new ones here: meant for a source checkout.
     """
-    return Path(str(files("course_triage.demo").joinpath("demo1000", "cassettes")))
+    if language not in LANGUAGES:
+        raise ValueError(f"no demo for language {language!r}")
+    name = "cassettes" if language == DEFAULT_LANGUAGE else f"cassettes-{language}"
+    return Path(str(files("course_triage.demo").joinpath("demo1000", name)))
 
 
 # Course documents and where they go in the inbox (sources.materials).

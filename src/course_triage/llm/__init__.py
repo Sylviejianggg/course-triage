@@ -1,8 +1,11 @@
-"""Claude API access for the pipelines: structured output, cost records, budget, cassettes.
+"""LLM access for the pipelines: structured output, cost records, budget, cassettes.
+
+Claude through its own API; any other provider through OpenAI-compatible Chat Completions
+(ADR 0025, ``compatible``).
 
 Every call goes through ``LlmClient.call(LlmRequest)``:
 
-- **Structured output**: the response is validated against a pydantic model by the SDK.
+- **Structured output**: the response is validated against a pydantic model by us.
 - **Cassettes**: responses are saved as readable JSON keyed by a hash of the request. In
   ``replay`` mode (tests, CI, the offline demo) no network or API key is needed; ``record``
   calls the API and saves; ``auto`` replays when it can and records otherwise, so re-running

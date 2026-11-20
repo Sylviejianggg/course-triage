@@ -59,7 +59,27 @@ def test_level_cell(labels: list[Label], cell: str) -> None:
         ("🟡📝Final exam", RowMarks("yellow", True, "Final exam")),
         ("🟡 → 🔴", RowMarks(None, False, "")),  # two levels: ambiguous
         ("", RowMarks(None, False, "")),
-        ("red", RowMarks(None, False, "")),
+        # words instead of symbols (ADR 0018 revision): whole words, any case, either language
+        ("red", RowMarks("red", False, "")),
+        ("Yellow", RowMarks("yellow", False, "")),
+        ("白", RowMarks("white", False, "")),
+        ("red exam Quiz 1", RowMarks("red", True, "Quiz 1")),
+        ("🟡 考 期中考试", RowMarks("yellow", True, "期中考试")),
+        ("红 考", RowMarks("red", True, "")),
+        # or the names the Chinese legend gives the levels
+        ("重点", RowMarks("red", False, "")),
+        ("了解 考 Quiz 1", RowMarks("yellow", True, "Quiz 1")),
+        ("低优先", RowMarks("white", False, "")),
+        ("低优先级", RowMarks("white", False, "")),
+        ("🔴 重点", RowMarks("red", False, "")),  # the same level twice
+        ("重点了解", RowMarks(None, False, "")),  # not a whole word
+        ("🔴 red", RowMarks("red", False, "")),  # the same level twice
+        ("🟡 red", RowMarks(None, False, "")),  # two levels: ambiguous
+        ("redo", RowMarks(None, False, "")),  # not a whole word
+        ("🔴 📝 Red team exam", RowMarks("red", True, "Red team exam")),  # 📝 comes first
+        ("🟡 📝 Red team", RowMarks("yellow", True, "Red team")),  # words after it are a name
+        ("examined", RowMarks(None, False, "")),
+        ("考试", RowMarks(None, False, "")),
     ],
 )
 def test_read_marks(cell: str, marks: RowMarks) -> None:
@@ -72,10 +92,32 @@ def test_what_is_rendered_reads_back() -> None:
     assert to_labels(read_marks(rendered), ROWS, SECTIONS) == (labels, [])
 
 
+def test_words_are_written_back_as_symbols() -> None:
+    marks = read_marks(table("red exam Quiz 1", "🔴", "白"))
+    labels, problems = to_labels(marks, ROWS, SECTIONS)
+    assert problems == []
+    assert labels == [
+        Label(1, "correction", level="red"),
+        Label(1, "examined", assessment="Quiz 1"),
+        Label(3, "correction", level="white"),
+    ]
+    rewritten = table(*(level_cell(r, labels) for r in ROWS))
+    assert "| 🔴 ✏️ 📝 Quiz 1 |" in rewritten and "| ⚪ ✏️ |" in rewritten
+    assert only_level_cells_differ(table("red exam Quiz 1", "🔴", "白"), rewritten)
+
+
 def test_only_level_cells_differ() -> None:
     assert only_level_cells_differ(table("🟡", "🔴"), table("🔴 ✏️", "🔴 📝 Quiz 1"))
     assert not only_level_cells_differ(table("🟡"), table("🟡") + "My own note.\n")
     assert not only_level_cells_differ(table("🟡"), table("🟡").replace("Summary", "Edited"))
+
+
+def test_how_links_are_written_does_not_count() -> None:
+    """Repeated headings get -1, -2 on GitHub and not in Obsidian: neither is the reader's edit."""
+    github = table("🟡") + "[Notes](w1l1-notes.md#stacks-1) [Notes](w1l1-notes.md#stacks)\n"
+    obsidian = table("🔴") + "[Notes](w1l1-notes.md#Stacks) [Notes](w1l1-notes.md#Stacks)\n"
+    assert only_level_cells_differ(github, obsidian)
+    assert not only_level_cells_differ(github, obsidian.replace("w1l1-notes", "w1l2-notes"))
 
 
 # ---------------------------------------------------------------- marks → labels
@@ -112,7 +154,7 @@ def test_unreadable_marks_are_reported_and_examined_still_counts() -> None:
     )
     assert labels == [Label(1, "examined")]
     assert problems == [
-        "§1: write exactly one of 🔴 🟡 ⚪ in the Level column",
+        "§1: write exactly one of 🔴 🟡 ⚪ (or red, yellow, white) in the Level column",
         "§9 is not in this lecture",
     ]
 

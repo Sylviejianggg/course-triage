@@ -10,14 +10,15 @@ from pathlib import Path
 
 import pytest
 
-from course_triage.cli import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, SPEND_QUESTION, run_schedule
-from course_triage.config import Config, Course, LectureTime
+from course_triage.cli import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, run_schedule, spend_question
+from course_triage.config import Config, Course, LectureTime, parse_llm
 from course_triage.schedule import (
     LABEL,
     ScheduleError,
     agent,
     agent_path,
     install,
+    installed,
     run_times,
     uninstall,
     week_clock,
@@ -140,14 +141,28 @@ def test_install_asks_before_letting_runs_spend(
         return answer
 
     assert schedule(config, tmp_path, "install", ask=ask) == EXIT_OK
-    assert asked == [SPEND_QUESTION]
+    assert asked == [spend_question(config.llm)]
     assert ("--no-llm" not in args_of(tmp_path)) is llm
 
 
-def test_the_question_says_what_it_may_cost() -> None:
-    assert "$0.50-0.60" in SPEND_QUESTION
-    assert "$30.00 a month" in SPEND_QUESTION
-    assert SPEND_QUESTION.endswith("[y/N] ")  # no is the default
+def test_the_question_says_where_lectures_go_and_what_it_may_cost() -> None:
+    asked = spend_question(parse_llm(None))
+    question = " ".join(asked.split())  # wrapped for the terminal
+    assert "Anthropic's Claude API (api.anthropic.com), using your key" in question
+    assert "$0.50-0.60" in question
+    assert "$30.00 a month" in question
+    assert asked.endswith("\nAllow scheduled runs to call the API? [y/N] ")  # no is the default
+    assert all(len(line) <= 88 for line in asked.splitlines())
+
+    # ADR 0025: the provider and its address; no estimate where none was measured.
+    def asked_with(llm: dict[str, object]) -> str:
+        return " ".join(spend_question(parse_llm(llm)).split())
+
+    deepseek = asked_with({"provider": "deepseek"})
+    assert "to deepseek (api.deepseek.com), using your key" in deepseek
+    assert "$0.50" not in deepseek and "Cost: not measured for these models" in deepseek
+    assert "ollama, a model on this Mac (localhost:11434)" in asked_with({"provider": "ollama"})
+    assert "not measured" in asked_with({"models": {"map": "claude-haiku-5-5"}})
 
 
 def test_a_flag_answers_without_asking(config: Config, tmp_path: Path) -> None:
@@ -192,6 +207,47 @@ def test_show(config: Config, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     changed = Config(config.data_dir, (Course("DEMO1000", "T1", timetable=(WED,)),))
     schedule(changed, tmp_path, "show")
     assert "The timetable changed since" in capsys.readouterr().out
+
+
+BROKEN_AGENTS = {
+    "not a plist": b"<plist>not closed",
+    "not an agent": plistlib.dumps(["a list"]),
+    "no command": plistlib.dumps({"Label": LABEL, "StartCalendarInterval": []}),
+    "--config without a path": plistlib.dumps(
+        {"ProgramArguments": [sys.executable, "--config"], "StartCalendarInterval": []}
+    ),
+}
+
+
+def write_broken(tmp_path: Path, plist: bytes) -> Path:
+    path = agent_path(tmp_path / "agents")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(plist)
+    return path
+
+
+@pytest.mark.parametrize("plist", BROKEN_AGENTS.values(), ids=BROKEN_AGENTS.keys())
+def test_a_broken_agent_is_reported(tmp_path: Path, plist: bytes) -> None:
+    write_broken(tmp_path, plist)
+    with pytest.raises(ScheduleError, match="is broken"):
+        installed(tmp_path / "agents")
+
+
+def test_show_reports_a_broken_agent(
+    config: Config, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_broken(tmp_path, BROKEN_AGENTS["not a plist"])
+    assert schedule(config, tmp_path, "show") == EXIT_CONFIG
+    assert "run `schedule install` again" in capsys.readouterr().out
+
+
+def test_install_and_uninstall_replace_a_broken_agent(config: Config, tmp_path: Path) -> None:
+    write_broken(tmp_path, BROKEN_AGENTS["not a plist"])
+    assert schedule(config, tmp_path, "install", llm=False) == EXIT_OK
+    assert "--no-llm" in args_of(tmp_path)
+    write_broken(tmp_path, BROKEN_AGENTS["not a plist"])
+    assert schedule(config, tmp_path, "uninstall") == EXIT_OK
+    assert not agent_path(tmp_path / "agents").exists()
 
 
 def test_uninstall_command(

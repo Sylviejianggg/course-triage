@@ -66,6 +66,13 @@ class EdThread:
 SECTION_KINDS = ("content", "logistics", "chatter", "graded")
 # The only title a 'graded' section may have (design §9): a descriptive one could carry a hint.
 GRADED_TITLE = "Graded task walkthrough"
+# Languages the output can be written in (ADR 0023); the renderers have fixed text for each.
+LANGUAGES = ("en", "zh")
+DEFAULT_LANGUAGE = "en"
+# How links point at headings (ADR 0024): Obsidian finds a heading by its text, GitHub by the
+# anchor it generates. Real output is read in Obsidian (or as HTML); examples/ is read on GitHub.
+LINK_STYLES = ("obsidian", "github")
+DEFAULT_LINKS = "obsidian"
 
 
 @dataclass(frozen=True, slots=True)

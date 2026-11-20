@@ -56,7 +56,7 @@ def transcript_id(conn: sqlite3.Connection) -> int:
             conn, lecture_id, "folder_import", "vtt", HASH_A, [Segment(0, 12000, "x")]
         )
         assert tid is not None
-        add_sections(conn, tid, SECTIONS)
+        add_sections(conn, tid, SECTIONS, "en")
         add_map(conn, tid, "m", ROWS, [])
     return tid
 

@@ -49,6 +49,32 @@ def schema_version(conn: sqlite3.Connection) -> int:
     return version
 
 
+def latest_version() -> int:
+    return len(load_migrations())
+
+
+def connect_readonly(path: Path) -> sqlite3.Connection:
+    """Open an existing database read-only, as it is: no migration runs, nothing is written."""
+    conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, autocommit=True)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def interrupted_write(exc: sqlite3.Error) -> bool:
+    """A read-only connection met a write that stopped halfway (the process was killed, or the
+    Mac lost power). Only a read-write connection can roll it back: the next ``connect()``."""
+    return exc.sqlite_errorname == "SQLITE_READONLY_ROLLBACK"
+
+
+def peek_schema_version(path: Path) -> int:
+    """The schema version of an existing database, opened read-only: no migration runs."""
+    conn = connect_readonly(path)
+    try:
+        return schema_version(conn)
+    finally:
+        conn.close()
+
+
 def migrate(conn: sqlite3.Connection) -> int:
     """Apply pending migrations; return the resulting schema version."""
     current = schema_version(conn)

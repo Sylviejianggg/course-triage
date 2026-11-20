@@ -69,3 +69,18 @@ def test_every_demo_section_starts_on_a_line(key: str) -> None:
     starts = {line.start_ms for line in lines}
     for section in answer_key(built)["sections"]:
         assert section["start_ms"] in starts, section["title"]
+
+
+def test_a_line_ends_where_a_section_starts() -> None:
+    lines = to_lines(cues("so that is it and", "now the next topic.", "More."), [0, 3000])
+    assert [line.text for line in lines] == ["so that is it and", "now the next topic.", "More."]
+    assert [line.segments for line in lines] == [range(0, 1), range(1, 2), range(2, 3)]
+
+
+@pytest.mark.parametrize("key", BUILT)
+def test_section_starts_do_not_move_the_demo_lines(key: str) -> None:
+    """DEMO sections start on lines already, so the cassettes' prompts are unchanged."""
+    built = BUILT[key]
+    cleaned = Cleaner([], "DEMO1000").clean(parse_echo360_json(to_echo360_json(built)))
+    starts = [s["start_ms"] for s in answer_key(built)["sections"]]
+    assert to_lines(cleaned, starts) == to_lines(cleaned)

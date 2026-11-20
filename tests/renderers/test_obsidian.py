@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from course_triage.evals.checks import map_file_failures
 from course_triage.models import KeyPoint, KnowledgePoint, LogisticsNote, MapRow
 from course_triage.pipelines.index import IndexEntry
 from course_triage.pipelines.map import to_map
@@ -106,6 +107,17 @@ def test_the_map_page() -> None:
     assert "Unverified references" not in md
 
 
+def test_a_point_spanning_a_graded_section_adds_no_link_to_its_row() -> None:
+    """Red line (ADR 0026): the graded row shows only its time. Reverse-verified: without the
+    graded check in ``render_map`` this test fails."""
+    lecture, inp, rows, key_points, _, points = demo("w1l2")
+    points[0] = replace(points[0], first_section=5, last_section=7)
+    md = render_map(lecture, inp.sections, rows, key_points, points)
+    assert re.search(r"^\| §6 .*\| Recording §6 \|$", md, re.MULTILINE)
+    assert re.search(r"^\| §5 .*\[notes\]", md, re.MULTILINE)  # its neighbours keep the link
+    assert map_file_failures(md, inp.sections, rows) == []
+
+
 def test_unverified_references_are_marked_and_listed() -> None:
     lecture, inp, rows, key_points, _, _ = demo("w1l1")
     rows[3] = replace(rows[3], problems=("evidence: the quote is not on line 9",))
@@ -151,6 +163,9 @@ def test_the_index_is_sorted_and_links_to_the_notes() -> None:
     for key in ("w1l1", "w1l2"):
         assert set(links_into(md, f"{key}-notes.md")) <= anchors_of(notes[key])
     assert md.count(" ⚠️ |") == 1
+    assert "| W1L2 |" in md  # no timetable: no lecture number
+    numbered = render_index("DEMO1000", entries, lecture_number=lambda w, s: 10 * w + s)
+    assert "| W1L2 (Lecture 12) |" in numbered and "| W1L2 |" not in numbered
 
 
 def test_write_file_keeps_what_the_reader_edited(tmp_path: Path) -> None:

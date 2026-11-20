@@ -25,8 +25,16 @@ from pydantic import BaseModel, Field
 
 from course_triage.llm import LlmClient, LlmError, LlmRequest
 from course_triage.llm.models import Effort
-from course_triage.models import GRADED_TITLE, KeyPoint, MapRow, Material, Section
+from course_triage.models import (
+    DEFAULT_LANGUAGE,
+    GRADED_TITLE,
+    KeyPoint,
+    MapRow,
+    Material,
+    Section,
+)
 from course_triage.pipelines.clean import Cleaner
+from course_triage.pipelines.language import CHINESE
 from course_triage.pipelines.lines import to_lines
 from course_triage.pipelines.map_inputs import (
     LectureInput,
@@ -38,7 +46,7 @@ from course_triage.store import transaction
 from course_triage.store.ed import staff_threads
 from course_triage.store.maps import add_map, map_of
 from course_triage.store.materials import course_documents, lecture_slides
-from course_triage.store.sections import sections_of
+from course_triage.store.sections import output_language_of, sections_of
 from course_triage.store.transcripts import segments_of
 
 PURPOSE = "map"
@@ -53,7 +61,7 @@ SOURCED_BASES = {
     "ed_staff": "ed",
 }
 
-SYSTEM = """\
+_SYSTEM = """\
 You make a lecture map for a university student: for every section of one lecture, how likely \
 it is to be examined, why you think so, and where to study it. The map is a prediction that \
 helps the student decide what to study first. It never tells them to skip anything.
@@ -79,7 +87,7 @@ For every other section, write one row:
   - inferred: your own judgement, with none of the above.
 - basis_source: for assessment_info, past_exam and practice_lab, the name of the document; \
 for ed_staff, "ed:" and the thread id (for example "ed:501"); otherwise null.
-- summary: one English sentence saying what the section teaches, specific enough to study \
+- summary: {summary_sentence} saying what the section teaches, specific enough to study \
 from (name the function, rule or definition). For logistics, state the facts (dates, \
 weights, rules).
 - where, the best place to study it:
@@ -99,8 +107,25 @@ endpoints, "always", "undefined", "even if", directions). Every NB or Note box o
 must become a forget key point.
 Each key point cites where it comes from: a slides name and page, or a § number, or both.
 
-Write everything in English. Keep code, identifiers and quoted words exactly as given.
+{language_rule}
 """
+
+# The lines about the output language (ADR 0023); English as it always was.
+_LANGUAGE = {
+    "en": {
+        "summary_sentence": "one English sentence",
+        "language_rule": "Write everything in English. Keep code, identifiers and quoted words "
+        "exactly as given.",
+    },
+    "zh": {"summary_sentence": "one sentence in Simplified Chinese", "language_rule": CHINESE},
+}
+
+
+def system_prompt(language: str = DEFAULT_LANGUAGE) -> str:
+    return _SYSTEM.format(**_LANGUAGE[language])
+
+
+SYSTEM = system_prompt()
 
 
 class Evidence(BaseModel):
@@ -144,7 +169,10 @@ class MapError(LlmError):
 
 
 def build_request(
-    inp: LectureInput, model: str = DEFAULT_MODEL, effort: Effort | None = DEFAULT_EFFORT
+    inp: LectureInput,
+    model: str = DEFAULT_MODEL,
+    effort: Effort | None = DEFAULT_EFFORT,
+    language: str = DEFAULT_LANGUAGE,
 ) -> LlmRequest[MapOut]:
     parts = []
     if materials := render_materials(inp):
@@ -156,7 +184,7 @@ def build_request(
     return LlmRequest(
         purpose=PURPOSE,
         model=model,
-        system=SYSTEM,
+        system=system_prompt(language),
         prompt="\n\n".join(parts),
         output_type=MapOut,
         max_tokens=MAX_TOKENS,
@@ -328,7 +356,11 @@ def lecture_input(
     if not sections:
         raise ValueError(f"transcript {transcript_id} has no sections yet; segment it first")
     return LectureInput(
-        lines=tuple(to_lines(cleaner.clean(segments_of(conn, transcript_id)))),
+        lines=tuple(
+            to_lines(
+                cleaner.clean(segments_of(conn, transcript_id)), [s.start_ms for s in sections]
+            )
+        ),
         sections=tuple(sections),
         slides=tuple(lecture_slides(conn, course_id, week, seq)),
         documents=tuple(course_documents(conn, course_id)),
@@ -351,7 +383,8 @@ def map_transcript(
     if existing := map_of(conn, transcript_id):
         return existing
     inp = lecture_input(conn, cleaner, course_id, transcript_id, week, seq)
-    result = llm.call(build_request(inp, model, effort))
+    language = output_language_of(conn, transcript_id)  # not the config: ADR 0023
+    result = llm.call(build_request(inp, model, effort, language))
     rows, key_points = to_map(result.output, inp)
     with transaction(conn):
         add_map(conn, transcript_id, result.call.served_model, rows, key_points)

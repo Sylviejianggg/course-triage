@@ -19,11 +19,12 @@ from course_triage.cli import (
     run_segment,
     run_sync,
 )
-from course_triage.config import Config, Course, EdCourse
+from course_triage.config import Config, Course, EdCourse, LlmSettings, parse_llm
 from course_triage.demo.build import write_course
 from course_triage.pipelines.index import knowledge_index
 from course_triage.store import connect
 from tests.llm.fake_anthropic import FakeAnthropic, Reply
+from tests.llm.fake_openai import Completion, FakeOpenAI
 from tests.pipelines.test_map import full_input
 from tests.pipelines.test_map import reference as reference_map
 from tests.pipelines.test_notes import reference as reference_notes
@@ -215,6 +216,81 @@ def test_segment_with_an_unknown_model(
 ) -> None:
     assert run_segment(demo_config, {}, mode="replay", model="gpt-5") == EXIT_CONFIG
     assert "unknown model 'gpt-5'" in capsys.readouterr().err
+
+
+def test_the_config_names_the_model_and_the_command_line_wins(
+    demo_config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ADR 0025: --model, else [llm] models.<step>, else Claude's default."""
+    config = replace(demo_config, llm=LlmSettings(models={"segment": "gpt-5"}))
+    assert run_segment(config, {}, mode="replay") == EXIT_CONFIG
+    assert "unknown model 'gpt-5'" in capsys.readouterr().err
+
+    fake = FakeAnthropic([Reply(json.dumps(reference(k).model_dump())) for k in ("w1l1", "w1l2")])
+    code = run_segment(
+        config, {}, mode="auto", model="claude-haiku-5-5", anthropic_client=fake.client()
+    )
+    assert code == EXIT_OK
+    assert [fake.body(i)["model"] for i in (0, 1)] == ["claude-haiku-5-5"] * 2
+    conn = sqlite3.connect(config.db_path)
+    providers = conn.execute("SELECT DISTINCT provider FROM llm_call").fetchall()
+    conn.close()
+    assert providers == [("anthropic",)]
+
+
+def test_another_provider_needs_a_model_and_its_prices(
+    demo_config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = replace(demo_config, llm=parse_llm({"provider": "deepseek"}))
+    assert run_segment(config, {}, mode="replay") == EXIT_CONFIG
+    err = capsys.readouterr().err
+    assert "provider 'deepseek' has no tested default model" in err
+    assert "set [llm] models.segment in the config, or pass --model" in err
+
+    assert run_map(config, {}, mode="replay", model="deepseek-v4-pro") == EXIT_CONFIG
+    assert "no prices for 'deepseek-v4-pro' on 'deepseek'" in capsys.readouterr().err
+    assert run_notes(demo_config, {}, mode="replay", provider="kimi", model="m") == EXIT_CONFIG
+    assert "no prices for 'm' on 'kimi'" in capsys.readouterr().err
+    assert runs(demo_config) == [("succeeded", None)]  # only the fixture's sync: no LLM run
+
+
+def test_a_step_on_another_provider(
+    demo_config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ADR 0025: the step runs as on Claude; the provider is recorded, the run says it is
+    experimental, and the cassettes are kept apart."""
+    llm = parse_llm(
+        {
+            "provider": "deepseek",
+            "models": {"segment": "deepseek-v4-pro"},
+            "prices": {"input": 0.5, "output": 2.0},
+        }
+    )
+    config = replace(demo_config, llm=llm)
+    fake = FakeOpenAI([Completion(json.dumps(reference(k).model_dump())) for k in ("w1l1", "w1l2")])
+    env = {"DEEPSEEK_API_KEY": "fake"}
+    assert run_segment(config, env, mode="auto", openai_client=fake.client()) == EXIT_OK
+    out, err = capsys.readouterr()
+    assert "Experimental: deepseek-v4-pro on deepseek has not passed the DEMO evaluation" in err
+    assert "LLM: 2 live calls" in out
+    assert [fake.body(i)["model"] for i in (0, 1)] == ["deepseek-v4-pro"] * 2
+    assert fake.body()["response_format"] == {"type": "json_object"}
+    conn = sqlite3.connect(config.db_path)
+    rows = conn.execute("SELECT provider, cost_usd FROM llm_call").fetchall()
+    conn.close()
+    assert [p for p, _ in rows] == ["deepseek"] * 2 and all(c > 0 for _, c in rows)
+    assert len(list((config.cassette_dir / "deepseek").glob("*.json"))) == 2
+
+
+def test_provider_on_the_command_line(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    config_file = tmp_path / "config.toml"
+    config_file.write_text('data_dir = "data"\n', encoding="utf-8")
+    argv = ["--config", str(config_file), "--env", str(tmp_path / ".env")]
+    assert main([*argv, "segment", "--provider", "kimi"]) == EXIT_CONFIG
+    assert "provider 'kimi' has no tested default model" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        main([*argv, "segment", "--provider", "claude"])
+    assert "invalid choice: 'claude'" in capsys.readouterr().err
 
 
 def test_a_rejected_key_stops_the_run(

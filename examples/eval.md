@@ -31,6 +31,15 @@ The maps' levels against the course's post-exam labels
 The run scored against the answer keys written into the lecture scripts
 (`src/course_triage/demo/demo1000/lectures/`).
 
+The keys were written before any model ran. Wherever the first live runs disagreed
+with them, the materials were read again, and the keys were changed where the
+materials supported the model: the welcome became two sections, a preview of the next
+lecture became logistics, two levels changed (one to 🔴, one to ⚪), and four sections
+accept a second evidence type. One sentence of lab 1 changed too. For Chinese output,
+a concept may also be written as a Chinese word (Wednesday as 周三). Every change and
+its reason: `git log -p -- src/course_triage/demo/demo1000/lectures/
+src/course_triage/demo/demo1000/lab1.md`.
+
 | Metric | Result |
 |---|---|
 | § boundaries found (main) | 17/17 |

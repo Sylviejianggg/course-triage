@@ -62,6 +62,20 @@ def is_ours(file: Path) -> bool:
     return digest == hashlib.sha256(body.encode()).hexdigest()
 
 
+def test_words_become_labels_and_symbols(config: Config) -> None:
+    set_level_cell(config, 3, "yellow")  # a correction, typed as a word (ADR 0018 revision)
+    set_level_cell(config, 4, "红 考 Quiz 1")  # examined, typed in Chinese
+    assert run_render(config) == EXIT_OK
+    assert stored(config) == [
+        Label(3, "correction", level="yellow"),
+        Label(4, "examined", assessment="Quiz 1"),
+    ]
+    map_text = path(config, "w1l2-map.md").read_text(encoding="utf-8")
+    assert "| 🟡 ✏️ |" in map_text and "| 🔴 📝 Quiz 1 |" in map_text
+    assert "yellow |" not in map_text and "考" not in map_text
+    assert is_ours(path(config, "w1l2-map.md"))
+
+
 def test_marks_become_labels_and_the_map_is_rewritten_with_them(config: Config) -> None:
     set_level_cell(config, 3, "🟡")  # a correction
     set_level_cell(config, 4, "🔴 📝 Quiz 1")  # examined
@@ -75,7 +89,7 @@ def test_marks_become_labels_and_the_map_is_rewritten_with_them(config: Config) 
     assert is_ours(path(config, "w1l2-map.md"))  # rewritten: future renders update it
     # The notes and the index follow the corrected level.
     assert "*§3 · 🟡 · slides w1l2 p.3*" in path(config, "w1l2-notes.md").read_text()
-    assert "| W1 L2 | §3 | 🟡 |" in path(config, "index.md").read_text()
+    assert "| W1L2 | §3 | 🟡 |" in path(config, "index.md").read_text()
     # Layer 1 sees the marks as the stored ones.
     conn = connect(config.db_path)
     assert all(not c.failures for c in check_course(conn, "DEMO1000", "T1", config.output_dir))

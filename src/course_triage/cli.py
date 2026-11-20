@@ -1,7 +1,5 @@
 """Command-line entry point.
 
-Subcommands are added milestone by milestone; see docs/01-设计.md §13.
-
 Exit codes: 0 ok · 1 failed · 2 configuration error · 3 credentials expired (re-login needed).
 """
 
@@ -10,37 +8,62 @@ import logging
 import sqlite3
 import sys
 import tempfile
+import textwrap
 from collections import Counter
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
 from pathlib import Path
 from typing import get_args
+from urllib.parse import urlsplit
 
 import anthropic
 import httpx
+import openai
 
 from course_triage import __version__
 from course_triage.config import (
     DEFAULT_CONFIG,
     DEFAULT_ENV,
+    LLM_STEPS,
     Config,
     ConfigError,
     Course,
+    LectureTime,
+    LlmSettings,
     load_config,
     load_env,
     require_secret,
+    with_provider,
 )
 from course_triage.demo.build import cassette_dir as demo_cassette_dir
 from course_triage.demo.build import load_course as load_demo_course
 from course_triage.demo.build import write_inbox as write_demo_inbox
+from course_triage.doctor import doctor, unknown_inbox_folders
 from course_triage.evals.checks import check_course, possible_graded
 from course_triage.evals.demo import render_scorecard, score_demo, summary_line
 from course_triage.evals.hits import course_labels, hits, render_hits
 from course_triage.llm import BudgetExceeded, LlmAuthError, LlmClient, LlmError, Mode
 from course_triage.llm.client import DEFAULT_MONTHLY_BUDGET_USD
+from course_triage.llm.compatible import Endpoint
 from course_triage.llm.models import Effort, model_info
-from course_triage.models import LEVELS, SECTION_KINDS, MapRow, RunStatus, Section
+from course_triage.llm.providers import (
+    ANTHROPIC,
+    LOCAL_HOSTS,
+    PROVIDERS,
+    is_evaluated,
+    prices_for,
+)
+from course_triage.models import (
+    DEFAULT_LANGUAGE,
+    LANGUAGES,
+    LEVELS,
+    SECTION_KINDS,
+    MapRow,
+    RunStatus,
+    Section,
+)
 from course_triage.notify import notify as macos_notify
 from course_triage.pipelines.clean import Cleaner, Rule, load_rules
 from course_triage.pipelines.index import knowledge_index
@@ -67,6 +90,7 @@ from course_triage.renderers.obsidian import (
     write_file,
 )
 from course_triage.schedule import (
+    LAUNCH_AGENTS,
     Launchctl,
     ScheduleError,
     agent,
@@ -99,6 +123,7 @@ from course_triage.sources.transcripts.downloads import (
     scan_downloads,
 )
 from course_triage.sources.transcripts.sync import sync_transcripts
+from course_triage.status import status
 from course_triage.store import connect, transaction
 from course_triage.store.courses import ensure_course
 from course_triage.store.labels import labels_of, replace_labels
@@ -106,10 +131,17 @@ from course_triage.store.llm_calls import run_spend
 from course_triage.store.maps import map_of, mapped_lectures, unmapped_transcripts
 from course_triage.store.notes import notes_of, unnoted_transcripts
 from course_triage.store.runs import finish_run, start_run
-from course_triage.store.sections import sections_of, unsegmented_transcripts
+from course_triage.store.sections import (
+    output_language_of,
+    sections_of,
+    unsegmented_transcripts,
+)
+from course_triage.store.status import course_id_of
 from course_triage.store.transcripts import segments_of
 
 EXIT_OK, EXIT_FAILED, EXIT_CONFIG, EXIT_LOGIN_EXPIRED = 0, 1, 2, 3
+# Claude's model for each LLM step when the config names none (ADR 0006, 0025).
+DEFAULT_MODELS = {"segment": SEGMENT_MODEL, "map": MAP_MODEL, "notes": NOTES_MODEL}
 
 
 def sync_ed(
@@ -175,13 +207,8 @@ def report_inbox(config: Config) -> None:
     if not inbox.is_dir():
         print(f"  no inbox at {inbox}: exported lectures go in <COURSE>/ there", file=sys.stderr)
         return
-    # casefold: on macOS, comp1234/ is the folder that COMP1234 reads.
-    codes = {course.code.casefold() for course in config.courses}
-    for path in sorted(inbox.iterdir()):
-        if path.is_dir() and not path.name.startswith(".") and path.name.casefold() not in codes:
-            print(
-                f"  skipped {path.name}/: no course with this code in the config", file=sys.stderr
-            )
+    for name in unknown_inbox_folders(config):
+        print(f"  skipped {name}/: no course with this code in the config", file=sys.stderr)
 
 
 def sync_sources(
@@ -249,8 +276,10 @@ def segment_one(
     transcript_id: int,
     week: int,
     seq: int,
+    *,
+    language: str,
 ) -> str:
-    sections = segment_transcript(conn, llm, cleaner, transcript_id, model, effort)
+    sections = segment_transcript(conn, llm, cleaner, transcript_id, model, effort, language)
     kinds = Counter(s.kind for s in sections)
     flagged = possible_graded(sections, segments_of(conn, transcript_id))
     return (
@@ -351,6 +380,14 @@ def run_lectures(
     return failures
 
 
+def compatible_endpoint(llm: LlmSettings) -> Endpoint | None:
+    """Where an OpenAI-compatible provider is called, or None for Claude."""
+    if llm.provider == ANTHROPIC:
+        return None
+    assert llm.base_url is not None and llm.structured is not None  # parse_llm fills them
+    return Endpoint(llm.provider, llm.base_url, llm.key_env, llm.structured, llm.prices)
+
+
 def run_llm_command(
     config: Config,
     env: dict[str, str],
@@ -359,17 +396,42 @@ def run_llm_command(
     pending: Pending,
     step: LectureStep,
     mode: Mode,
-    model: str,
+    model: str | None = None,
     effort: Effort | None = None,
+    provider: str | None = None,
     anthropic_client: anthropic.Anthropic | None = None,
+    openai_client: openai.OpenAI | None = None,
 ) -> int:
-    """An LLM step over every lecture that needs it, recorded as one run."""
+    """An LLM step over every lecture that needs it, recorded as one run.
+
+    ``command`` is the step (segment, map or notes). Its model is ``model`` if given, else the
+    one the config names for the step, else Claude's default (ADR 0025).
+    """
     try:
-        model_info(model)
+        llm_settings = with_provider(config.llm, provider)
+        model = model or llm_settings.models.get(command)
+        if model is None:
+            if llm_settings.provider != ANTHROPIC:
+                raise ConfigError(
+                    f"provider {llm_settings.provider!r} has no tested default model: "
+                    f"set [llm] models.{command} in the config, or pass --model"
+                )
+            model = DEFAULT_MODELS[command]
+        endpoint = compatible_endpoint(llm_settings)
+        if endpoint is None:
+            model_info(model)
+        else:
+            prices_for(endpoint.provider, model, endpoint.prices)
         rules = load_rules(config.asr_rules_path)
-    except ValueError as exc:
+    except (ConfigError, ValueError) as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)
         return EXIT_CONFIG
+    if endpoint is not None and not is_evaluated(endpoint.provider, model):
+        print(
+            f"Experimental: {model} on {endpoint.provider} has not passed the DEMO evaluation "
+            "(ADR 0025); check its output before relying on it",
+            file=sys.stderr,
+        )
     config.data_dir.mkdir(parents=True, exist_ok=True)
     conn = connect(config.db_path)
     run_id = start_run(conn, command)
@@ -377,9 +439,11 @@ def run_llm_command(
         conn,
         mode=mode,
         cassette_dir=config.cassette_dir,
-        api_key=env.get("ANTHROPIC_API_KEY") or None,
+        api_key=env.get(llm_settings.key_env or "") or None,
         run_id=run_id,
+        endpoint=endpoint,
         anthropic_client=anthropic_client,
+        openai_client=openai_client,
     )
     status, error, code = RunStatus.SUCCEEDED, None, EXIT_OK
     try:
@@ -409,9 +473,11 @@ def run_segment(
     env: dict[str, str],
     *,
     mode: Mode,
-    model: str = SEGMENT_MODEL,
+    model: str | None = None,
     effort: Effort | None = SEGMENT_EFFORT,
+    provider: str | None = None,
     anthropic_client: anthropic.Anthropic | None = None,
+    openai_client: openai.OpenAI | None = None,
 ) -> int:
     """Split new transcripts into § sections."""
     return run_llm_command(
@@ -419,11 +485,14 @@ def run_segment(
         env,
         command="segment",
         pending=unsegmented_transcripts,
-        step=segment_one,
+        # The only step that reads the setting; map and notes follow what it stored (ADR 0023).
+        step=partial(segment_one, language=config.language),
         mode=mode,
         model=model,
         effort=effort,
+        provider=provider,
         anthropic_client=anthropic_client,
+        openai_client=openai_client,
     )
 
 
@@ -432,9 +501,11 @@ def run_map(
     env: dict[str, str],
     *,
     mode: Mode,
-    model: str = MAP_MODEL,
+    model: str | None = None,
     effort: Effort | None = MAP_EFFORT,
+    provider: str | None = None,
     anthropic_client: anthropic.Anthropic | None = None,
+    openai_client: openai.OpenAI | None = None,
 ) -> int:
     """Map every segmented lecture that has no map yet."""
     return run_llm_command(
@@ -446,7 +517,9 @@ def run_map(
         mode=mode,
         model=model,
         effort=effort,
+        provider=provider,
         anthropic_client=anthropic_client,
+        openai_client=openai_client,
     )
 
 
@@ -455,9 +528,11 @@ def run_notes(
     env: dict[str, str],
     *,
     mode: Mode,
-    model: str = NOTES_MODEL,
+    model: str | None = None,
     effort: Effort | None = NOTES_EFFORT,
+    provider: str | None = None,
     anthropic_client: anthropic.Anthropic | None = None,
+    openai_client: openai.OpenAI | None = None,
 ) -> int:
     """Write notes for every mapped lecture that has none yet."""
     return run_llm_command(
@@ -469,7 +544,9 @@ def run_notes(
         mode=mode,
         model=model,
         effort=effort,
+        provider=provider,
         anthropic_client=anthropic_client,
+        openai_client=openai_client,
     )
 
 
@@ -522,7 +599,8 @@ def render_course(
 
     pages: list[tuple[Lecture, str, str | None]] = []
     for transcript_id, week, seq, title in mapped_lectures(conn, course_id):
-        lecture = Lecture(code, week, seq, title)
+        language = output_language_of(conn, transcript_id)
+        lecture = Lecture(code, week, seq, title, language, config.links)
         sections = sections_of(conn, transcript_id)
         mapped = map_of(conn, transcript_id)
         assert mapped is not None
@@ -539,16 +617,26 @@ def render_course(
             notes = render_notes(lecture, sections, corrected(rows, labels), logistics, points)
             write(f"{lecture.key}-notes.md", lecture, "notes", notes)
         pages.append((lecture, body, notes))
+    # A lecture keeps the language it was segmented in (ADR 0023): say so when the setting
+    # has changed since, so the reader knows why those files look different.
+    if other := [p[0].key for p in pages if p[0].language != config.language]:
+        print(
+            f"  {code}: {len(other)} of {len(pages)} lectures ({', '.join(other)}) are not in"
+            f" the configured language {config.language!r}: a lecture keeps the language it"
+            " was segmented in"
+        )
     index = None
     if entries := knowledge_index(conn, course_id):
-        index = render_index(code, entries)
+        course = next((c for c in config.courses if c.code == code), None)
+        number = course.lecture_number if course else None
+        index = render_index(code, entries, config.language, config.links, number)
         write("index.md", None, "index", index)
     if config.html:
         for lecture, map_body, notes in pages:
             page = lecture_page(lecture, map_body, notes, index=index is not None)
             write_page(folder / "html" / f"{lecture.key}.html", page)
         if index is not None:
-            write_page(folder / "html" / "index.html", index_page(code, index))
+            write_page(folder / "html" / "index.html", index_page(code, index, config.language))
         done["html"] = len(pages) + (index is not None)
     return done
 
@@ -607,15 +695,17 @@ def run_all(
     llm: bool,
     notify: Callable[[str], None] | None = None,
     anthropic_client: anthropic.Anthropic | None = None,
+    sync: bool = True,
 ) -> int:
     """sync, then segment, map and notes (if ``llm``: they may call the API), then render.
 
     What the scheduled job runs (ADR 0013). A failed step does not stop the later ones, which
     carry on with what is ready; a configuration error or a rejected credential does, as it
     needs the user. Returns the first failure's exit code; ``notify`` hears about it.
+    ``sync=False`` is for a caller that has just synced (``add``, ADR 0021 revision).
     """
     client = anthropic_client
-    steps: list[Callable[[], int]] = [lambda: run_sync(config, env)]
+    steps: list[Callable[[], int]] = [lambda: run_sync(config, env)] if sync else []
     if llm:
         steps += [
             lambda: run_segment(config, env, mode="auto", anthropic_client=client),
@@ -628,14 +718,14 @@ def run_all(
     for i, step in enumerate(steps):
         result = step()
         code = code or result
-        if i == 0 and config.db_path.exists():
+        if sync and i == 0 and config.db_path.exists():
             conn = connect(config.db_path)
+            ids = [course_id_of(conn, course.code, course.term) for course in config.courses]
             pending = [
                 tid
-                for course in config.courses
-                for tid, _, _ in unsegmented_transcripts(
-                    conn, ensure_course(conn, course.code, course.term, course.title)
-                )
+                for course_id in ids
+                if course_id is not None
+                for tid, _, _ in unsegmented_transcripts(conn, course_id)
             ]
             conn.close()
         if result in (EXIT_CONFIG, EXIT_LOGIN_EXPIRED):
@@ -652,13 +742,47 @@ def run_all(
     return code
 
 
-LAUNCH_AGENTS = Path.home() / "Library" / "LaunchAgents"
-SPEND_QUESTION = f"""\
-With the LLM steps, each new lecture is split, mapped and written up with the Claude API, on
-your key: an estimated $0.50-0.60 for a two-hour lecture, and never more than the local budget
-of ${DEFAULT_MONTHLY_BUDGET_USD:.2f} a month. Without them, scheduled runs only sync and render,
-and you run segment, map and notes yourself.
-Allow scheduled runs to call the API? [y/N] """
+SPEND_QUESTION = (
+    "Scheduled runs with the LLM steps send each new lecture's transcript and course materials "
+    "to {destination}, to be split, mapped and written up. Cost: {estimate}; never more than "
+    "the local budget of ${budget:.2f} a month. Without the LLM steps, scheduled runs only sync "
+    "and render, and you run segment, map and notes yourself."
+)
+
+
+def llm_destination(llm: LlmSettings) -> str:
+    """Where the LLM steps send each lecture, said before anything is spent (ADR 0025)."""
+    if llm.provider == ANTHROPIC:
+        return "Anthropic's Claude API (api.anthropic.com), using your key"
+    assert llm.base_url is not None  # parse_llm fills it
+    address = urlsplit(llm.base_url)
+    if address.hostname in LOCAL_HOSTS:
+        return f"{llm.provider}, a model on this Mac ({address.netloc})"
+    return f"{llm.provider} ({address.netloc}), using your key"
+
+
+def llm_estimate(llm: LlmSettings) -> str:
+    """What a lecture costs, where it was measured: Claude with the default models."""
+    if llm.provider == ANTHROPIC and all(
+        llm.models.get(step, DEFAULT_MODELS[step]) == DEFAULT_MODELS[step] for step in LLM_STEPS
+    ):
+        return "about $0.50-0.60 for a two-hour lecture"
+    return "not measured for these models"
+
+
+def question(text: str, ask: str, llm: LlmSettings, **fields: object) -> str:
+    """A question before spending: says where the lectures go and what it may cost."""
+    body = text.format(
+        destination=llm_destination(llm),
+        estimate=llm_estimate(llm),
+        budget=DEFAULT_MONTHLY_BUDGET_USD,
+        **fields,
+    )
+    return textwrap.fill(body, width=88) + f"\n{ask} [y/N] "
+
+
+def spend_question(llm: LlmSettings) -> str:
+    return question(SPEND_QUESTION, "Allow scheduled runs to call the API?", llm)
 
 
 def run_schedule(
@@ -679,11 +803,15 @@ def run_schedule(
     defaults to no, and without a terminal to ask on, it must be given as ``llm``.
     """
     runs = run_times(config.courses)
-    current = installed(agents_dir)
     if action == "show":
         print("Runs a week, in this Mac's local time:" if runs else "No [[courses.timetable]].")
         for at, reasons in runs.items():
             print(f"  {week_clock(at)}  " + "; ".join(reasons))
+        try:
+            current = installed(agents_dir)
+        except ScheduleError as exc:
+            print(f"Installed, but {exc}: run `schedule install` again.")
+            return EXIT_CONFIG
         if current is None:
             print("Not installed.")
         else:
@@ -712,7 +840,7 @@ def run_schedule(
             print("Pass --allow-llm or --no-llm: there is no terminal to ask on.", file=sys.stderr)
             return EXIT_CONFIG
         print(f"Scheduled runs: {len(runs)} a week.")
-        llm = ask(SPEND_QUESTION).strip().lower() in ("y", "yes")
+        llm = ask(spend_question(config.llm)).strip().lower() in ("y", "yes")
     spec = agent(config, config_path, env_path, llm=llm)
     try:
         path = install(spec, agents_dir, launchctl)
@@ -750,11 +878,77 @@ def ask_lecture(
             return lecture
 
 
-def run_add(config: Config, source: Path, *, ask: Callable[[str], str] | None) -> int:
+GENERATE_QUESTION = (
+    "{n} lecture{s} need{verb} maps and notes. Generating them sends the transcripts and course "
+    "materials to {destination}. Cost: {estimate}; never more than the local budget of "
+    "${budget:.2f} a month."
+)
+
+
+def needs_generating(config: Config) -> int:
+    """How many lectures still need sections, a map or notes, across the configured courses."""
+    conn = connect(config.db_path)
+    pending: set[int] = set()
+    for course in config.courses:
+        course_id = course_id_of(conn, course.code, course.term)
+        if course_id is None:
+            continue
+        for query in (unsegmented_transcripts, unmapped_transcripts, unnoted_transcripts):
+            pending |= {tid for tid, _, _ in query(conn, course_id)}
+    conn.close()
+    return len(pending)
+
+
+def offer_to_generate(
+    config: Config,
+    env: dict[str, str],
+    ask: Callable[[str], str],
+    anthropic_client: anthropic.Anthropic | None = None,
+) -> int:
+    """Import what ``add`` saved, then ask before the steps that spend money (ADR 0021 revision).
+
+    The count in the question comes after the sync, so it is the real number of lectures the
+    API will be called for. Anything but yes, including the end of input, only renders.
+    """
+    code = run_sync(config, env)
+    if code in (EXIT_CONFIG, EXIT_LOGIN_EXPIRED):
+        return code
+    n = needs_generating(config)
+    if n:
+        text = question(
+            GENERATE_QUESTION,
+            "Generate them now?",
+            config.llm,
+            n=n,
+            s="s" * (n > 1),
+            verb="" if n > 1 else "s",
+        )
+        try:
+            answer = ask(text)
+        except (EOFError, KeyboardInterrupt):
+            answer = ""
+            print()
+        if answer.strip().lower() in ("y", "yes"):
+            result = run_all(config, env, llm=True, anthropic_client=anthropic_client, sync=False)
+            return code or result
+    result = run_render(config)
+    if n:
+        print('Run "course-triage run" when you want them.')
+    return code or result
+
+
+def run_add(
+    config: Config,
+    source: Path,
+    *,
+    ask: Callable[[str], str] | None,
+    env: dict[str, str] | None = None,
+    anthropic_client: anthropic.Anthropic | None = None,
+) -> int:
     """Copy new transcripts from the downloads folder into the inbox, confirming each lecture.
 
     A wrong lecture number would cost an LLM run and misfile the notes, so without a terminal to
-    ask on, nothing is saved.
+    ask on, nothing is saved. Once something is saved, it offers to generate the maps and notes.
     """
     if ask is None:
         print("Run `add` in a terminal: each lecture needs your confirmation.", file=sys.stderr)
@@ -776,7 +970,7 @@ def run_add(config: Config, source: Path, *, ask: Callable[[str], str] | None) -
                 if download.cues in inbox.cues:
                     already += 1
                     continue
-                proposed = next_lecture(inbox.taken, len(course.timetable))
+                proposed = next_lecture(inbox.taken, len(course.timetable), course.weeks_off)
                 lecture = ask_lecture(ask, download, proposed, inbox.taken)
                 if lecture is None:
                     continue
@@ -788,9 +982,27 @@ def run_add(config: Config, source: Path, *, ask: Callable[[str], str] | None) -
     except (EOFError, KeyboardInterrupt):
         print("\nStopped. What was saved stays saved.")
     print(f"{added} added to the inbox, {already} already there.")
-    if added:
-        print("The next `sync`, or the next scheduled run, imports them.")
-    return EXIT_OK
+    if not added:
+        return EXIT_OK
+    return offer_to_generate(config, env or {}, ask, anthropic_client)
+
+
+DEMO_TIMETABLE = (LectureTime(0, 10 * 60, 12 * 60), LectureTime(2, 14 * 60, 16 * 60))
+
+
+@dataclass(frozen=True)
+class DemoTrial:
+    """The demo on a provider or model other than the shipped recordings (ADR 0025)."""
+
+    llm: LlmSettings
+    model: str | None  # every step; None: each step's model from llm, else Claude's default
+    cassettes: Path  # the user's: <data_dir>/cassettes
+
+    def models_used(self) -> dict[str, str]:
+        return {
+            step: self.model or self.llm.models.get(step) or DEFAULT_MODELS[step]
+            for step in LLM_STEPS
+        }
 
 
 def run_demo(
@@ -798,31 +1010,49 @@ def run_demo(
     env: dict[str, str],
     *,
     mode: Mode = "replay",
+    language: str = DEFAULT_LANGUAGE,
     work_dir: Path | None = None,
     anthropic_client: anthropic.Anthropic | None = None,
+    trial: DemoTrial | None = None,
+    openai_client: openai.OpenAI | None = None,
 ) -> int:
     """Every step on the fake course DEMO1000, from an empty database; the markdown to out_dir,
     with the layer-3 scorecard as out_dir/eval.md.
 
     Replay (the default) uses the cassettes shipped with the package: offline, free, and the
-    output is examples/. The database and inbox live in work_dir (default: a temporary folder),
-    so the local monthly budget sees only this run's spend.
+    output is examples/ (examples/zh/ for Chinese, ADR 0023). The database and inbox live in
+    work_dir (default: a temporary folder), so the local monthly budget sees only this run's spend.
+
+    A ``trial`` runs another provider or model (ADR 0025, decision 10). Its cassettes are the
+    user's, never the package's, and the scorecard says what ran.
     """
     course = load_demo_course()
+    llm = trial.llm if trial is not None else LlmSettings()
+    model = trial.model if trial is not None else None
     with tempfile.TemporaryDirectory(prefix="course-triage-demo-") as tmp:
         config = Config(
             data_dir=work_dir or Path(tmp),
-            courses=(Course(course.code, course.term, course.title),),
+            # Two lectures a week, as in config.example.toml: the index numbers them.
+            courses=(Course(course.code, course.term, course.title, timetable=DEMO_TIMETABLE),),
             output=out_dir,
-            cassettes=demo_cassette_dir(),
+            cassettes=trial.cassettes if trial is not None else demo_cassette_dir(language),
+            language=language,  # read by segment only; later steps read it from the database
+            links="github",  # examples/ is read on GitHub (ADR 0024)
+            llm=llm,
         )
         write_demo_inbox(config.inbox_dir / course.code, course)
-        client = anthropic_client
+        a, o = anthropic_client, openai_client
         steps: list[Callable[[], int]] = [
             lambda: run_sync(config, env),
-            lambda: run_segment(config, env, mode=mode, anthropic_client=client),
-            lambda: run_map(config, env, mode=mode, anthropic_client=client),
-            lambda: run_notes(config, env, mode=mode, anthropic_client=client),
+            lambda: run_segment(
+                config, env, mode=mode, model=model, anthropic_client=a, openai_client=o
+            ),
+            lambda: run_map(
+                config, env, mode=mode, model=model, anthropic_client=a, openai_client=o
+            ),
+            lambda: run_notes(
+                config, env, mode=mode, model=model, anthropic_client=a, openai_client=o
+            ),
             lambda: run_render(config),
         ]
         for step in steps:
@@ -833,7 +1063,11 @@ def run_demo(
         checked = check_course(conn, course.code, course.term, config.output_dir)
         conn.close()
     report = out_dir / "eval.md"
-    report.write_text(render_scorecard(card, checked), encoding="utf-8")
+    scorecard = render_scorecard(card, checked, language)
+    if trial is not None:
+        models = ", ".join(f"{step} {m}" for step, m in trial.models_used().items())
+        scorecard = f"> Trial: {llm.provider}; {models}.\n\n{scorecard}"
+    report.write_text(scorecard, encoding="utf-8")
     failures = [f"{c.key}: {f}" for c in checked for f in c.failures]
     for failure in failures:
         print(f"Check failed: {failure}", file=sys.stderr)
@@ -888,20 +1122,10 @@ def build_parser() -> argparse.ArgumentParser:
     sync.add_argument(
         "--full", action="store_true", help="re-fetch everything, not just what changed"
     )
-    for name, help_text, default_model, default_effort in (
-        ("segment", "split new transcripts into § sections (LLM)", SEGMENT_MODEL, SEGMENT_EFFORT),
-        (
-            "map",
-            "map segmented lectures: a level per §, and key points (LLM)",
-            MAP_MODEL,
-            MAP_EFFORT,
-        ),
-        (
-            "notes",
-            "write notes for mapped lectures: every knowledge point (LLM)",
-            NOTES_MODEL,
-            NOTES_EFFORT,
-        ),
+    for name, help_text, default_effort in (
+        ("segment", "split new transcripts into § sections (LLM)", SEGMENT_EFFORT),
+        ("map", "map segmented lectures: a level per §, and key points (LLM)", MAP_EFFORT),
+        ("notes", "write notes for mapped lectures: every knowledge point (LLM)", NOTES_EFFORT),
     ):
         llm_command = sub.add_parser(name, help=help_text)
         llm_command.add_argument(
@@ -911,7 +1135,17 @@ def build_parser() -> argparse.ArgumentParser:
             help="replay: cassettes only, no API calls; record: always call the API; "
             "auto (default): replay when a cassette exists, otherwise call the API",
         )
-        llm_command.add_argument("--model", default=default_model, help="Claude model id")
+        llm_command.add_argument(
+            "--provider",
+            choices=PROVIDERS,
+            help="LLM provider (default: [llm] provider in the config, else anthropic); "
+            "a preset, without the config's other [llm] settings (ADR 0025)",
+        )
+        llm_command.add_argument(
+            "--model",
+            help=f"model id (default: [llm] models.{name} in the config, else "
+            f"{DEFAULT_MODELS[name]} on anthropic)",
+        )
         llm_command.add_argument(
             "--effort",
             choices=get_args(Effort),
@@ -927,6 +1161,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path.home() / "Downloads",
         help="the folder to look in; default: ~/Downloads",
+    )
+    sub.add_parser(
+        "doctor", help="check the config, secrets, folders, database and schedule (read-only)"
+    )
+    sub.add_parser(
+        "status", help="how far each lecture got, the latest runs and this month's spend"
     )
     sub.add_parser("render", help="write maps, notes and the index as markdown (no LLM)")
     sub.add_parser(
@@ -973,6 +1213,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="replay (default): the recorded responses, no API calls; "
         "record / auto: call the API with your key and record the responses",
     )
+    demo.add_argument(
+        "--provider",
+        choices=PROVIDERS,
+        help="evaluate another provider, with the [llm] settings of the config (ADR 0025); "
+        "its responses are recorded in your data folder",
+    )
+    demo.add_argument("--model", help="evaluate this model for every step")
+    demo.add_argument(
+        "--language",
+        choices=LANGUAGES,
+        default=DEFAULT_LANGUAGE,
+        help="output language (default: en); each has its own recorded responses",
+    )
     return parser
 
 
@@ -986,22 +1239,36 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command is None:
         parser.print_help()
         return EXIT_OK
-    if args.command == "demo":  # needs no config file
-        return run_demo(args.out_dir, load_env(args.env), mode=args.mode)
+    if args.command == "demo" and args.provider is None and args.model is None:
+        # needs no config file
+        return run_demo(args.out_dir, load_env(args.env), mode=args.mode, language=args.language)
+    if args.command == "doctor":  # reports a broken config instead of stopping at it
+        return EXIT_OK if doctor(args.config, args.env, agents_dir=LAUNCH_AGENTS) else EXIT_CONFIG
     try:
         config = load_config(args.config)
     except ConfigError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)
         return EXIT_CONFIG
-    env = load_env(args.env)
-    if args.command == "segment":
-        return run_segment(config, env, mode=args.mode, model=args.model, effort=args.effort)
-    if args.command == "map":
-        return run_map(config, env, mode=args.mode, model=args.model, effort=args.effort)
-    if args.command == "notes":
-        return run_notes(config, env, mode=args.mode, model=args.model, effort=args.effort)
+    if args.command == "demo":
+        llm = with_provider(config.llm, args.provider)
+        trial = DemoTrial(llm, args.model, config.cassette_dir)
+        env = load_env(args.env, extra=[llm.key_env] if llm.key_env else [])
+        return run_demo(args.out_dir, env, mode=args.mode, language=args.language, trial=trial)
+    env = load_env(args.env, extra=[config.llm.key_env] if config.llm.key_env else [])
+    if args.command in DEFAULT_MODELS:
+        run_step = {"segment": run_segment, "map": run_map, "notes": run_notes}[args.command]
+        return run_step(
+            config,
+            env,
+            mode=args.mode,
+            model=args.model,
+            effort=args.effort,
+            provider=args.provider,
+        )
     if args.command == "add":
-        return run_add(config, args.source, ask=input if sys.stdin.isatty() else None)
+        return run_add(config, args.source, ask=input if sys.stdin.isatty() else None, env=env)
+    if args.command == "status":
+        return EXIT_OK if status(config) else EXIT_CONFIG
     if args.command == "render":
         return run_render(config)
     if args.command == "eval":

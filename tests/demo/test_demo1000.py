@@ -149,6 +149,9 @@ def lecture_with(**changes: Any) -> Lecture:
         ({"key_quote": "never said"}, "key_quote"),
         ({"lines": ("a {broken|trap",)}, "malformed"),
         ({"lines": ()}, "no lines"),
+        ({"concepts": (("slides", "slides"),)}, "each spelling once"),
+        ({"concepts": ((),)}, "each spelling once"),
+        ({"concepts": (("slides", ""),)}, "each spelling once"),
     ],
 )
 def test_validation_rejects_broken_scripts(changes: dict[str, Any], message: str) -> None:

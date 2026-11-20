@@ -19,12 +19,13 @@ from course_triage.pipelines.segment import (
     SegmentationOut,
     build_request,
     segment_transcript,
+    system_prompt,
     to_sections,
 )
 from course_triage.sources.transcripts.formats import parse_echo360_json
 from course_triage.store import connect, transaction
 from course_triage.store.courses import ensure_course, ensure_lecture
-from course_triage.store.sections import sections_of
+from course_triage.store.sections import output_language_of, sections_of
 from course_triage.store.transcripts import add_transcript
 from tests.llm.fake_anthropic import FakeAnthropic, Reply
 
@@ -170,12 +171,24 @@ def test_segment_a_stored_transcript_once(conn: sqlite3.Connection, tmp_path: Pa
     assert sections == expected
     assert sections_of(conn, transcript_id) == expected
     assert fake.body()["system"] == SYSTEM
+    assert output_language_of(conn, transcript_id) == "en"
     assert [r["purpose"] for r in conn.execute("SELECT purpose FROM llm_call")] == [PURPOSE]
 
     # Already segmented: no request, no cost record.
     assert segment_transcript(conn, llm, CLEANER, transcript_id) == expected
     assert len(fake.requests) == 1
     assert conn.execute("SELECT count(*) FROM llm_call").fetchone()[0] == 1
+
+
+def test_the_language_is_asked_for_and_stored(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    transcript_id = store_demo(conn, "w1l2")
+    fake = FakeAnthropic([Reply(json.dumps(reference("w1l2").model_dump()))])
+    llm = LlmClient(
+        conn, mode="auto", cassette_dir=tmp_path / "cassettes", anthropic_client=fake.client()
+    )
+    segment_transcript(conn, llm, CLEANER, transcript_id, language="zh")
+    assert fake.body()["system"] == system_prompt("zh")
+    assert output_language_of(conn, transcript_id) == "zh"  # map and notes follow it
 
 
 def test_an_invalid_segmentation_stores_nothing(conn: sqlite3.Connection, tmp_path: Path) -> None:
@@ -188,5 +201,6 @@ def test_an_invalid_segmentation_stores_nothing(conn: sqlite3.Connection, tmp_pa
     with pytest.raises(SegmentationError):
         segment_transcript(conn, llm, CLEANER, transcript_id)
     assert sections_of(conn, transcript_id) == []
+    assert conn.execute("SELECT count(*) FROM output_language").fetchone()[0] == 0
     # The call was billed, so it is recorded all the same.
     assert conn.execute("SELECT count(*) FROM llm_call").fetchone()[0] == 1

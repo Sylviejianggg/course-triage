@@ -13,10 +13,12 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
+from xml.parsers.expat import ExpatError
 
 from course_triage.config import DAYS, Config, Course
 
 LABEL = "local.course-triage.run"
+LAUNCH_AGENTS = Path.home() / "Library" / "LaunchAgents"
 RUN_AFTER_MIN = (90, 240)
 DAY = 24 * 60
 WEEK = 7 * DAY
@@ -72,12 +74,37 @@ def agent(
 
 
 def installed(agents_dir: Path) -> dict[str, Any] | None:
+    """The installed agent, or None. ScheduleError if launchd could not run it as written:
+    a broken file is reported (install replaces it without reading it)."""
     path = agent_path(agents_dir)
     if not path.is_file():
         return None
-    with path.open("rb") as f:
-        loaded: dict[str, Any] = plistlib.load(f)
-    return loaded
+    try:
+        with path.open("rb") as f:
+            loaded = plistlib.load(f)
+    except (OSError, ValueError, ExpatError) as exc:  # a binary plist's errors are ValueErrors
+        raise ScheduleError(f"{path} is broken ({exc})") from exc
+    problem = _problem(loaded)
+    if problem:
+        raise ScheduleError(f"{path} is broken ({problem})")
+    agent: dict[str, Any] = loaded
+    return agent
+
+
+def _problem(loaded: object) -> str | None:
+    if not isinstance(loaded, dict):
+        return "not an agent"
+    arguments = loaded.get("ProgramArguments")
+    if not isinstance(arguments, list) or not arguments:
+        return "no command"
+    if not all(isinstance(a, str) for a in arguments):
+        return "a command that is not text"
+    if not isinstance(loaded.get("StartCalendarInterval"), list):
+        return "no run times"
+    for option in ("--config", "--env"):
+        if option in arguments and arguments.index(option) == len(arguments) - 1:
+            return f"{option} without a path"
+    return None
 
 
 def run_launchctl(arguments: list[str]) -> int:

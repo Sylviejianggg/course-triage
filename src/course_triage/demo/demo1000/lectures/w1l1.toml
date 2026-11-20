@@ -22,7 +22,7 @@ level = "white"
 kind = "logistics"
 basis = "inferred"
 where = "this_row"
-concepts = ["slides"]
+concepts = [["slides", "课件", "讲义", "幻灯片"]]
 key_quote = "slides go up"
 lines = [
   "Q: Will the slides be uploaded after the lecture?",
@@ -35,7 +35,7 @@ level = "yellow"
 kind = "logistics"
 basis = "assessment_info"
 where = "this_row"
-concepts = ["hurdle", "Wednesday"]
+concepts = ["hurdle", ["Wednesday", "周三", "星期三"]]
 key_quote = "it is a hurdle"
 lines = [
   "Let me go through how the course is assessed.",
@@ -48,7 +48,7 @@ lines = [
 title = "Reading a CSV file"
 level = "red"
 kind = "content"
-basis = "practice_lab"
+basis = ["practice_lab", "lecturer_quote"]
 where = "slides:2"
 concepts = ["read_csv", "DataFrame"]
 key_quote = "in lab one you will load"

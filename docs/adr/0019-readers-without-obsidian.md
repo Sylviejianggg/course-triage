@@ -32,12 +32,11 @@ Notion、iPad 上的 GoodNotes 和 Notability（在 PDF 讲义上手写）、Wor
    - **位置**：`<output_dir>/<课程代码>/html/`，和 markdown 分开放，Obsidian 用户的 vault 里不会混进 HTML。
    - **划分**：每节课一个文件（`w1l1.html`），前半是地图、后半是笔记；每门课一个 `index.html`。
      一节课正好打印成一份 PDF，可以放进 GoodNotes 或 Notability 批注。
-   - **生成方式**：先照常渲染出 markdown 文本，再用 markdown-it-py 转成 HTML。锚点用和 markdown 相同的
-     `github_slug`；链接改写成页内锚点（地图 → 同一页的笔记）或 `.html` 文件（→ 索引、别的课）。
-     用的是**新渲染出的文本**（库里的数据，级别已按纠错改过），不是磁盘上用户改过的 markdown 文件。
+   - **生成方式**：先照常渲染出 markdown 文本，再用 markdown-it-py 转成 HTML，链接改写成页内锚点或 `.html` 文件。
+     用的是**新渲染出的文本**（级别已按纠错改过），不是磁盘上用户改过的 markdown 文件。
    - **只读**：HTML 每次整份重写，不做哈希保护。纠错和 📝 标签只能在 markdown 里做。
    - **自包含**：CSS 写在文件里，不用 JavaScript，不引用任何外部资源（离线能打开，也不会向外发请求）。
-     有打印样式：表格不被截断，笔记从新的一页开始。
+     有打印样式。
 4. **不直接写入 OneNote、Notion 或 Word**，也不生成 docx。
 
 ## 理由
@@ -46,8 +45,7 @@ Notion、iPad 上的 GoodNotes 和 Notability（在 PDF 讲义上手写）、Wor
   插件能多做的（点按钮改级别、在 Obsidian 里运行命令、修正锚点）都不是必需的。按原则 6，现在不做。
 - **一种 HTML 覆盖大多数读者**：浏览器能直接看；打印成 PDF 就能手写批注；Word 能打开 HTML；Notion 能导入 HTML。
   不需要为每个软件各做一种格式。
-- **由 markdown 转换**：只有一份渲染逻辑，HTML 和 markdown 不会不一致。从数据库直接写 HTML，要把渲染器的
-  400 多行再写一遍。代价是多一个小依赖。
+- **由 markdown 转换**：只有一份渲染逻辑，HTML 和 markdown 不会不一致。代价是多一个小依赖。
 - **配置开关**：不用 Obsidian 的用户设一次就行，定时运行也会生成；Obsidian 用户默认不受影响。
 - **不写入 OneNote、Notion**：要接 Microsoft Graph 或 Notion API，就多一套授权和 token，多一个对外的网络请求，
   违反"本地运行"（ADR 0002）。docx 要么加 pandoc 这种外部程序，要么自己写排版，而 Word 本来就能打开 HTML。
@@ -57,9 +55,7 @@ Notion、iPad 上的 GoodNotes 和 Notability（在 PDF 讲义上手写）、Wor
 
 ## 后果
 
-- 新依赖 markdown-it-py（锚点如果要用插件，再加 mdit-py-plugins）。
-- 新配置项 `html`，新模块 `renderers/html.py`。`render` 汇报里加上 HTML 的数量。
-- 同一页里地图和笔记的标题可能重名，锚点要在整页范围内去重，并且和链接改写用同一套规则。
-- `demo` 不生成 HTML，`examples/` 不变（GitHub 上 HTML 文件只显示源码，放进去没有展示价值）。HTML 用单元测试覆盖。
-- 第 1 层检查（`evals/checks.py`）只查 markdown，不变。
+- 新依赖 markdown-it-py；新配置项 `html`、新模块 `renderers/html.py`。
+- 同一页里地图和笔记的标题可能重名，锚点要在整页范围内去重。
+- `examples/` 不放 HTML（GitHub 上 HTML 文件只显示源码），HTML 用单元测试覆盖；第 1 层检查只查 markdown。
 - 用户在 markdown 里自己加的内容不会出现在 HTML 里。

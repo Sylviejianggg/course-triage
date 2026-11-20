@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from course_triage import cli
 from course_triage.cli import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, run_add
 from course_triage.config import Config, Course, LectureTime
 from course_triage.sources.transcripts.downloads import (
@@ -16,6 +17,7 @@ from course_triage.sources.transcripts.downloads import (
     scan_downloads,
 )
 from course_triage.sources.transcripts.folder_import import FolderImport
+from course_triage.store import connect
 
 TUE = LectureTime(1, 10 * 60, 12 * 60)
 THU = LectureTime(3, 10 * 60, 12 * 60)
@@ -60,6 +62,11 @@ class Asker:
             raise EOFError from None
 
 
+def lecture_prompts(ask: Asker) -> list[str]:
+    """The prompts about which lecture a download is, without the question about generating."""
+    return [p for p in ask.prompts if "Generate them now?" not in p]
+
+
 @pytest.fixture
 def config(tmp_path: Path) -> Config:
     return Config(data_dir=tmp_path / "data", courses=(COURSE, OTHER))
@@ -95,6 +102,21 @@ def test_next_lecture_follows_the_latest(
     taken: set[tuple[int, int]], per_week: int, expected: tuple[int, int]
 ) -> None:
     assert next_lecture(taken, per_week) == expected
+
+
+@pytest.mark.parametrize(
+    ("taken", "expected"),
+    [
+        ({(5, 1), (5, 2)}, (7, 1)),  # week 6 is off
+        ({(5, 1)}, (5, 2)),
+        ({(7, 1)}, (7, 2)),
+    ],
+)
+def test_a_new_week_skips_the_weeks_off(
+    taken: set[tuple[int, int]], expected: tuple[int, int]
+) -> None:
+    assert next_lecture(taken, 2, (6,)) == expected
+    assert next_lecture(set(), 2, (1,)) == (2, 1)
 
 
 @pytest.mark.parametrize("text", ["w8", "8l1", "w8l", "w123l1", "w8 l1"])
@@ -197,7 +219,7 @@ def test_two_downloads_of_one_lecture_are_asked_once(config: Config, source: Pat
     download(source, f"{NAME} (1).vtt", vtt("a lecture"), at=2_000)
     ask = Asker([""])
     run_add(config, source, ask=ask)
-    assert len(ask.prompts) == 1
+    assert len(lecture_prompts(ask)) == 1
 
 
 def test_courses_keep_their_own_numbering(config: Config, source: Path) -> None:
@@ -225,3 +247,107 @@ def test_nothing_is_saved_without_a_terminal(config: Config, source: Path) -> No
 
 def test_a_missing_folder_is_reported(config: Config, source: Path) -> None:
     assert run_add(config, source / "nowhere", ask=Asker([])) == EXIT_FAILED
+
+
+# After saving: import, then ask before spending (ADR 0021 revision, 2026-11-14).
+
+
+@pytest.fixture
+def llm_steps(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Stand-ins for the steps that call the API; each records its name and mode."""
+    called: list[str] = []
+    for name in ("run_segment", "run_map", "run_notes"):
+
+        def step(config: Config, env: dict[str, str], *, name: str = name, **kw: object) -> int:
+            called.append(f"{name}:{kw['mode']}")
+            return EXIT_OK
+
+        monkeypatch.setattr(cli, name, step)
+    return called
+
+
+def test_yes_generates_the_maps_and_notes(
+    config: Config, source: Path, llm_steps: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    download(source, f"{NAME}.vtt", vtt("a lecture"))
+    ask = Asker(["", "y"])
+    assert run_add(config, source, ask=ask) == EXIT_OK
+    question = ask.prompts[-1]
+    assert question.startswith("1 lecture needs maps and notes.")
+    words = " ".join(question.split())
+    assert "to Anthropic's Claude API (api.anthropic.com), using your key" in words
+    assert "$0.50-0.60" in words and question.endswith("\nGenerate them now? [y/N] ")
+    assert llm_steps == ["run_segment:auto", "run_map:auto", "run_notes:auto"]
+    assert "Transcripts DEMO1000" in capsys.readouterr().out  # imported first
+    conn = connect(config.db_path)
+    syncs = conn.execute("SELECT count(*) FROM run WHERE command = 'sync'").fetchone()[0]
+    conn.close()
+    assert syncs == 1  # the steps after the question do not sync again
+
+
+def test_a_failed_source_does_not_cancel_the_yes(
+    config: Config, source: Path, llm_steps: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another source failing (say, Ed) still imports the transcripts, so a yes still generates."""
+    real_sync = cli.run_sync
+
+    def sync_with_a_failure(config: Config, env: dict[str, str]) -> int:
+        real_sync(config, env)
+        return EXIT_FAILED
+
+    monkeypatch.setattr(cli, "run_sync", sync_with_a_failure)
+    download(source, f"{NAME}.vtt", vtt("a lecture"))
+    assert run_add(config, source, ask=Asker(["", "y"])) == EXIT_FAILED
+    assert llm_steps == ["run_segment:auto", "run_map:auto", "run_notes:auto"]
+
+
+@pytest.mark.parametrize("reply", ["", "n", "no", "yes please"])
+def test_anything_but_yes_only_renders(
+    config: Config,
+    source: Path,
+    llm_steps: list[str],
+    capsys: pytest.CaptureFixture[str],
+    reply: str,
+) -> None:
+    download(source, f"{NAME}.vtt", vtt("a lecture"))
+    assert run_add(config, source, ask=Asker(["", reply])) == EXIT_OK
+    assert llm_steps == []
+    assert 'Run "course-triage run" when you want them.' in capsys.readouterr().out
+
+
+def test_the_end_of_input_is_a_no(config: Config, source: Path, llm_steps: list[str]) -> None:
+    download(source, f"{NAME}.vtt", vtt("a lecture"))
+    ask = Asker([""])  # nothing left to answer the question with
+    assert run_add(config, source, ask=ask) == EXIT_OK
+    assert "Generate them now?" in ask.prompts[-1] and llm_steps == []
+
+
+def test_lectures_waiting_from_before_are_counted(
+    config: Config, source: Path, llm_steps: list[str]
+) -> None:
+    put(config, "w7l1.json", transcript_json("saved earlier, never run"))
+    download(source, f"{NAME}.vtt", vtt("a new lecture"))
+    ask = Asker(["", "n"])
+    run_add(config, source, ask=ask)
+    assert ask.prompts[-1].startswith("2 lectures need maps and notes.")
+
+
+def test_counting_what_needs_generating_writes_nothing(config: Config) -> None:
+    """Writes happen in a transaction (CLAUDE.md); a count is not one, so it only reads."""
+    config.db_path.parent.mkdir(parents=True)
+    connect(config.db_path).close()
+    assert cli.needs_generating(config) == 0
+    conn = connect(config.db_path)
+    courses = conn.execute("SELECT count(*) FROM course").fetchone()[0]
+    conn.close()
+    assert courses == 0
+
+
+def test_nothing_saved_means_no_sync_and_no_question(
+    config: Config, source: Path, llm_steps: list[str]
+) -> None:
+    download(source, f"{NAME}.vtt", vtt("a lecture"))
+    ask = Asker(["s"])  # skipped
+    assert run_add(config, source, ask=ask) == EXIT_OK
+    assert lecture_prompts(ask) == ask.prompts
+    assert not config.db_path.exists()

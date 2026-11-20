@@ -19,3 +19,12 @@ graded assignment: its section appears only as a timestamp.
 After a prompt or schema change, re-record (live calls for the steps that changed, at most about
 $0.10) and update them with `uv run course-triage demo examples --mode auto`, then delete the
 cassettes no longer used.
+
+## Chinese output
+
+[`zh/`](zh/) holds the same files with `language = "zh"` (ADR 0023): the maps, notes and index in
+Simplified Chinese, with terms kept in English, and [`zh/eval.md`](zh/eval.md) scoring them against
+the same answer keys. `course-triage demo --language zh` reproduces them offline from
+`src/course_triage/demo/demo1000/cassettes-zh/`. Recorded on 2026-11-14 with `claude-sonnet-5-5`
+for about $0.16 (Chinese output takes about 1.8 times the output tokens). A prompt change means re-recording both
+languages; for Chinese: `uv run course-triage demo examples/zh --language zh --mode auto`.

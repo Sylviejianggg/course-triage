@@ -91,6 +91,8 @@ def load_rules(path: Path) -> list[Rule]:
         return parse_rules(path.read_text(encoding="utf-8"))
     except (tomllib.TOMLDecodeError, ValueError) as exc:
         raise ValueError(f"{path.name}: {exc}") from exc
+    except OSError as exc:  # a configuration error too: the steps that need the rules say so
+        raise ValueError(f"{path.name}: cannot read it ({exc.strerror})") from exc
 
 
 def _pattern(heard: str) -> str:

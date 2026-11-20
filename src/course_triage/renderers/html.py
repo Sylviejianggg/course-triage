@@ -11,11 +11,14 @@ nothing fetched. They are rewritten on every render; the reader's marks live in 
 import html
 import re
 from pathlib import Path
+from urllib.parse import unquote
 
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
 
-from course_triage.renderers.obsidian import Lecture, Slugs
+from course_triage.models import DEFAULT_LANGUAGE
+from course_triage.renderers.obsidian import Lecture, Slugs, github_slug
+from course_triage.renderers.strings import Strings, strings_for
 
 _MD = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
 _LINK = re.compile(r"^(w\d+l\d+)-(map|notes)\.md(?:#(.*))?$")
@@ -46,14 +49,20 @@ a{color:inherit;text-decoration:none}
 
 
 def page_href(href: str, here: str) -> str:
-    """Where a markdown link points among the pages; ``here`` is the key of this page."""
+    """Where a markdown link points among the pages; ``here`` is the key of this page.
+
+    markdown-it percent-encodes the link, but a heading's id keeps its characters (a Chinese
+    title, ADR 0023), so the anchor is decoded first. It is then made a GitHub anchor: an
+    Obsidian link names the heading's text (ADR 0024), and a GitHub anchor stays as it is.
+    A repeated heading's Obsidian link reaches the first one, as in Obsidian.
+    """
     if href == "index.md":
         return "index.html"
     match = _LINK.match(href)
     if match is None:
         return href
     key, part, anchor = match.groups()
-    target = f"{part}-{anchor}" if anchor else part
+    target = f"{part}-{github_slug(unquote(anchor))}" if anchor else part
     return f"#{target}" if key == here else f"{key}.html#{target}"
 
 
@@ -87,27 +96,40 @@ def fragment(markdown: str, part: str, here: str) -> str:
     return str(_MD.renderer.render(tokens, _MD.options, {}))
 
 
-def _page(title: str, nav: str, body: str) -> str:
+def _style(strings: Strings) -> str:
+    """The page style; a language with its own fonts puts them before the default ones."""
+    if not strings.html_fonts:
+        return STYLE
+    return STYLE + (
+        "\nbody{font-family:-apple-system,BlinkMacSystemFont,"
+        f'"Segoe UI",{strings.html_fonts},Helvetica,Arial,sans-serif}}'
+    )
+
+
+def _page(strings: Strings, title: str, nav: str, body: str) -> str:
     return (
         "<!doctype html>\n"
-        '<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+        f'<html lang="{strings.html_lang}">\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f"<title>{html.escape(title)}</title>\n<style>\n{STYLE}\n</style>\n</head>\n<body>\n"
+        f"<title>{html.escape(title)}</title>\n<style>\n{_style(strings)}\n</style>\n</head>\n<body>\n"
         f"{nav}{body}</body>\n</html>\n"
     )
 
 
 def lecture_page(lecture: Lecture, map_md: str, notes_md: str | None, index: bool) -> str:
     """The map and, once written, the notes of one lecture; ``index``: the course has one."""
-    nav = '<nav><a href="index.html">Knowledge index</a></nav>\n' if index else ""
+    S = lecture.strings
+    nav = f'<nav><a href="index.html">{html.escape(S.index_link)}</a></nav>\n' if index else ""
     body = f'<section id="map">\n{fragment(map_md, "map", lecture.key)}</section>\n'
     if notes_md is not None:
         body += f'<section id="notes">\n{fragment(notes_md, "notes", lecture.key)}</section>\n'
-    return _page(lecture.heading, nav, body)
+    return _page(S, lecture.heading, nav, body)
 
 
-def index_page(course: str, index_md: str) -> str:
-    return _page(f"{course} · Knowledge index", "", fragment(index_md, "index", "index"))
+def index_page(course: str, index_md: str, language: str = DEFAULT_LANGUAGE) -> str:
+    S = strings_for(language)
+    title = S.index_title.format(course=course)
+    return _page(S, title, "", fragment(index_md, "index", "index"))
 
 
 def write_page(path: Path, text: str) -> None:

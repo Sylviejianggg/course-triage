@@ -8,7 +8,7 @@ user confirms it. Nothing here reads the platform or changes the downloads folde
 import re
 import shutil
 import textwrap
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -98,12 +98,23 @@ def read_inbox(folder: Path) -> Inbox:
     return inbox
 
 
-def next_lecture(taken: set[LectureId], per_week: int) -> LectureId:
-    """The lecture after the latest one; ``per_week`` 0 means the timetable does not say."""
+def next_lecture(
+    taken: set[LectureId], per_week: int, weeks_off: Collection[int] = ()
+) -> LectureId:
+    """The lecture after the latest one; ``per_week`` 0 means the timetable does not say.
+
+    A new week skips the weeks off (such as a flexibility week).
+    """
     if not taken:
-        return 1, 1
-    week, seq = max(taken)
-    return (week + 1, 1) if per_week and seq >= per_week else (week, seq + 1)
+        week, seq = 0, per_week
+    else:
+        week, seq = max(taken)
+        if not (per_week and seq >= per_week):
+            return week, seq + 1
+    week += 1
+    while week in weeks_off:
+        week += 1
+    return week, 1
 
 
 def parse_lecture(text: str) -> LectureId | None:

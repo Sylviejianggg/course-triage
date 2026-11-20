@@ -50,7 +50,7 @@ level = "red"
 kind = "content"
 basis = "lecturer_quote"
 where = "slides:4"
-concepts = ["dropna", "new"]
+concepts = ["dropna", ["new", "新的"]]
 key_quote = "this will be on the final"
 lines = [
   "If you decide to remove the rows with missing values, use {drop in a|dropna|47}.",

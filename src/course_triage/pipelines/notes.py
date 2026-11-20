@@ -24,21 +24,31 @@ from pydantic import BaseModel, Field
 
 from course_triage.llm import LlmClient, LlmError, LlmRequest
 from course_triage.llm.models import Effort
-from course_triage.models import LEVELS, KnowledgePoint, LogisticsNote, MapRow, Material, Section
+from course_triage.models import (
+    DEFAULT_LANGUAGE,
+    LEVELS,
+    KnowledgePoint,
+    LogisticsNote,
+    MapRow,
+    Material,
+    Section,
+)
 from course_triage.pipelines.clean import Cleaner
+from course_triage.pipelines.language import CHINESE, CHINESE_TITLES
 from course_triage.pipelines.map import Evidence, lecture_input, material_problems, quote_on_line
 from course_triage.pipelines.map_inputs import LectureInput, render_materials, render_transcript
 from course_triage.store import transaction
 from course_triage.store.maps import map_of
 from course_triage.store.materials import course_documents
 from course_triage.store.notes import add_notes, notes_of
+from course_triage.store.sections import output_language_of
 
 PURPOSE = "notes"
 DEFAULT_MODEL = "claude-sonnet-5-5"
 DEFAULT_EFFORT: Effort | None = None  # the model's default
 MAX_TOKENS = 64_000
 
-SYSTEM = """\
+_SYSTEM = """\
 You write lecture notes for a university student: every knowledge point of one lecture, in \
 the order the lecture taught them, complete enough to study from without watching the \
 recording. The student uses them to revise and to look things up later.
@@ -77,16 +87,33 @@ output is the point.
 Every section that teaches something must be covered by at least one point; every red \
 section of the map especially. Leave out chatter. Do not add anything the lecture did not \
 teach. Write for the student: never mention the map, the transcript, line numbers or § \
-numbers in the text you write; they belong only in the fields that ask for them. Write in \
-English; keep code, identifiers and quoted words exactly as given.
+numbers in the text you write; they belong only in the fields that ask for them. \
+{language_rule}
 """
+
+# The lines about the output language (ADR 0023); English as it always was.
+_LANGUAGE_RULE = {
+    "en": "Write in English; keep code, identifiers and quoted words exactly as given.",
+    "zh": f"{CHINESE}\n{CHINESE_TITLES}",
+}
+
+
+def system_prompt(language: str = DEFAULT_LANGUAGE) -> str:
+    return _SYSTEM.format(language_rule=_LANGUAGE_RULE[language])
+
+
+SYSTEM = system_prompt()
 
 
 # Talk about our own inputs, which a student should never read in the notes. Narrow on purpose:
-# "the transcript table" or "the map function" are subject matter in some courses.
+# "the transcript table" or "the map function" are subject matter in some courses. The Chinese
+# half (ADR 0023) is as narrow: "地图" alone, or "字幕" in a course about video, stays allowed.
+# Both halves apply to every language; neither can match the other's text.
 _META = re.compile(
     r"\bthe (?:lecture )?map (?:says|shows|gives|lists|marks|rates)\b"
-    r"|\b(?:lecture|transcript) lines?\b|\blines? \d+\b|§\s*\d+",
+    r"|\b(?:lecture|transcript) lines?\b|\blines? \d+\b|§\s*\d+"
+    r"|(?:讲次)?地图(?:上|里|中)?(?:说|显示|标|列出|给出|认为)"
+    r"|(?:字幕|转录稿)(?:里|中|上|第)|第\s*\d+\s*行",
     re.IGNORECASE,
 )
 
@@ -185,6 +212,7 @@ def build_request(
     rows: Sequence[MapRow],
     model: str = DEFAULT_MODEL,
     effort: Effort | None = DEFAULT_EFFORT,
+    language: str = DEFAULT_LANGUAGE,
 ) -> LlmRequest[NotesOut]:
     slides_only = LectureInput(inp.lines, inp.sections, inp.slides, (), ())
     parts = [p for p in (render_materials(slides_only),) if p]
@@ -195,7 +223,7 @@ def build_request(
     return LlmRequest(
         purpose=PURPOSE,
         model=model,
-        system=SYSTEM,
+        system=system_prompt(language),
         prompt="\n\n".join(parts),
         output_type=NotesOut,
         max_tokens=MAX_TOKENS,
@@ -319,7 +347,8 @@ def notes_transcript(
     )
     if existing := notes_of(conn, transcript_id):
         return inp, rows, *existing
-    result = llm.call(build_request(inp, rows, model, effort))
+    language = output_language_of(conn, transcript_id)  # not the config: ADR 0023
+    result = llm.call(build_request(inp, rows, model, effort, language))
     logistics, points = to_notes(result.output, inp)
     with transaction(conn):
         add_notes(conn, transcript_id, result.call.served_model, logistics, points)

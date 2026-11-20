@@ -27,7 +27,9 @@ def to_labels(
                 problems.append(f"§{n} is graded: always red, never marked; ignored")
             continue
         if mark.level is None:
-            problems.append(f"§{n}: write exactly one of 🔴 🟡 ⚪ in the Level column")
+            problems.append(
+                f"§{n}: write exactly one of 🔴 🟡 ⚪ (or red, yellow, white) in the Level column"
+            )
         elif mark.level != model[n]:
             labels.append(Label(n, "correction", level=mark.level))
         if mark.examined:

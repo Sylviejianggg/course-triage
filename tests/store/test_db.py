@@ -101,3 +101,52 @@ def test_rebuilding_material_keeps_its_pages(
     )
     conn.execute("DELETE FROM material WHERE id = 1")  # pages still follow their material
     assert conn.execute("SELECT count(*) FROM material_page").fetchone()[0] == 0
+
+
+def test_lectures_segmented_before_009_are_english(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Migration 009: English was the only output language before it (ADR 0023)."""
+    real = load_migrations()
+    monkeypatch.setattr(db_module, "load_migrations", lambda: real[:8])
+    conn = connect(tmp_path / "v8.db")
+    conn.executescript(
+        f"""
+        INSERT INTO course (code, term) VALUES ('DEMO1000', 'T1');
+        INSERT INTO lecture (course_id, week, seq) VALUES (1, 1, 1), (1, 1, 2);
+        INSERT INTO transcript (lecture_id, source, format, content_hash, imported_at)
+            VALUES (1, 'folder_import', 'vtt', '{HASH_A}', 'now'),
+                   (2, 'folder_import', 'vtt', '{"b" * 64}', 'now');
+        INSERT INTO section (transcript_id, n, start_ms, end_ms, kind, title)
+            VALUES (1, 1, 0, 10, 'content', 'One'), (1, 2, 10, 20, 'content', 'Two');
+        """
+    )
+    monkeypatch.setattr(db_module, "load_migrations", lambda: real)
+    assert migrate(conn) == len(real)
+    rows = conn.execute("SELECT transcript_id, language FROM output_language").fetchall()
+    assert [tuple(r) for r in rows] == [(1, "en")]  # one row per segmented transcript only
+
+
+def test_calls_recorded_before_010_went_to_claude(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Migration 010: the Claude API was the only provider before it (ADR 0025)."""
+    real = load_migrations()
+    monkeypatch.setattr(db_module, "load_migrations", lambda: real[:9])
+    conn = connect(tmp_path / "v9.db")
+    conn.execute(
+        """
+        INSERT INTO llm_call (
+            purpose, requested_model, served_model, mode, request_hash, stop_reason,
+            input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd,
+            started_at, duration_ms
+        ) VALUES ('map', 'claude-sonnet-5-5', 'claude-sonnet-5-5', 'live', ?, 'end_turn',
+                  1, 1, 0, 0, 0.01, '2026-11-14T00:00:00Z', 5)
+        """,
+        (HASH_A,),
+    )
+    monkeypatch.setattr(db_module, "load_migrations", lambda: real)
+    assert migrate(conn) == len(real)
+    assert conn.execute("SELECT provider FROM llm_call").fetchone()[0] == "anthropic"
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        conn.execute("UPDATE llm_call SET provider = ''")

@@ -1,0 +1,488 @@
+{
+  "request": {
+    "betas": [
+      "server-side-fallback-2026-07-01"
+    ],
+    "fallbacks": "default",
+    "max_tokens": 64000,
+    "messages": [
+      {
+        "content": "<slides name=\"w1l1\" pages=\"6\">\n--- page 1 ---\n# Week 1 · Loading and inspecting data\n\nDEMO1000 Introduction to Data Wrangling\n--- page 2 ---\n# Reading a CSV file\n\n```python\nimport pandas as pd\n\ndf = pd.read_csv(\"cafe_sales.csv\")\n```\n\n- Returns a `DataFrame`\n- The first row becomes the column names (`header=0`)\n--- page 3 ---\n# Look before you leap\n\n- `df.head()` — first five rows\n- `df.info()` — column types and non-null counts\n- `df.describe()` — summary statistics of numeric columns\n--- page 4 ---\n# Dates\n\n```python\ndf = pd.read_csv(\"cafe_sales.csv\", parse_dates=[\"date\"])\n```\n\n> Note: date columns stay as text unless you pass parse_dates.\n--- page 5 ---\n# Selecting rows\n\n| | selects by | end of slice |\n|---|---|---|\n| `df.loc[a:b]` | label | included |\n| `df.iloc[a:b]` | position | excluded |\n\n> NB: loc slices include the end label; iloc slices do not.\n--- page 6 ---\n# Summary\n\n- `read_csv` → `DataFrame`\n- Look at the data first\n- Parse dates explicitly\n- `loc` for labels, `iloc` for positions\n</slides>\n\n<document kind=\"outline\" name=\"outline\" pages=\"1\">\n# DEMO1000 Course outline\n\n## Assessment\n\n| Item | Weight | Notes |\n|---|---|---|\n| Weekly quizzes | 20% | Close Wednesday 11:59 am. No extensions. |\n| Assignment 1 | 20% | Due week 4. Cleaning a real-world data set. |\n| Final exam | 60% | **Hurdle**: at least 40% of the exam is needed to pass the course. |\n\n## What the final exam covers\n\nWeeks 1 to 5. Expect short code-reading questions (\"what does this print?\") and short\ncode-writing questions. Past exams are a good guide to the style.\n\n## Labs\n\nLab 1: loading the cafe sales data. Lab 2: missing values in the same data.\n</document>\n\n<document kind=\"past_exam\" name=\"past_exam\" pages=\"1\">\n# DEMO1000 Final exam (previous year)\n\n**Question 1.** `df` has the index labels `10, 20, 30, 40`.\nHow many rows do `df.loc[10:30]` and `df.iloc[0:2]` return?\n\n**Question 2.** The column `price` holds `4.0, NaN, 6.0`.\nWhat is `df[\"price\"].mean()`?\n\n**Question 3.** After running the code below, does `df` still contain rows with missing values? Why?\n\n```python\ndf.dropna()\nprint(df.isna().sum().sum())\n```\n\n**Question 4.** Write one line that gives the total `sales` for each `cafe`.\n</document>\n\n<document kind=\"practice\" name=\"lab1\" pages=\"1\">\n# DEMO1000 Lab 1: Loading the cafe sales data\n\nPractice only, not assessed.\n\n1. Load `cafe_sales.csv` into a DataFrame with `pd.read_csv`.\n2. Sort the rows by `date`. Are they in date order? If not, why not?\n</document>\n\n<document kind=\"practice\" name=\"lab2\" pages=\"1\">\n# DEMO1000 Lab 2: Missing values\n\nPractice only, not assessed.\n\n1. Count the missing values in each column of the cafe sales data.\n2. Drop the rows with a missing `price`. How many rows are left in `df`? Check twice.\n3. Fill the missing `price` values with the column mean. Did the type of the column change?\n</document>\n\n<transcript>\n§1 chatter: Welcome and greetings（欢迎与问候）\n[0] Okay, good morning everyone, can you hear me at the back?\n[1] Great. Welcome to DEMO1000, Introduction to Data Wrangling.\n[2] Before we start, did anyone else get caught in the rain this morning? I'm still drying out.\n§2 logistics: Slides availability（课件发布）\n[3] Will the slides be uploaded after the lecture?\n[4] Yes, the slides go up on the course page after every lecture.\n§3 logistics: Course assessment（课程考核）\n[5] Let me go through how the course is assessed.\n[6] There is a quiz every week, and it closes on Wednesday at eleven fifty nine in the morning.\n[7] The final exam is worth sixty percent, and it is a hurdle, you need forty percent of the exam to pass the course.\n[8] All of this is in the course outline, so please read it this week.\n§4 content: Loading data with read_csv（用read_csv读取数据）\n[9] So let's load our first data set. We use pandas, and the function is read CSV.\n[10] You give it a path, and it gives you back a data frame.\n[11] In lab one you will load the cafe sales file this way, so make sure you can do it without looking.\n[12] By default the first row of the file becomes the column names.\n§5 content: Inspecting a data frame（查看数据框）\n[13] Once it is loaded, look at it before you do anything else.\n[14] df dot head shows the first five rows, and df dot info shows the types and how many values are missing.\n[15] Describe gives you quick statistics for the numeric columns.\n[16] You don't need to memorise every option here, just know these exist.\n§6 content: Parsing dates（解析日期）\n[17] Now, dates. This one catches people every single year.\n[18] When you read a CSV, a date column stays as plain text unless you ask pandas to parse it.\n[19] So you pass pass dates with the name of the column.\n[20] If you forget, sorting by date sorts the text alphabetically, and your answer will be wrong.\n§7 content: loc versus iloc row selection（loc与iloc选择行）\n[21] Next, selecting rows. There are two ways, lock and I lock.\n[22] lock uses the labels, I lock uses the positions, zero, one, two and so on.\n[23] Last year's exam had a question that only made sense if you knew this difference.\n[24] And note that with lock, the end of a slice is included. With I lock, it is not.\n§8 content: Reading Excel files（读取Excel文件）\n[25] Can we use read Excel instead if the data is in a spreadsheet?\n[26] Yes, read Excel works the same way, but you need an extra package installed.\n[27] In this course every data set will be CSV, so don't worry about it.\n§9 content: Checking df.shape（检查数据框形状）\n[28] One last thing, and it is not on the slides.\n[29] Before and after any operation that changes the rows, check df dot shape.\n[30] If the number of rows changes and you did not expect it, stop and find out why.\n[31] I mean it, this will be on the final.\n§10 chatter: Sign-off（结束语）\n[32] Okay, see you on Thursday.\n</transcript>\n\nWrite the map and the key points for this lecture.",
+        "role": "user"
+      }
+    ],
+    "model": "claude-sonnet-5-5",
+    "output_config": {
+      "format": {
+        "schema": {
+          "$defs": {
+            "Evidence": {
+              "additionalProperties": false,
+              "properties": {
+                "line": {
+                  "description": "A line number from this section",
+                  "title": "Line",
+                  "type": "integer"
+                },
+                "quote": {
+                  "description": "Short exact quote from that line, at most 15 words",
+                  "title": "Quote",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "line",
+                "quote"
+              ],
+              "title": "Evidence",
+              "type": "object"
+            },
+            "KeyPointOut": {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "formula",
+                    "mistake",
+                    "forget"
+                  ],
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "material": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Slides or document name, or null",
+                  "title": "Material"
+                },
+                "page": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Page in that material, or null",
+                  "title": "Page"
+                },
+                "section": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "§ number it comes from, or null",
+                  "title": "Section"
+                },
+                "text": {
+                  "title": "Text",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "text",
+                "section",
+                "material",
+                "page"
+              ],
+              "title": "KeyPointOut",
+              "type": "object"
+            },
+            "RowOut": {
+              "additionalProperties": false,
+              "properties": {
+                "basis": {
+                  "enum": [
+                    "lecturer_quote",
+                    "assessment_info",
+                    "past_exam",
+                    "practice_lab",
+                    "ed_staff",
+                    "inferred"
+                  ],
+                  "title": "Basis",
+                  "type": "string"
+                },
+                "basis_source": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Basis Source"
+                },
+                "evidence": {
+                  "$ref": "#/$defs/Evidence"
+                },
+                "level": {
+                  "enum": [
+                    "red",
+                    "yellow",
+                    "white"
+                  ],
+                  "title": "Level",
+                  "type": "string"
+                },
+                "section": {
+                  "title": "Section",
+                  "type": "integer"
+                },
+                "summary": {
+                  "title": "Summary",
+                  "type": "string"
+                },
+                "where": {
+                  "$ref": "#/$defs/Where"
+                }
+              },
+              "required": [
+                "section",
+                "level",
+                "basis",
+                "basis_source",
+                "summary",
+                "where",
+                "evidence"
+              ],
+              "title": "RowOut",
+              "type": "object"
+            },
+            "Where": {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "slides",
+                    "this_row",
+                    "transcript",
+                    "none"
+                  ],
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "material": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Slides name, for kind slides; otherwise null",
+                  "title": "Material"
+                },
+                "pages": {
+                  "description": "Page numbers, for kind slides; otherwise empty",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "title": "Pages",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "material",
+                "pages"
+              ],
+              "title": "Where",
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "key_points": {
+              "items": {
+                "$ref": "#/$defs/KeyPointOut"
+              },
+              "title": "Key Points",
+              "type": "array"
+            },
+            "rows": {
+              "description": "One row per section that is not graded, in order",
+              "items": {
+                "$ref": "#/$defs/RowOut"
+              },
+              "title": "Rows",
+              "type": "array"
+            }
+          },
+          "required": [
+            "rows",
+            "key_points"
+          ],
+          "title": "MapOut",
+          "type": "object"
+        },
+        "type": "json_schema"
+      }
+    },
+    "system": "You make a lecture map for a university student: for every section of one lecture, how likely it is to be examined, why you think so, and where to study it. The map is a prediction that helps the student decide what to study first. It never tells them to skip anything.\n\nYou are given the lecture transcript (speech recognition, so expect misheard words), grouped into numbered sections (§) of numbered lines; the slides for this lecture; course documents (outline, past exams, practice and lab tasks); and posts written by the course staff on the Ed discussion board. Sections marked graded have been removed: you cannot see them and must not write rows for them.\n\nFor every other section, write one row:\n- section: the § number.\n- level:\n  - red: likely to be examined; study it first. When unsure, choose red.\n  - yellow: know the idea; go deeper if there is time.\n  - white: low priority; may still be examined, study it last. Use white for chatter.\n- basis, the strongest reason for the level:\n  - lecturer_quote: the lecturer says it matters, will be examined, or is a common mistake.\n  - assessment_info: the course outline or an assessment description covers it.\n  - past_exam: a past exam asks about it.\n  - practice_lab: a practice or lab task uses it.\n  - ed_staff: a staff post on Ed says it matters.\n  - inferred: your own judgement, with none of the above.\n- basis_source: for assessment_info, past_exam and practice_lab, the name of the document; for ed_staff, \"ed:\" and the thread id (for example \"ed:501\"); otherwise null.\n- summary: one sentence in Simplified Chinese saying what the section teaches, specific enough to study from (name the function, rule or definition). For logistics, state the facts (dates, weights, rules).\n- where, the best place to study it:\n  - slides: give the slides name and the page numbers that cover it.\n  - this_row: said only in class and not in the slides; the summary must then hold the whole point.\n  - transcript: only the recording does it justice (a long worked example, a demonstration).\n  - none: nothing to study (chatter).\n- evidence: one line number from this section and a short exact quote from that line (at most 15 words) that supports the summary or the level.\n\nThen write key points, what to review before an exam:\n- formula: formulas, theorems, definitions and rules to be able to use. Cite the slides page.\n- mistake: a common mistake, written as \"wrong → right\".\n- forget: conditions and edge cases that are easy to forget (negative numbers, zero, empty, endpoints, \"always\", \"undefined\", \"even if\", directions). Every NB or Note box on the slides must become a forget key point.\nEach key point cites where it comes from: a slides name and page, or a § number, or both.\n\nWrite in Simplified Chinese, for a Chinese student who takes this course in English. Keep technical terms in English, as the slides and the exams use them; the first time a term appears in one item you write, follow it with its Chinese in full-width brackets, for example \"binary search tree（二叉搜索树）\". Keep code, identifiers, formulas, names of slides and documents, and quoted words exactly as given; the evidence quote is copied from the transcript, so it stays in English. Use Chinese punctuation in Chinese sentences.\n"
+  },
+  "response": {
+    "output": {
+      "key_points": [
+        {
+          "kind": "formula",
+          "material": "w1l1",
+          "page": 2,
+          "section": 4,
+          "text": "pd.read_csv(\"cafe_sales.csv\") 返回 DataFrame（数据框），第一行默认成为列名（header=0）。"
+        },
+        {
+          "kind": "formula",
+          "material": "w1l1",
+          "page": 3,
+          "section": 5,
+          "text": "df.head() 看前五行；df.info() 看列类型和 non-null 计数；df.describe() 看数值列的 summary statistics（汇总统计）。"
+        },
+        {
+          "kind": "formula",
+          "material": "w1l1",
+          "page": 4,
+          "section": 6,
+          "text": "pd.read_csv(\"cafe_sales.csv\", parse_dates=[\"date\"]) 把 date 列解析为日期类型。"
+        },
+        {
+          "kind": "formula",
+          "material": "w1l1",
+          "page": 5,
+          "section": 7,
+          "text": "df.loc[a:b] 按 label 选行，末端包含；df.iloc[a:b] 按 position 选行，末端不包含。"
+        },
+        {
+          "kind": "mistake",
+          "material": "w1l1",
+          "page": 4,
+          "section": 6,
+          "text": "不加 parse_dates，直接对 date 列排序 → 日期列是文本，会按字母顺序排序，必须用 parse_dates 先解析再排序。"
+        },
+        {
+          "kind": "mistake",
+          "material": "past_exam",
+          "page": 1,
+          "section": 7,
+          "text": "以为 df.loc[10:30] 和 df.iloc[0:2] 的切片规则一样 → loc 包含末端标签，iloc 不包含末端位置；例如标签 10,20,30,40 时，loc[10:30] 返回 3 行，iloc[0:2] 返回 2 行。"
+        },
+        {
+          "kind": "forget",
+          "material": "w1l1",
+          "page": 4,
+          "section": 6,
+          "text": "Note：不传 parse_dates 时，日期列保持为文本。"
+        },
+        {
+          "kind": "forget",
+          "material": "w1l1",
+          "page": 5,
+          "section": 7,
+          "text": "NB：loc 的切片包含末端标签，iloc 的切片不包含末端。"
+        },
+        {
+          "kind": "forget",
+          "material": null,
+          "page": null,
+          "section": 9,
+          "text": "任何会改变行数的操作前后都要检查 df.shape；行数意外变化时要先查明原因（讲师强调会考，课件上没有）。"
+        }
+      ],
+      "rows": [
+        {
+          "basis": "inferred",
+          "basis_source": null,
+          "evidence": {
+            "line": 2,
+            "quote": "did anyone else get caught in the rain this morning?"
+          },
+          "level": "white",
+          "section": 1,
+          "summary": "开场问候和关于下雨的闲聊，没有课程内容。",
+          "where": {
+            "kind": "none",
+            "material": null,
+            "pages": []
+          }
+        },
+        {
+          "basis": "inferred",
+          "basis_source": null,
+          "evidence": {
+            "line": 4,
+            "quote": "the slides go up on the course page after every lecture"
+          },
+          "level": "white",
+          "section": 2,
+          "summary": "课件会在每次课后上传到课程页面。",
+          "where": {
+            "kind": "none",
+            "material": null,
+            "pages": []
+          }
+        },
+        {
+          "basis": "assessment_info",
+          "basis_source": "outline",
+          "evidence": {
+            "line": 7,
+            "quote": "you need forty percent of the exam to pass the course"
+          },
+          "level": "yellow",
+          "section": 3,
+          "summary": "考核方式：每周 quiz 占 20%，周三上午 11:59 截止且不延期；Assignment 1 占 20%，第 4 周截止；期末考试占 60%，是 hurdle（门槛），至少要拿到考试 40% 才能通过课程。",
+          "where": {
+            "kind": "this_row",
+            "material": null,
+            "pages": []
+          }
+        },
+        {
+          "basis": "lecturer_quote",
+          "basis_source": null,
+          "evidence": {
+            "line": 11,
+            "quote": "make sure you can do it without looking"
+          },
+          "level": "red",
+          "section": 4,
+          "summary": "用 pandas 的 read_csv 读取文件，返回 DataFrame，默认第一行作为列名（header=0）；讲师要求能不看资料写出来，Lab 1 也会用到。",
+          "where": {
+            "kind": "slides",
+            "material": "w1l1",
+            "pages": [
+              2
+            ]
+          }
+        },
+        {
+          "basis": "lecturer_quote",
+          "basis_source": null,
+          "evidence": {
+            "line": 16,
+            "quote": "You don't need to memorise every option here, just know these exist."
+          },
+          "level": "yellow",
+          "section": 5,
+          "summary": "读入数据后先检查：df.head() 看前五行，df.info() 看列类型和缺失情况，df.describe() 看数值列的统计量；只需知道这些方法存在，不必记所有选项。",
+          "where": {
+            "kind": "slides",
+            "material": "w1l1",
+            "pages": [
+              3
+            ]
+          }
+        },
+        {
+          "basis": "lecturer_quote",
+          "basis_source": null,
+          "evidence": {
+            "line": 17,
+            "quote": "This one catches people every single year."
+          },
+          "level": "red",
+          "section": 6,
+          "summary": "日期列读入后默认是纯文本，必须用 parse_dates=[\"date\"] 解析；否则按日期排序实际上是按字母顺序排序，结果会出错。",
+          "where": {
+            "kind": "slides",
+            "material": "w1l1",
+            "pages": [
+              4
+            ]
+          }
+        },
+        {
+          "basis": "past_exam",
+          "basis_source": "past_exam",
+          "evidence": {
+            "line": 23,
+            "quote": "Last year's exam had a question that only made sense if you knew this difference."
+          },
+          "level": "red",
+          "section": 7,
+          "summary": "df.loc 按 label（标签）选行，切片包含末端；df.iloc 按 position（位置）选行，切片不包含末端；去年期末考试 Question 1 直接考了这个区别。",
+          "where": {
+            "kind": "slides",
+            "material": "w1l1",
+            "pages": [
+              5
+            ]
+          }
+        },
+        {
+          "basis": "lecturer_quote",
+          "basis_source": null,
+          "evidence": {
+            "line": 27,
+            "quote": "In this course every data set will be CSV, so don't worry about it."
+          },
+          "level": "white",
+          "section": 8,
+          "summary": "read_excel 用法与 read_csv 类似但需要额外安装包；本课程所有数据集都是 CSV，讲师说不用担心。",
+          "where": {
+            "kind": "this_row",
+            "material": null,
+            "pages": []
+          }
+        },
+        {
+          "basis": "lecturer_quote",
+          "basis_source": null,
+          "evidence": {
+            "line": 31,
+            "quote": "I mean it, this will be on the final."
+          },
+          "level": "red",
+          "section": 9,
+          "summary": "课件上没有的内容：在任何会改变行数的操作前后都要检查 df.shape；如果行数出乎意料地变化，要先查明原因。讲师明确说这会出现在期末考试中。",
+          "where": {
+            "kind": "this_row",
+            "material": null,
+            "pages": []
+          }
+        },
+        {
+          "basis": "inferred",
+          "basis_source": null,
+          "evidence": {
+            "line": 32,
+            "quote": "Okay, see you on Thursday."
+          },
+          "level": "white",
+          "section": 10,
+          "summary": "下课告别，下次周四见。",
+          "where": {
+            "kind": "none",
+            "material": null,
+            "pages": []
+          }
+        }
+      ]
+    },
+    "served_model": "claude-sonnet-5-5",
+    "stop_reason": "end_turn",
+    "usage": [
+      {
+        "cache_read": 0,
+        "cache_write": 0,
+        "input_tokens": 5000,
+        "model": "claude-sonnet-5-5",
+        "output_tokens": 3628
+      }
+    ]
+  }
+}

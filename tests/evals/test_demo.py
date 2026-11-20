@@ -1,5 +1,6 @@
 """Layer-3 scoring: each kind of mistake in a run lowers the metric meant to catch it."""
 
+import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -139,6 +140,22 @@ def test_a_concept_only_counts_in_the_notes_for_its_own_section(run: Run) -> Non
     hits, total = scores.concept_recall
     assert total == 9 and hits < total
     assert "✗ missing:" in render_scorecard(scores, [])
+
+
+def test_a_concept_counts_in_any_of_its_spellings(run: Run) -> None:
+    # w1l2 §4 wants "new", or "新的" in Chinese notes (ADR 0023): a plain word gets translated.
+    def notes_saying(word: str) -> list[KnowledgePoint]:
+        return [
+            replace(p, title=re.sub("(?i)new", word, p.title), body=re.sub("(?i)new", word, p.body))
+            if p.first_section <= 4 <= p.last_section
+            else p
+            for p in run.points
+        ]
+
+    assert card(run.score(points=notes_saying("新的"))).concept_recall == (9, 9)
+    neither = card(run.score(points=notes_saying("fresh")))
+    assert neither.concept_recall == (8, 9)
+    assert "✗ missing: new / 新的" in render_scorecard(neither, [])
 
 
 def test_a_logistics_concept_counts_from_the_logistics_notes(run: Run) -> None:

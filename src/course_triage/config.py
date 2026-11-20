@@ -7,14 +7,29 @@ config.example.toml with the fake DEMO1000 course (ADR 0008).
 import os
 import re
 import tomllib
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from course_triage.llm.providers import (
+    ANTHROPIC,
+    KEY_NAMES,
+    PRESETS,
+    PROVIDERS,
+    STRUCTURED,
+    Prices,
+    Structured,
+    base_url_problem,
+)
+from course_triage.models import DEFAULT_LANGUAGE, DEFAULT_LINKS, LANGUAGES, LINK_STYLES
+
 DEFAULT_CONFIG = Path("config.local.toml")
 DEFAULT_ENV = Path(".env")
-SECRET_NAMES = ("ANTHROPIC_API_KEY", "ED_API_TOKEN")
+ANTHROPIC_KEY = "ANTHROPIC_API_KEY"
+SECRET_NAMES = (ANTHROPIC_KEY, "ED_API_TOKEN", *KEY_NAMES)
+LLM_STEPS = ("segment", "map", "notes")
+_ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 
 
 class ConfigError(Exception):
@@ -51,6 +66,35 @@ class Course:
     title: str = ""
     ed: EdCourse | None = None
     timetable: tuple[LectureTime, ...] = ()
+    weeks_off: tuple[int, ...] = ()  # weeks without lectures, such as a flexibility week
+
+    def lecture_number(self, week: int, seq: int) -> int | None:
+        """Which lecture of the course W<week>L<seq> is, counted from the timetable.
+
+        Weeks off are skipped, so the count runs on across them: at two a week with week 6
+        off, W7L1 is lecture 11. None when the timetable does not say (no timetable, a week
+        off, or more lectures in the week than it lists).
+        """
+        per_week = len(self.timetable)
+        if not per_week or week < 1 or week in self.weeks_off or not 1 <= seq <= per_week:
+            return None
+        weeks_before = sum(1 for w in range(1, week) if w not in self.weeks_off)
+        return weeks_before * per_week + seq
+
+
+@dataclass(frozen=True)
+class LlmSettings:
+    """Which provider and models the LLM steps use (ADR 0025). The default is Claude, as before.
+
+    For an OpenAI-compatible provider, the preset's fields with the config's changes applied.
+    """
+
+    provider: str = ANTHROPIC
+    models: Mapping[str, str] = field(default_factory=dict)  # step -> model id, as configured
+    base_url: str | None = None
+    key_env: str | None = ANTHROPIC_KEY  # None: no key (a model on this machine)
+    structured: Structured | None = None
+    prices: Prices | None = None
 
 
 @dataclass(frozen=True)
@@ -63,6 +107,9 @@ class Config:
     html: bool = False  # also write read-only HTML pages next to the markdown (ADR 0019)
     inbox: Path | None = None  # None: <data_dir>/inbox (ADR 0020)
     cassettes: Path | None = None  # None: <data_dir>/cassettes; the demo uses its own
+    language: str = DEFAULT_LANGUAGE  # of new lectures and the index (ADR 0023)
+    links: str = DEFAULT_LINKS  # how links point at headings; the demo uses "github" (ADR 0024)
+    llm: LlmSettings = field(default_factory=LlmSettings)  # the demo always uses the default
 
     @property
     def output_dir(self) -> Path:
@@ -116,6 +163,95 @@ def _lecture_time(entry: Mapping[str, Any], where: str) -> LectureTime:
     return LectureTime(DAYS.index(day), start, end)
 
 
+_LLM_KEYS = ("provider", "models", "base_url", "api_key_env", "structured", "prices")
+_COMPATIBLE_ONLY = ("base_url", "api_key_env", "structured", "prices")
+
+
+def _price(table: Mapping[str, Any], key: str) -> float:
+    value = table.get(key)
+    if not isinstance(value, int | float) or isinstance(value, bool) or value < 0:
+        raise ConfigError(f"llm.prices.{key} must be a non-negative number (USD per million)")
+    return float(value)
+
+
+def parse_llm(raw: Any) -> LlmSettings:
+    """The ``[llm]`` table. Absent: Claude with the default models, exactly as before."""
+    if raw is None:
+        return LlmSettings()
+    if not isinstance(raw, Mapping):
+        raise ConfigError("llm must be a table")
+    if unknown := [k for k in raw if k not in _LLM_KEYS]:
+        raise ConfigError(f"llm.{unknown[0]} is not a setting ({', '.join(_LLM_KEYS)})")
+    provider = raw.get("provider", ANTHROPIC)
+    if provider not in PROVIDERS:
+        raise ConfigError(f"llm.provider must be one of {', '.join(map(repr, PROVIDERS))}")
+    models = raw.get("models", {})
+    if not isinstance(models, Mapping):
+        raise ConfigError('llm.models must be a table, e.g. { map = "model-id" }')
+    for step, model in models.items():
+        if step not in LLM_STEPS:
+            raise ConfigError(f"llm.models.{step}: the steps are {', '.join(LLM_STEPS)}")
+        if not isinstance(model, str) or not model.strip():
+            raise ConfigError(f"llm.models.{step} must be a model id")
+    if provider == ANTHROPIC:
+        if given := [k for k in _COMPATIBLE_ONLY if k in raw]:
+            raise ConfigError(f"llm.{given[0]} is only for OpenAI-compatible providers")
+        return LlmSettings(models=dict(models))
+
+    preset = PRESETS[provider]
+    base_url = raw.get("base_url", preset.base_url)
+    if base_url is None:
+        raise ConfigError(f"llm.base_url is required for provider {provider!r}")
+    if not isinstance(base_url, str):
+        raise ConfigError("llm.base_url must be an address")
+    if problem := base_url_problem(base_url):
+        raise ConfigError(f"llm.base_url: {problem}")
+    key_env = raw.get("api_key_env", preset.key_env)
+    if key_env is not None and (not isinstance(key_env, str) or not _ENV_NAME.match(key_env)):
+        raise ConfigError("llm.api_key_env must be a variable name like MY_LLM_API_KEY")
+    structured = raw.get("structured", preset.structured)
+    if structured not in STRUCTURED:
+        raise ConfigError(f"llm.structured must be one of {', '.join(map(repr, STRUCTURED))}")
+    prices = preset.prices
+    if "prices" in raw:
+        table = raw["prices"]
+        if not isinstance(table, Mapping):
+            raise ConfigError("llm.prices must be a table: { input = ..., output = ... }")
+        if unknown := [k for k in table if k not in ("input", "cached_input", "output")]:
+            raise ConfigError(f"llm.prices.{unknown[0]}: use input, cached_input, output")
+        cost_in = _price(table, "input")
+        # No cache price given: cached tokens are counted at the full input price.
+        cached = _price(table, "cached_input") if "cached_input" in table else cost_in
+        prices = Prices(cost_in, cached, _price(table, "output"))
+    return LlmSettings(
+        provider=provider,
+        models=dict(models),
+        base_url=base_url.rstrip("/"),
+        key_env=key_env,
+        structured=structured,
+        prices=prices,
+    )
+
+
+def with_provider(llm: LlmSettings, provider: str | None) -> LlmSettings:
+    """``--provider``: another provider's preset, without the config's ``[llm]`` changes,
+    which were written for the configured one."""
+    if provider is None or provider == llm.provider:
+        return llm
+    return parse_llm({"provider": provider})
+
+
+def _weeks_off(entry: Mapping[str, Any], where: str) -> tuple[int, ...]:
+    weeks = entry.get("weeks_off", [])
+    if (
+        not isinstance(weeks, list)
+        or not all(isinstance(w, int) and not isinstance(w, bool) and w >= 1 for w in weeks)
+        or len(set(weeks)) != len(weeks)
+    ):
+        raise ConfigError(f"{where}.weeks_off must list week numbers (1, 2, ...), each once")
+    return tuple(sorted(weeks))
+
+
 def parse_config(raw: Mapping[str, Any], base_dir: Path) -> Config:
     courses = []
     for i, entry in enumerate(raw.get("courses", [])):
@@ -133,6 +269,7 @@ def parse_config(raw: Mapping[str, Any], base_dir: Path) -> Config:
                     _lecture_time(t, f"{where}.timetable[{j}]")
                     for j, t in enumerate(entry.get("timetable", []))
                 ),
+                weeks_off=_weeks_off(entry, where),
             )
         )
     data_dir = Path(raw.get("data_dir", "data"))
@@ -153,9 +290,18 @@ def parse_config(raw: Mapping[str, Any], base_dir: Path) -> Config:
     html = raw.get("html", False)
     if not isinstance(html, bool):
         raise ConfigError("html must be true or false")
+    language = raw.get("language", DEFAULT_LANGUAGE)
+    if language not in LANGUAGES:
+        raise ConfigError(f"language must be one of {', '.join(map(repr, LANGUAGES))}")
+    links = raw.get("links", DEFAULT_LINKS)
+    if links not in LINK_STYLES:
+        raise ConfigError(f"links must be one of {', '.join(map(repr, LINK_STYLES))}")
     return Config(
         output=None if output is None else _resolve(Path(output).expanduser(), base_dir),
         html=html,
+        language=language,
+        links=links,
+        llm=parse_llm(raw.get("llm")),
         inbox=None if inbox is None else _resolve(Path(inbox).expanduser(), base_dir),
         data_dir=data_dir if data_dir.is_absolute() else base_dir / data_dir,
         courses=tuple(courses),
@@ -176,8 +322,14 @@ def load_config(path: Path = DEFAULT_CONFIG) -> Config:
     return parse_config(raw, path.resolve().parent)
 
 
-def load_env(path: Path = DEFAULT_ENV) -> dict[str, str]:
-    """Read KEY=VALUE lines from .env. Environment variables override SECRET_NAMES."""
+def load_env(
+    path: Path = DEFAULT_ENV, extra: Sequence[str] = (), environ: Mapping[str, str] = os.environ
+) -> dict[str, str]:
+    """Read KEY=VALUE lines from .env. Environment variables override SECRET_NAMES and
+    ``extra`` (a key variable named in the config).
+
+    ``environ={}``: the file alone, as a launchd run sees it (doctor).
+    """
     values: dict[str, str] = {}
     if path.is_file():
         for line in path.read_text(encoding="utf-8").splitlines():
@@ -185,9 +337,9 @@ def load_env(path: Path = DEFAULT_ENV) -> dict[str, str]:
             if line and not line.startswith("#") and "=" in line:
                 key, value = line.split("=", 1)
                 values[key.strip()] = value.strip().strip("\"'")
-    for name in SECRET_NAMES:
-        if os.environ.get(name):
-            values[name] = os.environ[name]
+    for name in (*SECRET_NAMES, *extra):
+        if environ.get(name):
+            values[name] = environ[name]
     return values
 
 

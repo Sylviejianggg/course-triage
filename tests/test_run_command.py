@@ -172,7 +172,7 @@ def segment_missing_the_graded_walkthrough(config: Config, env: object, **_: obj
             for a in answer_key(build_lecture(lecture))["sections"]
         ]
         with transaction(conn):
-            add_sections(conn, transcript_id, sections)
+            add_sections(conn, transcript_id, sections, "en")
     conn.close()
     return EXIT_OK
 
@@ -224,3 +224,17 @@ def missed(out: SegmentationOut) -> SegmentationOut:
         for s in out.sections
     ]
     return out.model_copy(update={"sections": sections})
+
+
+def test_asr_rules_that_cannot_be_read_stop_the_run_with_a_notice(config: Config) -> None:
+    rules = config.asr_rules_path
+    rules.parent.mkdir(parents=True, exist_ok=True)
+    rules.write_text('[[replace]]\nheard = "a"\nmeant = "b"\n')
+    rules.chmod(0)
+    notices: list[str] = []
+    try:
+        code = run_all(config, {}, llm=True, notify=notices.append)
+    finally:
+        rules.chmod(0o600)
+    assert code == EXIT_CONFIG
+    assert notices == [RUN_NOTICES[EXIT_CONFIG]]

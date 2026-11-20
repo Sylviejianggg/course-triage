@@ -142,6 +142,12 @@ def test_map_file_shape(run: Run) -> None:
     assert "map file: §4 level '🟡' is not the stored one" in relevelled.failures
 
 
+def test_an_aligned_map_header_is_still_the_header(run: Run) -> None:
+    header = next(line for line in (run.map_text or "").splitlines() if line.startswith("| § |"))
+    aligned = "| §  | Time   " + header.removeprefix("| § | Time ") + "  "
+    assert run.check(map_text=edited(run.map_text, header, aligned)).failures == ()
+
+
 def test_red_line_on_the_map_file(run: Run) -> None:
     leaked = edited(
         run.map_text,
