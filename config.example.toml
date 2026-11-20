@@ -5,7 +5,8 @@
 data_dir = "data"
 
 # Where `course-triage render` writes the markdown (default: <data_dir>/out). Point it at a folder
-# of your Obsidian vault if you like; files you edit there are never overwritten.
+# of your Obsidian vault if you like. Files you edit there are not overwritten, except a map
+# edited only in its Level column, which is rewritten with your marks (ADR 0018).
 # output_dir = "~/Obsidian/Courses"
 
 # Also write each lecture as one read-only HTML page (map, then notes) to <output_dir>/<course>/html/,

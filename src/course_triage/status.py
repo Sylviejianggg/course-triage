@@ -13,9 +13,12 @@ from course_triage.config import Config
 from course_triage.llm.client import DEFAULT_MONTHLY_BUDGET_USD
 from course_triage.store.db import (
     connect_readonly,
+    damaged,
+    damaged_text,
     interrupted_write,
     latest_version,
     schema_version,
+    version_text,
 )
 from course_triage.store.llm_calls import live_spend
 from course_triage.store.status import (
@@ -114,12 +117,8 @@ def status(
         return True
     conn = connect_readonly(path)
     try:
-        version, latest = schema_version(conn), latest_version()
-        if version != latest:
-            out(
-                f"The database is schema v{version} and this code reads v{latest}: "
-                "`course-triage doctor` says what to do."
-            )
+        if problem := version_text(path, schema_version(conn), latest_version()):
+            out(problem + ".")
             return False
         if show_status(conn, config, out, now or datetime.now(UTC)):
             out("`course-triage run` generates what is waiting (calls the API).")
@@ -129,6 +128,8 @@ def status(
                 "A run stopped in the middle of a write to the database. The next run, or "
                 "`course-triage render` (no API calls), undoes it; then status works again."
             )
+        elif damaged(exc):
+            out(damaged_text(path, exc) + ".")
         else:
             out(f"Cannot read the database {path}: {exc}")
         return False

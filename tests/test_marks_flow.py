@@ -136,3 +136,22 @@ def test_a_deleted_map_keeps_its_labels_and_comes_back_with_them(config: Config)
     assert run_render(config) == EXIT_OK
     assert stored(config) == [Label(3, "correction", level="yellow")]
     assert "| 🟡 ✏️ |" in path(config, "w1l2-map.md").read_text(encoding="utf-8")
+
+
+def test_other_text_in_a_level_cell_is_reported_before_it_is_dropped(
+    config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    set_level_cell(config, 8, "🟡 check this later")
+    capsys.readouterr()
+    assert run_render(config) == EXIT_OK
+    err = capsys.readouterr().err
+    assert "§8: 'check this later' is not a mark" in err
+    assert "check this later" not in path(config, "w1l2-map.md").read_text(encoding="utf-8")
+
+
+def test_marks_alone_are_not_reported(config: Config, capsys: pytest.CaptureFixture[str]) -> None:
+    set_level_cell(config, 3, "yellow ✏️")
+    set_level_cell(config, 4, "🔴 exam Quiz 1")
+    capsys.readouterr()
+    assert run_render(config) == EXIT_OK
+    assert "is not a mark" not in capsys.readouterr().err

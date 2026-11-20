@@ -245,8 +245,26 @@ def test_nothing_is_saved_without_a_terminal(config: Config, source: Path) -> No
     assert not inbox(config).exists()
 
 
-def test_a_missing_folder_is_reported(config: Config, source: Path) -> None:
+def test_a_missing_folder_is_reported(
+    config: Config, source: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     assert run_add(config, source / "nowhere", ask=Asker([])) == EXIT_FAILED
+    assert "--from" in capsys.readouterr().err  # where to point it instead
+
+
+def test_a_folder_macos_will_not_let_it_read_is_explained(
+    config: Config, source: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    download(source, f"{NAME}.vtt", vtt("a lecture"))
+    source.chmod(0)
+    try:
+        assert run_add(config, source, ask=Asker([])) == EXIT_FAILED
+    finally:
+        source.chmod(0o700)
+    err = capsys.readouterr().err
+    assert f"Cannot read {source}" in err
+    assert "Files and Folders" in err
+    assert not inbox(config).exists()
 
 
 # After saving: import, then ask before spending (ADR 0021 revision, 2026-11-14).

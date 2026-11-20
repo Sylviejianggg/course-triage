@@ -44,7 +44,10 @@ class FolderImport:
             rel = f"{course.code}/{path.name}"
             match = LECTURE_FILE.match(path.name)
             if match is None:
-                result.skipped.append(f"{rel}: name is not w<week>l<seq>.json|vtt")
+                result.skipped.append(
+                    f"{rel}: name is not w<week>l<seq>.json|vtt;"
+                    " rename it like w3l2.vtt (week 3, lecture 2)"
+                )
                 continue
             week, seq, fmt = int(match.group(1)), int(match.group(2)), match.group(3).lower()
             found.setdefault((week, seq), {})[fmt] = path

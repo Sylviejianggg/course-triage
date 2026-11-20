@@ -70,7 +70,8 @@ def test_problems_are_reported_not_fatal(config: Config, demo: Path) -> None:
     result = FolderImport(config).fetch(COURSE)
     assert [(t.week, t.seq) for t in result.transcripts] == [(1, 1)]
     assert result.skipped == [
-        "DEMO1000/lecture-final.json: name is not w<week>l<seq>.json|vtt",
+        "DEMO1000/lecture-final.json: name is not w<week>l<seq>.json|vtt;"
+        " rename it like w3l2.vtt (week 3, lecture 2)",
         "DEMO1000/w2l1.vtt: not a WebVTT file (no WEBVTT header)",
         "DEMO1000/w21l1.json: week 21 lecture 1 is out of range",
     ]

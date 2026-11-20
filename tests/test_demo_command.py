@@ -5,6 +5,7 @@ Chinese in examples/zh/.
 """
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,7 @@ import pytest
 from course_triage.cli import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, DemoTrial, main, run_demo
 from course_triage.config import parse_llm
 from course_triage.demo.build import cassette_dir, load_course
+from course_triage.evals.checks import LectureChecks, check_course
 from course_triage.evals.demo import score_demo
 from course_triage.models import LANGUAGES
 from course_triage.store import connect
@@ -105,6 +107,19 @@ def test_a_missing_cassette_fails_the_demo(
     assert run_demo(tmp_path / "out", {}) == EXIT_FAILED
     assert "no cassette" in capsys.readouterr().err
     assert not (tmp_path / "out").exists()
+
+
+def test_a_broken_invariant_fails_the_demo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def broken(*args: Any) -> list[LectureChecks]:
+        """The real checks, with one invariant of w1l1 broken."""
+        first, *rest = check_course(*args)
+        return [replace(first, failures=("map file: missing",)), *rest]
+
+    monkeypatch.setattr("course_triage.cli.check_course", broken)
+    assert run_demo(tmp_path / "out", {}) == EXIT_FAILED
+    assert "Check failed: w1l1: map file: missing" in capsys.readouterr().err
 
 
 def claude_answers() -> dict[str, str]:

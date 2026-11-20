@@ -12,6 +12,7 @@ from course_triage.cli import (
     EXIT_FAILED,
     EXIT_LOGIN_EXPIRED,
     EXIT_OK,
+    build_parser,
     main,
     run_map,
     run_notes,
@@ -19,7 +20,15 @@ from course_triage.cli import (
     run_segment,
     run_sync,
 )
-from course_triage.config import Config, Course, EdCourse, LlmSettings, parse_llm
+from course_triage.config import (
+    DEFAULT_CONFIG,
+    DEFAULT_ENV,
+    Config,
+    Course,
+    EdCourse,
+    LlmSettings,
+    parse_llm,
+)
 from course_triage.demo.build import write_course
 from course_triage.pipelines.index import knowledge_index
 from course_triage.store import connect
@@ -49,6 +58,69 @@ def test_no_args_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
 def test_sync_without_config_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--config", str(tmp_path / "missing.toml"), "sync"]) == EXIT_CONFIG
     assert "config.example.toml" in capsys.readouterr().err
+
+
+def test_config_and_env_may_follow_the_command(tmp_path: Path) -> None:
+    # `course-triage doctor --config X --env Y` used to stop at "unrecognized arguments".
+    parser = build_parser()
+    args = parser.parse_args(["doctor", "--config", "x.toml", "--env", "y.env"])
+    assert (args.config, args.env) == (Path("x.toml"), Path("y.env"))
+    args = parser.parse_args(["--config", "x.toml", "--env", "y.env", "doctor"])
+    assert (args.config, args.env) == (Path("x.toml"), Path("y.env"))
+    args = parser.parse_args(["--config", "x.toml", "render", "--config", "z.toml"])
+    assert args.config == Path("z.toml")
+    args = parser.parse_args(["render"])
+    assert (args.config, args.env) == (DEFAULT_CONFIG, DEFAULT_ENV)
+
+
+def test_every_command_reads_a_config_given_after_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    missing = str(tmp_path / "missing.toml")
+    assert main(["render", "--config", missing]) == EXIT_CONFIG
+    assert missing in capsys.readouterr().err
+
+
+BROKEN_CONFIGS = {
+    "toml-syntax": '[[courses]]\ncode = "X\nterm = "T1"\n',
+    "ed-not-a-table": 'ed = 1\n[[courses]]\ncode = "X"\nterm = "T1"\n',
+    "timetable-string": '[[courses]]\ncode = "X"\nterm = "T1"\ntimetable = "Mon 14:00"\n',
+    "missing-term": '[[courses]]\ncode = "X"\n',
+    "repeated-code": '[[courses]]\ncode = "X"\nterm = "T1"\n' * 2,
+    "misspelled-key": 'output-dir = "x"\n[[courses]]\ncode = "X"\nterm = "T1"\n',
+}
+
+
+@pytest.mark.parametrize("command", ["status", "render", "doctor"])
+@pytest.mark.parametrize(
+    ("name", "where", "fix"),
+    [
+        ("toml-syntax", "line 2", "missing quote"),
+        ("ed-not-a-table", "ed must be", "[ed] table"),
+        ("timetable-string", "courses[0].timetable", "[[courses.timetable]] tables"),
+        ("missing-term", "courses[0].term is missing", "config.example.toml"),
+        ("repeated-code", "courses[1].code 'X' repeats", "its own code"),
+        ("misspelled-key", "output-dir (did you mean output_dir?)", "fix the spelling"),
+    ],
+)
+def test_a_broken_config_is_explained_without_a_traceback(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+    name: str,
+    where: str,
+    fix: str,
+) -> None:
+    path = tmp_path / "config.local.toml"
+    path.write_text(BROKEN_CONFIGS[name], encoding="utf-8")
+    code = main([command, "--config", str(path), "--env", str(tmp_path / ".env")])
+    captured = capsys.readouterr()
+    shown = captured.out + captured.err
+    assert code == EXIT_CONFIG
+    assert str(path) in shown
+    assert where in shown
+    assert fix in shown
+    assert "Traceback" not in shown
 
 
 @pytest.fixture
@@ -162,7 +234,10 @@ def test_sync_reports_an_inbox_folder_no_course_owns(
     (demo_config.inbox_dir / ".hidden").mkdir()
     (demo_config.inbox_dir / "notes.txt").write_text("not a course")
     assert run_sync(demo_config, {}) == EXIT_OK
-    assert capsys.readouterr().err.count("skipped") == 1
+    err = capsys.readouterr().err
+    assert err.count("skipped") == 1
+    assert "skipped DEMO9999/: no course with this code in the config" in err
+    assert "rename the folder to a course code, or add the course to [[courses]]" in err
 
 
 def test_an_inbox_folder_may_differ_from_its_code_in_case(

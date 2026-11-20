@@ -4,6 +4,7 @@ Real course ids live only in the gitignored config.local.toml; the repository sh
 config.example.toml with the fake DEMO1000 course (ADR 0008).
 """
 
+import difflib
 import os
 import re
 import tomllib
@@ -139,10 +140,30 @@ class Config:
         return self.data_dir / "asr_corrections.toml"
 
 
+_KINDS = {str: 'text in quotes, e.g. key = "value"', int: "a whole number, without quotes"}
+
+
 def _require(table: Mapping[str, Any], key: str, kind: type, where: str) -> Any:
-    value = table.get(key)
+    if key not in table:
+        raise ConfigError(f"{where}.{key} is missing; it is required (see config.example.toml)")
+    value = table[key]
     if not isinstance(value, kind) or isinstance(value, bool):
-        raise ConfigError(f"{where}.{key} must be a {kind.__name__}")
+        raise ConfigError(f"{where}.{key} must be {_KINDS.get(kind, kind.__name__)}")
+    return value
+
+
+def _tables(value: Any, name: str, header: str) -> list[Mapping[str, Any]]:
+    """An array of tables (``[[header]]``); anything else would crash with a traceback later."""
+    if not isinstance(value, list) or not all(isinstance(t, Mapping) for t in value):
+        raise ConfigError(
+            f"{name} must be written as [[{header}]] tables (see config.example.toml)"
+        )
+    return value
+
+
+def _table(value: Any, name: str, header: str) -> Mapping[str, Any]:
+    if not isinstance(value, Mapping):
+        raise ConfigError(f"{name} must be a [{header}] table (see config.example.toml)")
     return value
 
 
@@ -252,28 +273,50 @@ def _weeks_off(entry: Mapping[str, Any], where: str) -> tuple[int, ...]:
     return tuple(sorted(weeks))
 
 
+def _check_codes(courses: Sequence[Course]) -> None:
+    """A code names the inbox folder (matched ignoring case) and the course in every command:
+    an empty or repeated one would silently mix two courses, e.g. after copying a [[courses]]
+    block and forgetting to change it."""
+    seen: dict[str, int] = {}
+    for i, course in enumerate(courses):
+        if not course.code.strip():
+            raise ConfigError(f'courses[{i}].code is empty; write the course code, e.g. "ABC1000"')
+        key = course.code.strip().casefold()
+        if key in seen:
+            raise ConfigError(
+                f"courses[{i}].code {course.code!r} repeats courses[{seen[key]}]; "
+                "give each [[courses]] its own code"
+            )
+        seen[key] = i
+
+
 def parse_config(raw: Mapping[str, Any], base_dir: Path) -> Config:
     courses = []
-    for i, entry in enumerate(raw.get("courses", [])):
+    for i, entry in enumerate(_tables(raw.get("courses", []), "courses", "courses")):
         where = f"courses[{i}]"
-        ed = None
+        ed_course = None
         if "ed" in entry:
-            ed = EdCourse(course_id=_require(entry["ed"], "course_id", int, f"{where}.ed"))
+            ed_table = _table(entry["ed"], f"{where}.ed", "courses.ed")
+            ed_course = EdCourse(course_id=_require(ed_table, "course_id", int, f"{where}.ed"))
+        lectures = _tables(entry.get("timetable", []), f"{where}.timetable", "courses.timetable")
         courses.append(
             Course(
                 code=_require(entry, "code", str, where),
                 term=_require(entry, "term", str, where),
                 title=entry.get("title", ""),
-                ed=ed,
+                ed=ed_course,
                 timetable=tuple(
-                    _lecture_time(t, f"{where}.timetable[{j}]")
-                    for j, t in enumerate(entry.get("timetable", []))
+                    _lecture_time(t, f"{where}.timetable[{j}]") for j, t in enumerate(lectures)
                 ),
                 weeks_off=_weeks_off(entry, where),
             )
         )
-    data_dir = Path(raw.get("data_dir", "data"))
-    ed = raw.get("ed", {})
+    _check_codes(courses)
+    data_dir_raw = raw.get("data_dir", "data")
+    if not isinstance(data_dir_raw, str):
+        raise ConfigError('data_dir must be a path in quotes, e.g. data_dir = "data"')
+    data_dir = Path(data_dir_raw)
+    ed = _table(raw.get("ed", {}), "ed", "ed")
     min_interval = ed.get("min_interval_s", 1.0)
     if (
         not isinstance(min_interval, int | float)
@@ -296,6 +339,12 @@ def parse_config(raw: Mapping[str, Any], base_dir: Path) -> Config:
     links = raw.get("links", DEFAULT_LINKS)
     if links not in LINK_STYLES:
         raise ConfigError(f"links must be one of {', '.join(map(repr, LINK_STYLES))}")
+    if unknown := unknown_settings(raw):
+        # A misspelled key (output-dir) used to be ignored, so output went to the default place.
+        verb = "is not a setting" if len(unknown) == 1 else "are not settings"
+        raise ConfigError(
+            f"{', '.join(unknown)} {verb}; fix the spelling or remove it (see config.example.toml)"
+        )
     return Config(
         output=None if output is None else _resolve(Path(output).expanduser(), base_dir),
         html=html,
@@ -315,11 +364,70 @@ def _resolve(path: Path, base_dir: Path) -> Path:
 
 
 def load_config(path: Path = DEFAULT_CONFIG) -> Config:
+    if path.is_dir():
+        raise ConfigError(f"{path} is a folder: give the config file, such as config.local.toml")
     if not path.is_file():
         raise ConfigError(f"{path} not found; copy config.example.toml to {path} and edit it")
     with path.open("rb") as f:
-        raw = tomllib.load(f)
-    return parse_config(raw, path.resolve().parent)
+        try:
+            raw = tomllib.load(f)
+        except tomllib.TOMLDecodeError as exc:
+            # tomllib's message has the line and column but not the file, and no fix.
+            raise ConfigError(
+                f"{path} is not valid TOML: {exc}. Check that line for a missing quote, "
+                'bracket or "=", and compare it with config.example.toml'
+            ) from None
+    try:
+        return parse_config(raw, path.resolve().parent)
+    except ConfigError as exc:  # say which file: --config may point anywhere
+        raise ConfigError(f"{path}: {exc}") from None
+
+
+# Every key parse_config reads, by table; [llm] rejects unknown keys itself (parse_llm).
+_SETTINGS: dict[str, tuple[str, ...]] = {
+    "": (
+        "data_dir",
+        "output_dir",
+        "html",
+        "language",
+        "links",
+        "inbox_dir",
+        "llm",
+        "ed",
+        "courses",
+    ),
+    "ed": ("api_base", "min_interval_s"),
+    "courses": ("code", "term", "title", "ed", "timetable", "weeks_off"),
+    "courses.ed": ("course_id",),
+    "courses.timetable": ("day", "start", "end"),
+}
+
+
+def unknown_settings(raw: Mapping[str, Any]) -> list[str]:
+    """Keys parse_config does not read, usually misspelled ("output-dir"), with the nearest one."""
+    found: list[str] = []
+
+    def check(table: Any, kind: str, where: str) -> None:
+        if not isinstance(table, Mapping):
+            return
+        for key in table:
+            if key in _SETTINGS[kind]:
+                continue
+            near = difflib.get_close_matches(key, _SETTINGS[kind], n=1)
+            hint = f" (did you mean {near[0]}?)" if near else ""
+            found.append(f"{where}{key}{hint}")
+
+    check(raw, "", "")
+    check(raw.get("ed"), "ed", "ed.")
+    courses = raw.get("courses")
+    for i, entry in enumerate(courses if isinstance(courses, list) else []):
+        check(entry, "courses", f"courses[{i}].")
+        if isinstance(entry, Mapping):
+            check(entry.get("ed"), "courses.ed", f"courses[{i}].ed.")
+            lectures = entry.get("timetable")
+            for j, lecture in enumerate(lectures if isinstance(lectures, list) else []):
+                check(lecture, "courses.timetable", f"courses[{i}].timetable[{j}].")
+    return found
 
 
 def load_env(
@@ -334,6 +442,8 @@ def load_env(
     if path.is_file():
         for line in path.read_text(encoding="utf-8").splitlines():
             line = line.strip()
+            if line.startswith("export ") or line.startswith("export\t"):
+                line = line[len("export") :].lstrip()  # a line copied from a shell profile
             if line and not line.startswith("#") and "=" in line:
                 key, value = line.split("=", 1)
                 values[key.strip()] = value.strip().strip("\"'")

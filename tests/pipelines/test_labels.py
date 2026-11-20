@@ -57,7 +57,7 @@ def test_level_cell(labels: list[Label], cell: str) -> None:
         ("🔴 ✏️ 📝 Quiz 1", RowMarks("red", True, "Quiz 1")),
         ("⚪️", RowMarks("white", False, "")),  # with the emoji presentation selector
         ("🟡📝Final exam", RowMarks("yellow", True, "Final exam")),
-        ("🟡 → 🔴", RowMarks(None, False, "")),  # two levels: ambiguous
+        ("🟡 → 🔴", RowMarks(None, False, "", other="→")),  # two levels: ambiguous
         ("", RowMarks(None, False, "")),
         # words instead of symbols (ADR 0018 revision): whole words, any case, either language
         ("red", RowMarks("red", False, "")),
@@ -72,14 +72,14 @@ def test_level_cell(labels: list[Label], cell: str) -> None:
         ("低优先", RowMarks("white", False, "")),
         ("低优先级", RowMarks("white", False, "")),
         ("🔴 重点", RowMarks("red", False, "")),  # the same level twice
-        ("重点了解", RowMarks(None, False, "")),  # not a whole word
+        ("重点了解", RowMarks(None, False, "", other="重点了解")),  # not a whole word
         ("🔴 red", RowMarks("red", False, "")),  # the same level twice
         ("🟡 red", RowMarks(None, False, "")),  # two levels: ambiguous
-        ("redo", RowMarks(None, False, "")),  # not a whole word
+        ("redo", RowMarks(None, False, "", other="redo")),  # not a whole word
         ("🔴 📝 Red team exam", RowMarks("red", True, "Red team exam")),  # 📝 comes first
         ("🟡 📝 Red team", RowMarks("yellow", True, "Red team")),  # words after it are a name
-        ("examined", RowMarks(None, False, "")),
-        ("考试", RowMarks(None, False, "")),
+        ("examined", RowMarks(None, False, "", other="examined")),
+        ("考试", RowMarks(None, False, "", other="考试")),
     ],
 )
 def test_read_marks(cell: str, marks: RowMarks) -> None:

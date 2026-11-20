@@ -5,6 +5,7 @@ Config and .env are written to a temporary folder; launchd agents go to a tempor
 
 import os
 import plistlib
+import shutil
 import sqlite3
 import sys
 from pathlib import Path
@@ -102,6 +103,23 @@ def test_a_config_that_is_not_toml_fails(setup: Setup) -> None:
     assert len(statuses(output, "FAIL")) == 1
 
 
+def test_a_misspelled_key_fails_and_names_it_and_the_fix(setup: Setup) -> None:
+    # Ignored silently before: output went to data/out while the user waited in their vault.
+    setup.write('output-dir = "~/vault"\n' + COURSE + 'titel = "x"\n' + TIMETABLE + "room = 1\n")
+    passed, output = setup.run()
+    assert not passed
+    (failure,) = statuses(output, "FAIL")
+    assert "output-dir (did you mean output_dir?)" in failure
+    assert "courses[0].titel (did you mean title?)" in failure
+    assert "courses[0].timetable[0].room" in failure
+    assert "are not settings; fix the spelling or remove it" in failure
+    assert "Traceback" not in output
+
+
+def test_the_example_config_has_no_unknown_keys() -> None:
+    load_config(Path(__file__).parent.parent / "config.example.toml")
+
+
 def test_the_example_course_is_a_warning(setup: Setup) -> None:
     setup.write(COURSE.replace("COMP1234", "DEMO1000"))
     _, output = setup.run()
@@ -115,11 +133,27 @@ def test_no_api_key_is_a_warning_not_a_failure(setup: Setup) -> None:
     assert any("ANTHROPIC_API_KEY is empty" in line for line in statuses(output, "warn"))
 
 
+def test_an_empty_api_key_says_which_file_to_put_it_in(setup: Setup) -> None:
+    setup.env.write_text("ANTHROPIC_API_KEY=\n")
+    _, output = setup.run()
+    (line,) = [line for line in statuses(output, "warn") if "ANTHROPIC_API_KEY" in line]
+    assert f"Put the key in {setup.env}" in line
+
+
 def test_an_ed_course_without_a_token_fails(setup: Setup) -> None:
     setup.write(COURSE + "\n[courses.ed]\ncourse_id = 1\n")
     passed, output = setup.run()
     assert not passed
     assert any("ED_API_TOKEN is empty" in line for line in statuses(output, "FAIL"))
+
+
+def test_a_missing_ed_token_says_how_to_fix_it_either_way(setup: Setup) -> None:
+    # The example config ships with Ed on, so this FAIL is the first thing a new user sees.
+    setup.write(COURSE + "\n[courses.ed]\ncourse_id = 1\n")
+    _, output = setup.run()
+    (line,) = [line for line in statuses(output, "FAIL") if "ED_API_TOKEN" in line]
+    assert f"put an Ed API token in {setup.env}" in line
+    assert "delete the course's [courses.ed] block" in line
 
 
 def test_what_the_inbox_would_pass_over(setup: Setup) -> None:
@@ -130,8 +164,27 @@ def test_what_the_inbox_would_pass_over(setup: Setup) -> None:
     assert passed
     warnings = "\n".join(statuses(output, "warn"))
     assert "COMP1243/: no course with this code" in warnings
+    assert "rename the folder to a course code, or add the course to [[courses]]" in warnings
     assert "lecture 2.vtt: name is not" in warnings
+    assert "rename it like w3l2.vtt" in warnings
     assert "COMP9999: no lectures in the inbox yet" in warnings
+
+
+def test_slides_and_docs_that_sync_would_pass_over(setup: Setup) -> None:
+    # Before, doctor only looked at lecture files: these showed up first in a sync's output.
+    course = setup.inbox / "COMP1234"
+    (course / "slides").mkdir()
+    (course / "slides" / "lecture1.md").write_text("# Page 1\nx\n")
+    (course / "slides" / "w1-intro.pptx").write_text("x")
+    (course / "docs" / "exams").mkdir(parents=True)
+    passed, output = setup.run()
+    assert passed  # warnings: sync skips them and goes on
+    warnings = "\n".join(statuses(output, "warn"))
+    assert "COMP1234/slides/lecture1.md: name must start with w<week>" in warnings
+    assert "rename it like w3-intro.pdf" in warnings
+    assert "COMP1234/slides/w1-intro.pptx: only .pdf, .md and .ipynb are read" in warnings
+    assert "save it as a PDF" in warnings
+    assert "COMP1234/docs/exams: put documents in one of docs/outline/" in warnings
 
 
 def test_an_output_dir_that_cannot_be_written_fails(setup: Setup) -> None:
@@ -225,7 +278,10 @@ def test_a_file_that_is_not_a_database_fails(setup: Setup) -> None:
     (setup.root / "data" / "triage.db").write_text("not sqlite " * 20)
     passed, output = setup.run()
     assert not passed
-    assert any("cannot read it" in line for line in statuses(output, "FAIL"))
+    assert any(
+        "Cannot read the database" in line and "triage.db" in line and "restore a backup" in line
+        for line in statuses(output, "FAIL")
+    )
 
 
 def test_a_write_left_halfway_is_a_warning(setup: Setup) -> None:
@@ -381,3 +437,46 @@ def test_a_schedule_that_may_spend_needs_the_providers_key(
     passed, output = setup.run()
     assert not passed
     assert any("DEEPSEEK_API_KEY is empty in" in line for line in statuses(output, "FAIL"))
+
+
+def test_a_config_without_courses_fails(setup: Setup) -> None:
+    setup.write("")  # every command would have nothing to do
+    passed, output = setup.run()
+    assert not passed
+    assert statuses(output, "FAIL") == ["FAIL  config.local.toml: no [[courses]]"]
+
+
+def test_no_env_file_says_where_to_copy_it_from(setup: Setup) -> None:
+    setup.env.unlink()
+    passed, output = setup.run()
+    assert passed  # render still works without a key
+    assert f"warn  no {setup.env}: copy .env.example to it" in statuses(output, "warn")
+
+
+def test_an_output_dir_not_made_yet_is_fine(setup: Setup) -> None:
+    out = setup.root / "data" / "out"
+    _, output = setup.run()
+    assert f"ok    output_dir: {out} (created on the first render)" in statuses(output, "ok")
+    out.mkdir()
+    _, output = setup.run()
+    assert f"ok    output_dir: {out}" in statuses(output, "ok")
+
+
+def test_no_inbox_yet_is_a_warning(setup: Setup) -> None:
+    shutil.rmtree(setup.inbox)
+    passed, output = setup.run()
+    assert passed
+    assert statuses(output, "warn")[0] == (
+        f"warn  no inbox at {setup.inbox}: exported lectures go in <COURSE>/ there"
+    )
+
+
+def test_a_schedule_that_reads_another_config_warns(setup: Setup) -> None:
+    setup.write(COURSE + TIMETABLE)
+    install_agent(setup, llm=False)
+    other = setup.root / "copy.toml"
+    other.write_text(setup.config.read_text())
+    lines: list[str] = []
+    doctor(other, setup.env, agents_dir=setup.agents, platform="darwin", out=lines.append)
+    warnings = statuses("\n".join(lines), "warn")
+    assert f"warn  schedule reads another config: {setup.config.resolve()}" in warnings

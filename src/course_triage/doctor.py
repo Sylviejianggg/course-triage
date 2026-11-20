@@ -19,8 +19,16 @@ from typing import Any
 from course_triage.config import DEFAULT_ENV, Config, ConfigError, load_config, load_env
 from course_triage.pipelines.clean import load_rules
 from course_triage.schedule import ScheduleError, agent, installed
+from course_triage.sources.materials import scan_materials
 from course_triage.sources.transcripts.folder_import import FolderImport
-from course_triage.store.db import interrupted_write, latest_version, peek_schema_version
+from course_triage.store.db import (
+    damaged,
+    damaged_text,
+    interrupted_write,
+    latest_version,
+    peek_schema_version,
+    version_text,
+)
 
 DEMO_CODE = "DEMO1000"  # the fake course in config.example.toml
 
@@ -81,10 +89,21 @@ def check_secrets(config: Config, env_path: Path, env: Mapping[str, str]) -> lis
     elif env.get(key):
         checks.append(ok(f"{key} has a value"))
     else:
-        checks.append(warn(f"{key} is empty: segment, map and notes will fail; render works"))
+        checks.append(
+            warn(
+                f"{key} is empty: segment, map and notes will fail; render works."
+                f" Put the key in {env_path}"
+            )
+        )
     ed_courses = [course.code for course in config.courses if course.ed is not None]
     if ed_courses and not env.get("ED_API_TOKEN"):
-        checks.append(fail(f"ED_API_TOKEN is empty, but {', '.join(ed_courses)} use(s) Ed"))
+        checks.append(
+            fail(
+                f"ED_API_TOKEN is empty, but {', '.join(ed_courses)} use(s) Ed:"
+                f" put an Ed API token in {env_path}, or delete the course's"
+                " [courses.ed] block from the config if you don't use Ed"
+            )
+        )
     elif ed_courses:
         checks.append(ok("ED_API_TOKEN has a value"))
     return checks
@@ -112,7 +131,12 @@ def check_inbox(config: Config) -> list[Check]:
         return [fail(f"inbox {inbox}: cannot read it ({exc.strerror})")]
     checks = [ok(f"inbox: {inbox}")]
     for name in unknown:
-        checks.append(warn(f"inbox {name}/: no course with this code in the config"))
+        checks.append(
+            warn(
+                f"inbox {name}/: no course with this code in the config:"
+                " rename the folder to a course code, or add the course to [[courses]]"
+            )
+        )
     source = FolderImport(config)
     for course in config.courses:
         if not (inbox / course.code).is_dir():
@@ -120,11 +144,12 @@ def check_inbox(config: Config) -> list[Check]:
             continue
         try:
             result = source.fetch(course)
+            materials = scan_materials(inbox / course.code, read=False)  # names sync passes over
         except OSError as exc:
             checks.append(fail(f"{course.code}: cannot read its inbox folder ({exc.strerror})"))
             continue
         checks.append(ok(f"{course.code}: {len(result.transcripts)} lecture(s) in the inbox"))
-        checks.extend(warn(message) for message in result.skipped)
+        checks.extend(warn(message) for message in result.skipped + materials.skipped)
     return checks
 
 
@@ -166,16 +191,14 @@ def check_database(config: Config) -> list[Check]:
                     "`course-triage render`, undoes it (no need to restore a backup)"
                 )
             ]
+        if damaged(exc):
+            return [fail(damaged_text(path, exc))]
         return [fail(f"database {path}: cannot read it ({exc})")]
+    problem = version_text(path, version, latest)
     if version > latest:
-        return [fail(f"database is schema v{version}, newer than this code (v{latest})")]
-    if version < latest:
-        return [
-            warn(
-                f"database is schema v{version}; the next run upgrades it to v{latest} "
-                "(back it up first if you want to keep the old one)"
-            )
-        ]
+        return [fail(str(problem))]
+    if version < latest:  # the next run upgrades it too
+        return [warn(str(problem))]
     return [ok(f"database: schema v{version}, up to date")]
 
 

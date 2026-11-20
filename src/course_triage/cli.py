@@ -126,6 +126,7 @@ from course_triage.sources.transcripts.sync import sync_transcripts
 from course_triage.status import status
 from course_triage.store import connect, transaction
 from course_triage.store.courses import ensure_course
+from course_triage.store.db import StoreError
 from course_triage.store.labels import labels_of, replace_labels
 from course_triage.store.llm_calls import run_spend
 from course_triage.store.maps import map_of, mapped_lectures, unmapped_transcripts
@@ -200,6 +201,18 @@ def sync_course_materials(conn: sqlite3.Connection, config: Config) -> None:
             print(f"  skipped {message}", file=sys.stderr)
 
 
+def open_store(config: Config) -> sqlite3.Connection:
+    """Create data_dir if needed and open the database in it; ``main`` reports a StoreError."""
+    try:
+        config.data_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise StoreError(
+            f"Cannot create data_dir {config.data_dir} ({exc.strerror}): set data_dir in the"
+            " config to a folder you can write to, or move away the file in its place"
+        ) from exc
+    return connect(config.db_path)
+
+
 def report_inbox(config: Config) -> None:
     """Say what the sync would otherwise pass over in silence: a typo in a folder's name would
     leave its lectures there, unread, with nothing to show for it."""
@@ -208,7 +221,11 @@ def report_inbox(config: Config) -> None:
         print(f"  no inbox at {inbox}: exported lectures go in <COURSE>/ there", file=sys.stderr)
         return
     for name in unknown_inbox_folders(config):
-        print(f"  skipped {name}/: no course with this code in the config", file=sys.stderr)
+        print(
+            f"  skipped {name}/: no course with this code in the config:"
+            " rename the folder to a course code, or add the course to [[courses]]",
+            file=sys.stderr,
+        )
 
 
 def sync_sources(
@@ -233,8 +250,7 @@ def run_sync(
     full: bool = False,
 ) -> int:
     """Run one sync and record its outcome in the run table."""
-    config.data_dir.mkdir(parents=True, exist_ok=True)
-    conn = connect(config.db_path)
+    conn = open_store(config)
     run_id = start_run(conn, "sync")
     status, error, code = RunStatus.SUCCEEDED, None, EXIT_OK
     try:
@@ -432,8 +448,7 @@ def run_llm_command(
             "(ADR 0025); check its output before relying on it",
             file=sys.stderr,
         )
-    config.data_dir.mkdir(parents=True, exist_ok=True)
-    conn = connect(config.db_path)
+    conn = open_store(config)
     run_id = start_run(conn, command)
     llm = LlmClient(
         conn,
@@ -641,10 +656,32 @@ def render_course(
     return done
 
 
+def output_problem(exc: OSError, output_dir: Path) -> str:
+    """Why a file under ``output_dir`` could not be written, and what to change."""
+    where = Path(exc.filename) if exc.filename else output_dir
+    # mkdir meets a file (FileExistsError) or a file is in the path (NotADirectoryError).
+    blocked = isinstance(exc, FileExistsError | NotADirectoryError)
+    in_the_way = (
+        next((p for p in (where, *where.parents) if p.is_file()), None) if blocked else None
+    )
+    if in_the_way is not None:
+        fix = (
+            f"{in_the_way} is a file, not a folder: move that file away, or set output_dir"
+            " in the config to a folder"
+        )
+    elif isinstance(exc, PermissionError):
+        fix = (
+            f"no permission to create or write {where}: set output_dir in the config to a folder"
+            " you can write to, or change that folder's permissions"
+        )
+    else:
+        fix = f"{exc.strerror or exc} ({where}); `course-triage doctor` checks output_dir"
+    return f"Cannot write to output_dir {output_dir}: {fix}."
+
+
 def run_render(config: Config) -> int:
     """Render every mapped lecture to markdown. No LLM calls."""
-    config.data_dir.mkdir(parents=True, exist_ok=True)
-    conn = connect(config.db_path)
+    conn = open_store(config)
     run_id = start_run(conn, "render")
     try:
         for course in config.courses:
@@ -659,7 +696,7 @@ def run_render(config: Config) -> int:
     except OSError as exc:
         finish_run(conn, run_id, RunStatus.FAILED, f"{type(exc).__name__}: {exc}")
         conn.close()
-        print(f"Render failed: {exc}", file=sys.stderr)
+        print(f"Render failed. {output_problem(exc, config.output_dir)}", file=sys.stderr)
         return EXIT_FAILED
     except BaseException:
         finish_run(conn, run_id, RunStatus.FAILED, "unexpected error")
@@ -677,6 +714,7 @@ RUN_NOTICES = {
     EXIT_LOGIN_EXPIRED: "A run stopped: a login or API key was rejected; update .env.",
 }
 GRADED_NOTICE = "A new lecture may summarise graded work; see the log."
+DATABASE_NOTICE = "A run stopped: the database needs you; see the log."
 
 
 def newly_flagged(conn: sqlite3.Connection, transcript_ids: Sequence[int]) -> int:
@@ -954,9 +992,21 @@ def run_add(
         print("Run `add` in a terminal: each lecture needs your confirmation.", file=sys.stderr)
         return EXIT_CONFIG
     if not source.is_dir():
-        print(f"No folder at {source}.", file=sys.stderr)
+        print(
+            f"No folder at {source}. Point --from at the folder your browser saves to.",
+            file=sys.stderr,
+        )
         return EXIT_FAILED
-    scan = scan_downloads(source, config.courses)
+    try:
+        scan = scan_downloads(source, config.courses)
+    except OSError as exc:
+        print(
+            f"Cannot read {source} ({exc.strerror}). If macOS asked whether your terminal may "
+            "open this folder, allow it in System Settings → Privacy & Security → Files and "
+            "Folders, then run `add` again.",
+            file=sys.stderr,
+        )
+        return EXIT_FAILED
     for message in scan.skipped:
         print(f"  skipped {message}", file=sys.stderr)
     added, already = 0, 0
@@ -1204,7 +1254,11 @@ def build_parser() -> argparse.ArgumentParser:
         "demo", help="run every step on the fake course DEMO1000 (offline by default)"
     )
     demo.add_argument(
-        "out_dir", nargs="?", type=Path, default=Path("demo-out"), help="where the markdown goes"
+        "out_dir",
+        nargs="?",
+        type=Path,
+        default=Path("demo-out"),
+        help="where the markdown goes (default: demo-out)",
     )
     demo.add_argument(
         "--mode",
@@ -1216,8 +1270,8 @@ def build_parser() -> argparse.ArgumentParser:
     demo.add_argument(
         "--provider",
         choices=PROVIDERS,
-        help="evaluate another provider, with the [llm] settings of the config (ADR 0025); "
-        "its responses are recorded in your data folder",
+        help="evaluate another provider (ADR 0025): the config's [llm] settings if [llm] "
+        "provider is this one, else its preset; its responses are recorded in your data folder",
     )
     demo.add_argument("--model", help="evaluate this model for every step")
     demo.add_argument(
@@ -1226,6 +1280,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_LANGUAGE,
         help="output language (default: en); each has its own recorded responses",
     )
+    # `course-triage doctor --config X` is what people type; without these, argparse rejects
+    # a real option as "unrecognized". SUPPRESS keeps the global value when it is not given here.
+    for command in sub.choices.values():
+        command.add_argument("--config", type=Path, default=argparse.SUPPRESS, help="config file")
+        command.add_argument("--env", type=Path, default=argparse.SUPPRESS, help="secrets file")
     return parser
 
 
@@ -1244,11 +1303,27 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_demo(args.out_dir, load_env(args.env), mode=args.mode, language=args.language)
     if args.command == "doctor":  # reports a broken config instead of stopping at it
         return EXIT_OK if doctor(args.config, args.env, agents_dir=LAUNCH_AGENTS) else EXIT_CONFIG
+    # A scheduled run's stderr goes to a log nobody reads: a run that stops before run_all
+    # (a misspelled key, a database a newer branch wrote) still has to notify.
+    scheduled = args.command == "run" and args.notify
     try:
         config = load_config(args.config)
     except ConfigError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)
+        if scheduled:
+            macos_notify(RUN_NOTICES[EXIT_CONFIG])
         return EXIT_CONFIG
+    try:
+        return dispatch(args, config)
+    except StoreError as exc:  # a damaged database, or one a newer version wrote
+        print(f"{exc}.", file=sys.stderr)
+        if scheduled:
+            macos_notify(DATABASE_NOTICE)
+        return EXIT_FAILED
+
+
+def dispatch(args: argparse.Namespace, config: Config) -> int:
+    """Run a command that needs the config."""
     if args.command == "demo":
         llm = with_provider(config.llm, args.provider)
         trial = DemoTrial(llm, args.model, config.cassette_dir)

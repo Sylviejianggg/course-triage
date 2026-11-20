@@ -22,6 +22,10 @@ def to_labels(
         if n not in model:
             problems.append(f"§{n} is not in this lecture")
             continue
+        if mark.other:
+            problems.append(
+                f"§{n}: {mark.other!r} is not a mark; a render that rewrites this map drops it"
+            )
         if n in graded:
             if mark.examined or mark.level not in (None, "red"):
                 problems.append(f"§{n} is graded: always red, never marked; ignored")

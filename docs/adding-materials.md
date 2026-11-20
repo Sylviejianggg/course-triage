@@ -52,7 +52,7 @@ A PDF is readable if you can select its text in Preview.
 The inbox has one folder per course, named with the course's `code` from your
 `config.local.toml`. It is `data/inbox/` unless you set `inbox_dir` (the transcript exporter
 saves to `~/Downloads/course-triage/`, so if you use it, set `inbox_dir` to that). Slides and
-documents go in the same folder as the course's transcripts:
+documents go in the course's folder, beside the transcripts, in `slides/` and `docs/`:
 
 ```text
 inbox/
@@ -70,8 +70,9 @@ inbox/
 
 ### Naming slides
 
-A slide file's name starts with the week, and optionally the lecture, it belongs to. The rest of
-the name is up to you.
+A slide file's name starts with the week, and optionally the lecture, it belongs to. After that
+comes `-`, `_`, a space or a dot, and the rest of the name is up to you (`w4-relations.pdf`, not
+`w4relations.pdf`).
 
 | Name starts with | Used by |
 |---|---|

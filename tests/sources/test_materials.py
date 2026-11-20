@@ -81,9 +81,10 @@ def test_scan(course_dir: Path) -> None:
         "docs/practice/",
         "DEMO1000/docs/readme.md: put documents in one of docs/outline/, docs/past_exams/, "
         "docs/practice/",
-        "DEMO1000/slides/w1l2-notes.txt: only .pdf, .md and .ipynb are read",
+        "DEMO1000/slides/w1l2-notes.txt: only .pdf, .md and .ipynb are read; save it as a PDF",
         "DEMO1000/slides/w2-scanned.pdf: no text in this PDF (scanned pages are not supported)",
-        "DEMO1000/slides/week1.pdf: name must start with w<week> or w<week>l<seq>",
+        "DEMO1000/slides/week1.pdf: name must start with w<week> or w<week>l<seq>;"
+        " rename it like w3-intro.pdf or w3l2-intro.pdf",
     ]
 
 

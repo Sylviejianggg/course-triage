@@ -129,8 +129,12 @@ def _files(folder: Path) -> list[Path]:
     return sorted(p for p in folder.iterdir() if not p.name.startswith("."))
 
 
-def scan_materials(course_dir: Path) -> MaterialScan:
-    """Read every material of one course; ``course_dir`` is ``inbox/<CODE>``."""
+def scan_materials(course_dir: Path, *, read: bool = True) -> MaterialScan:
+    """Read every material of one course; ``course_dir`` is ``inbox/<CODE>``.
+
+    ``read=False`` checks names and formats only (what ``doctor`` reports), without parsing
+    every PDF: ``materials`` then stays empty.
+    """
     scan = MaterialScan()
     code = course_dir.name
 
@@ -139,8 +143,8 @@ def scan_materials(course_dir: Path) -> MaterialScan:
         if not path.is_file():
             scan.skipped.append(f"{rel}: not a file")
         elif path.suffix.lower().removeprefix(".") not in FORMATS:
-            scan.skipped.append(f"{rel}: only .pdf, .md and .ipynb are read")
-        else:
+            scan.skipped.append(f"{rel}: only .pdf, .md and .ipynb are read; save it as a PDF")
+        elif read:
             try:
                 scan.materials.append(read_material(path, kind, week, seq))
             except (OSError, UnicodeDecodeError, ValueError, PyPdfError) as exc:
@@ -152,7 +156,8 @@ def scan_materials(course_dir: Path) -> MaterialScan:
             match = _SLIDES_NAME.match(path.stem)
             if match is None:
                 scan.skipped.append(
-                    f"{code}/slides/{path.name}: name must start with w<week> or w<week>l<seq>"
+                    f"{code}/slides/{path.name}: name must start with w<week> or w<week>l<seq>;"
+                    " rename it like w3-intro.pdf or w3l2-intro.pdf"
                 )
                 continue
             seq = int(match.group(2)) if match.group(2) else None

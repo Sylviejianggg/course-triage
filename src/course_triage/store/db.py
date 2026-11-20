@@ -96,10 +96,58 @@ def migrate(conn: sqlite3.Connection) -> int:
     return schema_version(conn)
 
 
+class StoreError(RuntimeError):
+    """The database cannot be used by this code; the message says where and what to do."""
+
+
+def damaged(exc: sqlite3.Error) -> bool:
+    """The file is not an SQLite database, or its pages are broken (not a lock or a busy file)."""
+    return exc.sqlite_errorname in ("SQLITE_NOTADB", "SQLITE_CORRUPT")
+
+
+def damaged_text(path: Path | str, exc: sqlite3.Error) -> str:
+    return (
+        f"Cannot read the database {path} ({exc}): restore a backup of it if you have one,"
+        " or move it aside to start a new database (making the maps and notes again calls"
+        " the API)"
+    )
+
+
+def version_text(path: Path | str, version: int, latest: int) -> str | None:
+    """What to do about a database another version of the code wrote; None if it matches."""
+    if version > latest:
+        return (
+            f"The database {path} is schema v{version}, newer than this code (v{latest}):"
+            " a newer course-triage wrote it. Update this checkout (`git pull`, then"
+            " `uv sync`) or use the one that wrote it"
+        )
+    if version < latest:
+        return (
+            f"The database {path} is schema v{version}; this code reads v{latest}."
+            f" `course-triage render` upgrades it to v{latest} (no API calls); back the file"
+            " up first if you want to keep the old one"
+        )
+    return None
+
+
 def connect(path: Path | str) -> sqlite3.Connection:
-    """Open the database, enable foreign keys and bring the schema up to date."""
+    """Open the database, enable foreign keys and bring the schema up to date.
+
+    A file that is not a database, or one a newer version of the code wrote, raises a
+    ``StoreError`` that says what to do, before anything is written.
+    """
     conn = sqlite3.connect(path, autocommit=True)
     conn.row_factory = sqlite3.Row
+    try:
+        version = schema_version(conn)
+    except sqlite3.DatabaseError as exc:
+        conn.close()
+        if damaged(exc):
+            raise StoreError(damaged_text(path, exc)) from exc
+        raise
+    if version > (latest := latest_version()):
+        conn.close()
+        raise StoreError(version_text(path, version, latest))
     # Off by default in SQLite, per connection. Without this, REFERENCES clauses are ignored.
     conn.execute("PRAGMA foreign_keys = ON")
     migrate(conn)

@@ -158,15 +158,17 @@ def read_marks(body: str) -> dict[int, RowMarks]:
         examined = bool(starts)
         assessment = cell[at + length :]
         # Symbols count anywhere, as before; words only before the assessment, a free text.
+        words = cell[:at].replace(CORRECTED.replace("\ufe0f", ""), " ")
+        for symbol in by_symbol:
+            words = words.replace(symbol, " ")
         found = {by_symbol[ch] for ch in cell if ch in by_symbol} | {
-            LEVEL_WORDS[w]
-            for w in cell[:at].replace(CORRECTED.replace("\ufe0f", ""), " ").casefold().split()
-            if w in LEVEL_WORDS
+            LEVEL_WORDS[w] for w in words.casefold().split() if w in LEVEL_WORDS
         }
         marks[int(cells[0][1:])] = RowMarks(
             level=found.pop() if len(found) == 1 else None,
             examined=examined,
             assessment=" ".join(assessment.replace(CORRECTED.replace("\ufe0f", ""), "").split()),
+            other=" ".join(w for w in words.split() if w.casefold() not in LEVEL_WORDS),
         )
     return marks
 

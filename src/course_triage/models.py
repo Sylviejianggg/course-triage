@@ -242,3 +242,4 @@ class RowMarks:
     level: str | None  # None: no single level symbol to read
     examined: bool
     assessment: str
+    other: str = ""  # text before 📝 that is not a mark: a rewrite drops it

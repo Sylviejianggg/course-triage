@@ -115,8 +115,8 @@ For UNSW students: recordings from Echo360, and optionally the course's Ed discu
    the discussion board. Otherwise delete the course's `[courses.ed]` block.
    Then `uv run course-triage doctor` checks the setup: the config, whether the keys have a
    value, the inbox, the database and the schedule. It only reads, and costs nothing.
-2. **Add lectures.** Each lecture's transcript goes in the inbox as
-   `<COURSE>/w<week>l<seq>.json` or `.vtt`. On the recording's page in Echo360, choose
+2. **Add lectures.** Each lecture's transcript goes in the inbox (`data/inbox/`, or
+   `inbox_dir` in the config) as `<COURSE>/w<week>l<seq>.json` or `.vtt`. On the recording's page in Echo360, choose
    **Download** and save the **VTT** from the Transcript tab (the Download on the course's list
    of recordings only has video and audio). Then run `uv run course-triage add`: it finds the
    new files in `~/Downloads` by their course code, proposes which lecture each one is, and
@@ -126,7 +126,8 @@ For UNSW students: recordings from Echo360, and optionally the course's Ed discu
 
    There is also a small Chrome extension in [`extension/`](extension/) that saves the open
    lecture's transcript; its README explains the setup.
-3. **Add course materials** next to the transcripts, as PDF, markdown or Jupyter notebooks.
+3. **Add course materials** in the course's inbox folder, under `slides/` and `docs/`, as PDF,
+   markdown or Jupyter notebooks.
    Download them from wherever your course posts them (Moodle, WebCMS3, …);
    [Adding slides and course documents](docs/adding-materials.md) explains where to find them,
    how to name them, and what to do with PowerPoint files:
@@ -145,7 +146,7 @@ For UNSW students: recordings from Echo360, and optionally the course's Ed discu
    `uv run course-triage status` shows how far each lecture got, the latest runs and this
    month's spend.
 5. **Schedule it** (optional). `uv run course-triage schedule install` runs every step after
-   each lecture on your timetable, and again four hours later. It asks whether scheduled runs
+   each lecture on your timetable, and again four hours after it ends. It asks whether scheduled runs
    may call the API; the default is no. You still export each lecture yourself.
 
 The output is in `data/out/<COURSE>/`, or wherever `output_dir` points.
@@ -194,7 +195,8 @@ from the map opens the notes at that knowledge point's heading:
 - **Any markdown editor** (Typora, VS Code, …). Marking works there too, and is optional: in a
   map's Level column, change the symbol, or type red, yellow or white, to correct a level; add
   📝 or the word exam and the assessment's name once a § was examined (`red exam Quiz 1`). The
-  next render writes the symbols back. Files you have edited are never overwritten. Links open
+  next render writes the symbols back, keeping only the level and 📝 marks of that cell. Other
+  edits are never overwritten: a file changed outside the Level column is left as it is. Links open
   the right file; to have them land on the heading outside Obsidian too, set
   `links = "github"` in your config.
 - **Notion**: Settings → Import → Text & Markdown, or zip the course folder to keep its
@@ -213,8 +215,9 @@ See [ADR 0019](docs/adr/0019-readers-without-obsidian.md) for why there is no Ob
   repository contains no course materials, and the output is for your own study: do not share
   it.
 - It never touches graded quizzes or assignments, and never writes answers for them.
-- It only reads: every request goes through one read-only, rate-limited client, limited to the
-  sites and paths each source declares.
+- It only reads from course sites: every request to them goes through one read-only,
+  rate-limited client, limited to the sites and paths each source declares. The only other
+  requests are the LLM calls (see [where your data goes](#where-your-data-goes)).
 - Posts from Ed are anonymised before they are stored.
 - Not affiliated with UNSW, Ed, Echo360 or Anthropic.
 

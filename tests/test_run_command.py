@@ -10,6 +10,7 @@ import pytest
 
 from course_triage import notify as notify_module
 from course_triage.cli import (
+    DATABASE_NOTICE,
     EXIT_CONFIG,
     EXIT_FAILED,
     EXIT_LOGIN_EXPIRED,
@@ -130,6 +131,45 @@ def test_notify_only_when_asked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     )
     env = str(tmp_path / "none.env")
     base = ["--config", str(config), "--env", env, "run", "--no-llm"]
+    assert main(base) == EXIT_CONFIG
+    assert heard == []
+    assert main([*base, "--notify"]) == EXIT_CONFIG
+    assert heard == [RUN_NOTICES[EXIT_CONFIG]]
+
+
+def _scheduled_run(tmp_path: Path, config_text: str) -> list[str]:
+    """The arguments of ``run`` as the schedule calls it, minus --notify and the LLM."""
+    config = tmp_path / "config.toml"
+    config.write_text(config_text)
+    (tmp_path / "data").mkdir(exist_ok=True)
+    return ["--config", str(config), "--env", str(tmp_path / "none.env"), "run", "--no-llm"]
+
+
+CONFIG = 'data_dir = "data"\n\n[[courses]]\ncode = "DEMO1000"\nterm = "T1"\n'
+
+
+def test_a_database_newer_than_the_code_is_notified(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The schedule runs from a checkout: after switching back to an older branch, every
+    scheduled run stops on the database, so it must say so, not stop silently."""
+    heard: list[str] = []
+    monkeypatch.setattr("course_triage.cli.macos_notify", heard.append)
+    base = _scheduled_run(tmp_path, CONFIG)
+    sqlite3.connect(tmp_path / "data" / "triage.db").execute("PRAGMA user_version = 999")
+    assert main(base) == EXIT_FAILED
+    assert heard == []
+    assert main([*base, "--notify"]) == EXIT_FAILED
+    assert heard == [DATABASE_NOTICE]
+
+
+def test_a_misspelled_config_key_is_notified(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A misspelled key stops every command, so a scheduled run must not stop silently."""
+    heard: list[str] = []
+    monkeypatch.setattr("course_triage.cli.macos_notify", heard.append)
+    base = _scheduled_run(tmp_path, 'output-dir = "out"\n' + CONFIG)
     assert main(base) == EXIT_CONFIG
     assert heard == []
     assert main([*base, "--notify"]) == EXIT_CONFIG

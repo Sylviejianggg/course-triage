@@ -1,8 +1,11 @@
+import re
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from course_triage.config import (
+    _SETTINGS,
     ConfigError,
     LectureTime,
     LlmSettings,
@@ -46,6 +49,23 @@ def test_both_link_styles_are_accepted(links: str) -> None:
 def test_missing_config_explains_what_to_do(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match=r"copy config\.example\.toml"):
         load_config(tmp_path / "config.local.toml")
+
+
+def test_a_config_path_that_is_a_folder_says_so(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match=r"is a folder: give the config file") as caught:
+        load_config(tmp_path)
+    assert "copy config.example.toml" not in str(caught.value)
+
+
+def test_a_toml_syntax_error_names_the_file_line_and_fix(tmp_path: Path) -> None:
+    path = tmp_path / "config.local.toml"
+    path.write_text('[[courses]]\ncode = "X\nterm = "T1"\n', encoding="utf-8")
+    with pytest.raises(ConfigError) as caught:
+        load_config(path)
+    message = str(caught.value)
+    assert str(path) in message
+    assert "line 2" in message
+    assert "missing quote" in message
 
 
 def timetable(changes: dict[str, str]) -> dict:  # type: ignore[type-arg]
@@ -108,6 +128,83 @@ def test_no_timetable_gives_no_lecture_number() -> None:
     assert course.lecture_number(1, 1) is None
 
 
+@pytest.mark.parametrize(
+    ("raw", "message"),
+    [
+        # These used to crash with AttributeError or TypeError tracebacks.
+        ({"courses": "ABC1000"}, r"courses must be written as \[\[courses\]\] tables"),
+        ({"courses": ["ABC1000"]}, r"courses must be written as \[\[courses\]\] tables"),
+        (
+            {"courses": [{"code": "X", "term": "T1", "timetable": "Mon 14:00"}]},
+            r"courses\[0\]\.timetable must be written as \[\[courses\.timetable\]\] tables",
+        ),
+        (
+            {"courses": [{"code": "X", "term": "T1", "ed": 1000}]},
+            r"courses\[0\]\.ed must be a \[courses\.ed\] table",
+        ),
+        ({"ed": 1}, r"ed must be a \[ed\] table"),
+        ({"data_dir": 5}, r'data_dir must be a path in quotes, e\.g\. data_dir = "data"'),
+        # A missing key used to read "must be a str", as if it had the wrong type.
+        ({"courses": [{"term": "T1"}]}, r"courses\[0\]\.code is missing; it is required"),
+        ({"courses": [{"code": 1, "term": "T1"}]}, r"courses\[0\]\.code must be text in quotes"),
+        (
+            {"courses": [{"code": "X", "term": "T1", "ed": {"course_id": "1"}}]},
+            r"courses\[0\]\.ed\.course_id must be a whole number, without quotes",
+        ),
+    ],
+)
+def test_a_wrong_shape_says_where_and_how_to_write_it(raw: dict, message: str) -> None:  # type: ignore[type-arg]
+    with pytest.raises(ConfigError, match=message):
+        parse_config(raw, Path("/base"))
+
+
+@pytest.mark.parametrize(
+    ("codes", "message"),
+    [
+        (["", "B"], r"courses\[0\]\.code is empty; write the course code"),
+        (["A", "  "], r"courses\[1\]\.code is empty"),
+        (["A", "B", "A"], r"courses\[2\]\.code 'A' repeats courses\[0\]; give each"),
+        (["abc1000", "ABC1000"], r"courses\[1\]\.code 'ABC1000' repeats courses\[0\]"),
+    ],
+)
+def test_empty_or_repeated_course_codes_are_rejected(codes: list[str], message: str) -> None:
+    raw = {"courses": [{"code": code, "term": "T1"} for code in codes]}
+    with pytest.raises(ConfigError, match=message):
+        parse_config(raw, Path("/base"))
+
+
+def test_different_course_codes_are_fine() -> None:
+    raw = {"courses": [{"code": code, "term": "T1"} for code in ("A", "B")]}
+    assert [c.code for c in parse_config(raw, Path("/base")).courses] == ["A", "B"]
+
+
+def test_a_config_error_names_the_file(tmp_path: Path) -> None:
+    path = tmp_path / "config.local.toml"
+    path.write_text('html = "yes"\n', encoding="utf-8")
+    with pytest.raises(ConfigError, match=rf"^{path}: html must be true or false$"):
+        load_config(path)
+
+
+@pytest.mark.parametrize(
+    ("raw", "message"),
+    [
+        (
+            {"output-dir": "x"},
+            "output-dir (did you mean output_dir?) is not a setting; fix the spelling or remove it",
+        ),
+        ({"ed": {"api_bse": "x"}}, "ed.api_bse (did you mean api_base?) is not a setting"),
+        (
+            {"courses": [{"code": "X", "term": "T1", "ed": {"course_id": 1, "id": 2}}]},
+            "courses[0].ed.id is not a setting",
+        ),
+    ],
+)
+def test_a_misspelled_key_is_an_error_that_names_it(raw: dict[str, object], message: str) -> None:
+    # Ignored silently before, so the setting the user meant kept its default.
+    with pytest.raises(ConfigError, match=re.escape(message)):
+        parse_config(raw, Path("/base"))
+
+
 def test_course_without_ed_is_allowed() -> None:
     config = parse_config({"courses": [{"code": "X", "term": "T1"}]}, Path("/base"))
     assert config.courses[0].ed is None
@@ -122,6 +219,13 @@ def test_load_env_reads_file_and_environment_wins(
     assert load_env(env_file) == {"ED_API_TOKEN": "from-file", "OTHER": "x"}
     monkeypatch.setenv("ED_API_TOKEN", "from-env")
     assert load_env(env_file)["ED_API_TOKEN"] == "from-env"
+
+
+def test_a_shell_style_export_line_is_read_too(tmp_path: Path) -> None:
+    """``export NAME=value`` is how a shell file sets a variable; people copy it into .env."""
+    env_file = tmp_path / ".env"
+    env_file.write_text("export ED_API_TOKEN=from-file\nexport  OTHER = x\n", encoding="utf-8")
+    assert load_env(env_file, environ={}) == {"ED_API_TOKEN": "from-file", "OTHER": "x"}
 
 
 def test_require_secret() -> None:
@@ -266,3 +370,62 @@ def test_a_model_on_this_machine_costs_nothing_unless_the_config_says() -> None:
     assert parse_llm({"provider": "deepseek"}).prices is None
     priced = parse_llm({"provider": "ollama", "prices": {"input": 0.1, "output": 0.2}})
     assert priced.prices == Prices(0.1, 0.1, 0.2)
+
+
+class Reads(dict[str, Any]):
+    """A table that records every key the code looks up in it."""
+
+    def __init__(self, seen: set[str], kind: str, items: dict[str, Any]) -> None:
+        super().__init__(items)
+        self.seen, self.kind = seen, kind
+
+    def _saw(self, key: object) -> None:
+        self.seen.add(f"{self.kind}:{key}")
+
+    def get(self, key: str, default: Any = None) -> Any:
+        self._saw(key)
+        return super().get(key, default)
+
+    def __getitem__(self, key: str) -> Any:
+        self._saw(key)
+        return super().__getitem__(key)
+
+    def __contains__(self, key: object) -> bool:
+        self._saw(key)
+        return super().__contains__(key)
+
+
+def test_every_key_parse_config_reads_is_a_known_setting(tmp_path: Path) -> None:
+    """_SETTINGS is a second list of the keys parse_config reads; a key added to one and not
+    the other would be refused in every command as misspelled (or let a misspelling through)."""
+    seen: set[str] = set()
+    slot = Reads(seen, "courses.timetable", {"day": "Mon", "start": "09:00", "end": "11:00"})
+    course = Reads(
+        seen,
+        "courses",
+        {
+            "code": "X",
+            "term": "T1",
+            "title": "t",
+            "ed": Reads(seen, "courses.ed", {"course_id": 1}),
+            "timetable": [slot],
+        },
+    )
+    raw = Reads(
+        seen,
+        "",
+        {
+            "data_dir": "data",
+            "output_dir": "out",
+            "inbox_dir": "in",
+            "html": True,
+            "language": "en",
+            "links": "github",
+            "ed": Reads(seen, "ed", {"api_base": "https://ed.invalid/api", "min_interval_s": 1}),
+            "courses": [course],
+        },
+    )
+    parse_config(raw, tmp_path)
+    known = {f"{kind}:{key}" for kind, keys in _SETTINGS.items() for key in keys}
+    assert seen - known == set()  # read, but would be refused as misspelled
+    assert known - seen - {":llm"} == set()  # accepted, but never read ([llm] has its own list)
