@@ -50,6 +50,8 @@ class Strings:
     unverified_heading: str
     unverified_text: str
     unverified_logistics: str  # {n} {problem}
+    cheatsheet_title: str  # {course} {first} {last}
+    cheatsheet_note: str  # the fixed line at the top of a cheat sheet (ADR 0022)
 
 
 EN = Strings(
@@ -117,6 +119,9 @@ links to its notes. The level comes from the lecture map.""",
     unverified_heading="Unverified references",
     unverified_text="The program could not check these; read them with care.",
     unverified_logistics="§{n} logistics: {problem}",
+    cheatsheet_title="{course} · Cheat sheet, weeks {first}-{last}",
+    cheatsheet_note="A prediction made from the lecture maps. Only for exams that allow a "
+    "cheat sheet.",
 )
 
 # Simplified Chinese. Brackets are full-width, as a Chinese input method types them; the layer-1
@@ -183,6 +188,8 @@ ZH = Strings(
     unverified_heading="未核对的引用",
     unverified_text="程序没能核对下面这些（原因保持英文），阅读时请留意。",
     unverified_logistics="§{n} 课程安排：{problem}",
+    cheatsheet_title="{course} · Cheat sheet，第 {first}-{last} 周",
+    cheatsheet_note="根据讲次地图做的预测，只用于允许带 cheat sheet 的考试。",
 )
 
 STRINGS: dict[str, Strings] = {"en": EN, "zh": ZH}

@@ -63,6 +63,7 @@ uv run course-triage add [--from DIR]     # 把下载的 VTT 放进 inbox，逐�
 uv run course-triage segment|map|notes [--mode replay|record|auto] [--model ID] [--effort E]   # auto/record 会花钱
 uv run course-triage render               # 先读地图上的标记，再渲染成 markdown（不调 LLM）
 uv run course-triage eval                 # 第 1、2 层评测（先 render；只在本地终端输出）
+uv run course-triage cheatsheet COURSE --weeks 1-5 [--pages 2]   # 考前 cheat sheet（先读地图标记；不调 LLM）
 uv run course-triage run [--no-llm] [--notify]                          # 全部步骤（定时任务跑这个；不加 --no-llm 会花钱）
 uv run course-triage schedule show|install|uninstall [--allow-llm|--no-llm]   # 按课表的 launchd 任务
 uv run course-triage demo [OUT_DIR] [--mode replay|record|auto] [--language zh] [--provider P --model M]   # DEMO1000 全流程，默认离线回放

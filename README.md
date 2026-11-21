@@ -207,6 +207,10 @@ from the map opens the notes at that knowledge point's heading:
   Notability. Word opens them too, and Notion imports them. They are read-only: marks only work
   in the markdown.
 
+For an exam that allows a cheat sheet, `course-triage cheatsheet COURSE --weeks 1-5 [--pages 2]`
+puts the 📌 key points of those weeks on an A4 landscape HTML page to print, 🔴 first, then 🟡
+while there is room (no API calls; [ADR 0022](docs/adr/0022-cheat-sheet.md)).
+
 See [ADR 0019](docs/adr/0019-readers-without-obsidian.md) for why there is no Obsidian plugin.
 
 ## Responsible use

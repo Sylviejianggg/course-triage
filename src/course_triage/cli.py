@@ -77,6 +77,13 @@ from course_triage.pipelines.notes import coverage_gaps, notes_transcript
 from course_triage.pipelines.segment import DEFAULT_EFFORT as SEGMENT_EFFORT
 from course_triage.pipelines.segment import DEFAULT_MODEL as SEGMENT_MODEL
 from course_triage.pipelines.segment import segment_transcript
+from course_triage.renderers.cheatsheet import (
+    SheetOverflow,
+    build_sheet,
+    lecture_key,
+    render_sheet,
+    sheet_name,
+)
 from course_triage.renderers.html import index_page, lecture_page, write_page
 from course_triage.renderers.obsidian import (
     Lecture,
@@ -125,8 +132,13 @@ from course_triage.sources.transcripts.downloads import (
 from course_triage.sources.transcripts.sync import sync_transcripts
 from course_triage.status import status
 from course_triage.store import connect, transaction
+from course_triage.store.cheatsheet import mapped_lecture_languages, sheet_points
 from course_triage.store.courses import ensure_course
-from course_triage.store.db import StoreError
+from course_triage.store.db import (
+    StoreError,
+    damaged,
+    damaged_text,
+)
 from course_triage.store.labels import labels_of, replace_labels
 from course_triage.store.llm_calls import run_spend
 from course_triage.store.maps import map_of, mapped_lectures, unmapped_transcripts
@@ -588,6 +600,23 @@ def collect_marks(
     return problems
 
 
+def read_map_marks(
+    conn: sqlite3.Connection,
+    folder: Path,
+    code: str,
+    transcript_id: int,
+    key: str,
+    rows: Sequence[MapRow],
+    sections: Sequence[Section],
+) -> str:
+    """Store the marks on lecture ``key``'s map (``collect_marks``), say what could not be read,
+    and return the map's file name."""
+    name = f"{key}-map.md"
+    for problem in collect_marks(conn, folder / name, transcript_id, rows, sections):
+        print(f"  {code}/{name}: {problem}", file=sys.stderr)
+    return name
+
+
 def render_course(
     conn: sqlite3.Connection, config: Config, code: str, course_id: int
 ) -> Counter[str]:
@@ -620,9 +649,7 @@ def render_course(
         mapped = map_of(conn, transcript_id)
         assert mapped is not None
         rows, key_points = mapped
-        map_name = f"{lecture.key}-map.md"
-        for problem in collect_marks(conn, folder / map_name, transcript_id, rows, sections):
-            print(f"  {code}/{map_name}: {problem}", file=sys.stderr)
+        map_name = read_map_marks(conn, folder, code, transcript_id, lecture.key, rows, sections)
         labels = labels_of(conn, transcript_id)
         logistics, points = notes_of(conn, transcript_id) or ([], [])
         body = render_map(lecture, sections, rows, key_points, points, labels)
@@ -704,6 +731,150 @@ def run_render(config: Config) -> int:
         raise
     finish_run(conn, run_id, RunStatus.SUCCEEDED)
     conn.close()
+    return EXIT_OK
+
+
+CHEATSHEET_REMINDER = (
+    "First check that this exam allows a cheat sheet, and its rules: how many pages, one or"
+    " both sides, handwritten or printed."
+)
+
+
+def week_range(text: str) -> tuple[int, int]:
+    """``--weeks``: ``1-5`` or a single week ``3``, as the w<week> of the lecture files."""
+    # isdecimal, not isdigit: isdigit accepts "²", which int() rejects with a bare ValueError.
+    # An en dash too: a range copied from a course outline is often written "1\u20135".
+    first, sep, last = text.strip().replace("\u2013", "-").partition("-")
+    if not first.isdecimal() or (sep and not last.isdecimal()):
+        raise argparse.ArgumentTypeError(
+            f"{text!r} is not a week range: write the first and last week, like 1-5, or one week"
+        )
+    start, end = int(first), int(last) if sep else int(first)
+    if start > end:
+        raise argparse.ArgumentTypeError(
+            f"{text!r} starts after it ends: write the earlier week first, {end}-{start}"
+        )
+    return start, end
+
+
+def page_count(text: str) -> int:
+    if not text.isdecimal() or int(text) < 1:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number of pages: use 1 or more")
+    return int(text)
+
+
+def read_marks_in_weeks(
+    conn: sqlite3.Connection, config: Config, code: str, course_id: int, weeks: tuple[int, int]
+) -> None:
+    """Store the reader's marks on the maps of these weeks, as ``render`` does before it
+    writes; say what could not be read."""
+    first, last = weeks
+    folder = config.output_dir / code
+    for transcript_id, week, seq, _ in mapped_lectures(conn, course_id):
+        if not first <= week <= last:
+            continue
+        mapped = map_of(conn, transcript_id)
+        assert mapped is not None
+        sections = sections_of(conn, transcript_id)
+        key = lecture_key(week, seq)
+        read_map_marks(conn, folder, code, transcript_id, key, mapped[0], sections)
+
+
+def run_cheatsheet(config: Config, code: str, weeks: tuple[int, int], pages: int) -> int:
+    """Write a course's cheat sheet for a range of weeks (ADR 0022). No LLM, run by hand only.
+
+    The marks on these weeks' maps are read first and stored, as ``render`` does: a level
+    corrected on a map counts even before the next render (ADR 0022, decision 3).
+    """
+    print(CHEATSHEET_REMINDER)
+    first, last = weeks
+    # Codes are unique ignoring case (config), as inbox folders are matched.
+    course = next((c for c in config.courses if c.code.casefold() == code.casefold()), None)
+    if course is None:
+        known = ", ".join(c.code for c in config.courses) or "none"
+        print(
+            f"Course {code!r} is not in the config (courses: {known}). Use a course code from"
+            " [[courses]] in the config.",
+            file=sys.stderr,
+        )
+        return EXIT_CONFIG
+    code = course.code
+    path = config.db_path
+    if not path.is_file():
+        print(
+            f"No database yet at {path}: there are no maps to make a cheat sheet from."
+            " `course-triage run` makes them.",
+            file=sys.stderr,
+        )
+        return EXIT_FAILED
+    conn = connect(path)  # a database it cannot use raises StoreError, which main reports
+    try:
+        course_id = course_id_of(conn, course.code, course.term)
+        mapped = [] if course_id is None else mapped_lecture_languages(conn, course_id)
+        chosen = [m for m in mapped if first <= m[0] <= last]
+        if course_id is None or not chosen:
+            have = sorted({m[0] for m in mapped})
+            print(
+                f"No lecture maps for {code} in weeks {first}-{last}"
+                + (f"; weeks with maps: {', '.join(map(str, have))}" if have else "")
+                + ". Choose weeks that have maps (`course-triage status` lists them).",
+                file=sys.stderr,
+            )
+            return EXIT_FAILED
+        read_marks_in_weeks(conn, config, code, course_id, weeks)
+        points = sheet_points(conn, course_id, first, last)
+    except sqlite3.Error as exc:
+        text = (
+            damaged_text(path, exc) if damaged(exc) else f"Cannot read the database {path}: {exc}"
+        )
+        print(text + ".", file=sys.stderr)
+        return EXIT_FAILED
+    finally:
+        conn.close()
+    try:
+        sheet = build_sheet(points, pages)
+    except SheetOverflow as exc:
+        print(
+            f"The cheat sheet does not fit: {exc}. No 🔴 point is dropped: choose fewer weeks"
+            f" (--weeks) or more pages (--pages {pages + 1}).",
+            file=sys.stderr,
+        )
+        return EXIT_FAILED
+    # A lecture keeps the language it was segmented in (ADR 0023); a sheet mixing languages
+    # uses the configured one for its fixed text.
+    languages = {m[2] for m in chosen}
+    language = languages.pop() if len(languages) == 1 else config.language
+    out = config.output_dir / code / sheet_name(first, last)
+    try:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        tmp = out.with_suffix(".tmp")
+        tmp.write_text(render_sheet(sheet, code, first, last, language), encoding="utf-8")
+        tmp.replace(out)
+    except OSError as exc:
+        print(
+            f"Cannot write the cheat sheet to {out}. {output_problem(exc, config.output_dir)}",
+            file=sys.stderr,
+        )
+        return EXIT_FAILED
+    lay = sheet.layout
+    print(
+        f"Layout: {lay.font_pt:g}pt, {lay.columns} columns, {lay.margin_mm:g}mm margins,"
+        f" {pages} page(s); about {sheet.used} of {sheet.room} characters."
+    )
+    if sheet.no_level:
+        placed = {f"{b.lecture} #{e.idx + 1}" for b in sheet.blocks for e in b.entries}
+        on = [p for p in sheet.no_level if p in placed]
+        off = [p for p in sheet.no_level if p not in placed]
+        print(
+            "No § to take a level from (counted as 🟡, 🫥 left off):"
+            + (f" on the sheet {', '.join(on)}" if on else "")
+            + (";" if on and off else "")
+            + (f" not on it {', '.join(off)}" if off else "")
+        )
+    if sheet.left_out:
+        print("🟡 left out for room: " + ", ".join(f"{key} {n}" for key, n in sheet.left_out))
+    print("Levels include the corrections marked on the maps.")
+    print(f"Wrote {out}: open it in a browser and print, or save as PDF.")
     return EXIT_OK
 
 
@@ -1219,6 +1390,21 @@ def build_parser() -> argparse.ArgumentParser:
         "status", help="how far each lecture got, the latest runs and this month's spend"
     )
     sub.add_parser("render", help="write maps, notes and the index as markdown (no LLM)")
+    cheatsheet = sub.add_parser(
+        "cheatsheet",
+        help="print-ready cheat sheet from the 📌 key points of some weeks (no LLM, ADR 0022)",
+    )
+    cheatsheet.add_argument("course", metavar="COURSE", help="a course code from the config")
+    cheatsheet.add_argument(
+        "--weeks",
+        type=week_range,
+        required=True,
+        metavar="FIRST-LAST",
+        help="the weeks the exam covers, like 1-5 (or one week, like 3)",
+    )
+    cheatsheet.add_argument(
+        "--pages", type=page_count, default=2, help="pages the exam allows (default: 2)"
+    )
     sub.add_parser(
         "eval", help="checks and hit rates against your marks on the maps (no LLM, local only)"
     )
@@ -1346,6 +1532,8 @@ def dispatch(args: argparse.Namespace, config: Config) -> int:
         return EXIT_OK if status(config) else EXIT_CONFIG
     if args.command == "render":
         return run_render(config)
+    if args.command == "cheatsheet":
+        return run_cheatsheet(config, args.course, args.weeks, args.pages)
     if args.command == "eval":
         return run_eval(config)
     if args.command == "schedule":

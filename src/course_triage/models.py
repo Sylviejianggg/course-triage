@@ -243,3 +243,19 @@ class RowMarks:
     examined: bool
     assessment: str
     other: str = ""  # text before 📝 that is not a mark: a rewrite drops it
+
+
+@dataclass(frozen=True, slots=True)
+class SheetPoint:
+    """A 📌 key point as the cheat sheet sees it (ADR 0022): which lecture it is from, and the
+    kind and level of its §. ``section_kind`` is None when the point names no § or a § that
+    does not exist; ``level`` is the corrected one (ADR 0018), None when the § has no map row."""
+
+    week: int
+    seq: int
+    idx: int  # its place among the lecture's 📌, from 0
+    kind: str  # one of KEY_POINT_KINDS
+    text: str
+    section: int | None
+    section_kind: str | None
+    level: str | None

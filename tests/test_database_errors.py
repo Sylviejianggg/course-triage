@@ -14,7 +14,7 @@ from course_triage.cli import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, main
 from course_triage.store import connect
 from course_triage.store.db import StoreError, latest_version
 
-COMMANDS = [["render"], ["status"], ["doctor"]]
+COMMANDS = [["render"], ["status"], ["cheatsheet", "COMP1234", "--weeks", "1"], ["doctor"]]
 
 
 @pytest.fixture
@@ -71,7 +71,11 @@ def test_a_file_that_is_not_a_database(
     assert "restore a backup" in output and "move it aside" in output
 
 
-@pytest.mark.parametrize("command", COMMANDS[1:], ids=lambda c: c[0])
+# Only the read-only commands: render and cheatsheet write, so they upgrade it.
+READ_ONLY = [c for c in COMMANDS if c[0] in ("status", "doctor")]
+
+
+@pytest.mark.parametrize("command", READ_ONLY, ids=lambda c: c[0])
 def test_an_older_database_names_the_command_that_upgrades_it(
     config: Path, command: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -1,4 +1,4 @@
-"""An output_dir that cannot be written: render says what is in the way.
+"""An output_dir that cannot be written: render and cheatsheet say what is in the way.
 
 Before, they printed the bare OS error ("[Errno 20] Not a directory: '.../DEMO1000'"), which
 names a folder the user never configured and does not say what to change.
@@ -12,7 +12,7 @@ import pytest
 
 from course_triage.cli import EXIT_FAILED, EXIT_OK, main, run_demo
 
-COMMANDS = [["render"]]
+COMMANDS = [["render"], ["cheatsheet", "DEMO1000", "--weeks", "1-5"]]
 
 
 @pytest.fixture(scope="module")
