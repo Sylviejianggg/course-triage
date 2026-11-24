@@ -471,6 +471,7 @@ def run_llm_command(
         endpoint=endpoint,
         anthropic_client=anthropic_client,
         openai_client=openai_client,
+        monthly_budget_usd=config.monthly_budget_usd,
     )
     status, error, code = RunStatus.SUCCEEDED, None, EXIT_OK
     try:
@@ -979,19 +980,19 @@ def llm_estimate(llm: LlmSettings) -> str:
     return "not measured for these models"
 
 
-def question(text: str, ask: str, llm: LlmSettings, **fields: object) -> str:
+def question(text: str, ask: str, llm: LlmSettings, budget: float, **fields: object) -> str:
     """A question before spending: says where the lectures go and what it may cost."""
     body = text.format(
         destination=llm_destination(llm),
         estimate=llm_estimate(llm),
-        budget=DEFAULT_MONTHLY_BUDGET_USD,
+        budget=budget,
         **fields,
     )
     return textwrap.fill(body, width=88) + f"\n{ask} [y/N] "
 
 
-def spend_question(llm: LlmSettings) -> str:
-    return question(SPEND_QUESTION, "Allow scheduled runs to call the API?", llm)
+def spend_question(llm: LlmSettings, budget: float = DEFAULT_MONTHLY_BUDGET_USD) -> str:
+    return question(SPEND_QUESTION, "Allow scheduled runs to call the API?", llm, budget)
 
 
 def run_schedule(
@@ -1049,7 +1050,8 @@ def run_schedule(
             print("Pass --allow-llm or --no-llm: there is no terminal to ask on.", file=sys.stderr)
             return EXIT_CONFIG
         print(f"Scheduled runs: {len(runs)} a week.")
-        llm = ask(spend_question(config.llm)).strip().lower() in ("y", "yes")
+        answer = ask(spend_question(config.llm, config.monthly_budget_usd))
+        llm = answer.strip().lower() in ("y", "yes")
     spec = agent(config, config_path, env_path, llm=llm)
     try:
         path = install(spec, agents_dir, launchctl)
@@ -1128,6 +1130,7 @@ def offer_to_generate(
             GENERATE_QUESTION,
             "Generate them now?",
             config.llm,
+            config.monthly_budget_usd,
             n=n,
             s="s" * (n > 1),
             verb="" if n > 1 else "s",

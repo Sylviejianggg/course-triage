@@ -27,6 +27,11 @@ data_dir = "data"
 # Downloads/course-triage, so point this there if you use it (ADR 0020).
 # inbox_dir = "~/Downloads/course-triage"
 
+# The most the LLM steps may spend live in a calendar month (UTC), in US dollars, with any
+# provider (default: 30). Once this month's spend reaches it, live calls stop; replays still run.
+# Set a limit in your provider's console too (ADR 0006).
+# monthly_budget_usd = 30
+
 # Which LLM writes the sections, maps and notes (ADR 0025). Without this table: Claude, with
 # claude-sonnet-5-5 for every step and ANTHROPIC_API_KEY from .env. Any OpenAI-compatible API also
 # runs, but only models that passed the DEMO evaluation are supported; others are experimental.

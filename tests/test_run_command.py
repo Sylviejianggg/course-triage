@@ -32,8 +32,9 @@ from course_triage.demo.build import (
 )
 from course_triage.models import Section
 from course_triage.pipelines.segment import SegmentationOut
-from course_triage.store import connect, transaction
+from course_triage.store import connect, transaction, utc_now
 from course_triage.store.courses import ensure_course
+from course_triage.store.llm_calls import LlmCall, add_llm_call
 from course_triage.store.sections import add_sections, unsegmented_transcripts
 from tests.llm.fake_anthropic import FakeAnthropic, Reply
 from tests.pipelines.test_segment import reference
@@ -110,6 +111,35 @@ def test_a_rejected_key_stops_the_run(config: Config, tmp_path: Path) -> None:
     assert code == EXIT_LOGIN_EXPIRED
     assert [c for c, _ in commands(empty)] == ["sync", "segment"]  # no map, notes or render
     assert heard == [RUN_NOTICES[EXIT_LOGIN_EXPIRED]]
+
+
+def spent_live(config: Config, cost: float) -> None:
+    conn = connect(config.db_path)
+    with transaction(conn):
+        call = LlmCall(None, "segment", "m", "m", "live", "0" * 64, "end_turn", 0, 0, 0, 0, cost,
+                       utc_now(), 0)  # fmt: skip
+        add_llm_call(conn, call)
+    conn.close()
+
+
+def test_the_configured_monthly_budget_stops_live_calls(config: Config, tmp_path: Path) -> None:
+    # $1 already spent live this month: under the default $30, over a configured $0.50.
+    empty = replace(config, cassettes=tmp_path / "none")
+    assert run_sync(empty, {}) == EXIT_OK
+    spent_live(empty, 1.0)
+
+    fake = FakeAnthropic([Reply("not a segmentation")])
+    tight = replace(empty, monthly_budget_usd=0.5)
+    assert run_segment(tight, {}, mode="record", anthropic_client=fake.client()) == EXIT_FAILED
+    assert fake.requests == []  # stopped before sending anything
+    conn = sqlite3.connect(empty.db_path)
+    (error,) = conn.execute("SELECT error FROM run ORDER BY id DESC LIMIT 1").fetchone()
+    conn.close()
+    assert "the budget is $0.50" in error
+
+    # The default lets the same calls through (they fail on the fake's replies instead).
+    assert run_segment(empty, {}, mode="record", anthropic_client=fake.client()) == EXIT_FAILED
+    assert fake.requests
 
 
 def test_a_configuration_error_stops_the_run(config: Config) -> None:

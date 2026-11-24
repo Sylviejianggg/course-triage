@@ -5,6 +5,7 @@ config.example.toml with the fake DEMO1000 course (ADR 0008).
 """
 
 import difflib
+import math
 import os
 import re
 import tomllib
@@ -13,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from course_triage.llm.client import DEFAULT_MONTHLY_BUDGET_USD
 from course_triage.llm.providers import (
     ANTHROPIC,
     KEY_NAMES,
@@ -111,6 +113,8 @@ class Config:
     language: str = DEFAULT_LANGUAGE  # of new lectures and the index (ADR 0023)
     links: str = DEFAULT_LINKS  # how links point at headings; the demo uses "github" (ADR 0024)
     llm: LlmSettings = field(default_factory=LlmSettings)  # the demo always uses the default
+    # Live LLM spend a calendar month (UTC) may reach in this data_dir (ADR 0006); any provider.
+    monthly_budget_usd: float = DEFAULT_MONTHLY_BUDGET_USD
 
     @property
     def output_dir(self) -> Path:
@@ -339,6 +343,13 @@ def parse_config(raw: Mapping[str, Any], base_dir: Path) -> Config:
     links = raw.get("links", DEFAULT_LINKS)
     if links not in LINK_STYLES:
         raise ConfigError(f"links must be one of {', '.join(map(repr, LINK_STYLES))}")
+    budget = raw.get("monthly_budget_usd", DEFAULT_MONTHLY_BUDGET_USD)
+    if (
+        not isinstance(budget, int | float)
+        or isinstance(budget, bool)
+        or not 0 < budget < math.inf  # TOML has nan and inf
+    ):
+        raise ConfigError("monthly_budget_usd must be a positive number of US dollars, e.g. 60")
     if unknown := unknown_settings(raw):
         # A misspelled key (output-dir) used to be ignored, so output went to the default place.
         verb = "is not a setting" if len(unknown) == 1 else "are not settings"
@@ -351,6 +362,7 @@ def parse_config(raw: Mapping[str, Any], base_dir: Path) -> Config:
         language=language,
         links=links,
         llm=parse_llm(raw.get("llm")),
+        monthly_budget_usd=float(budget),
         inbox=None if inbox is None else _resolve(Path(inbox).expanduser(), base_dir),
         data_dir=data_dir if data_dir.is_absolute() else base_dir / data_dir,
         courses=tuple(courses),
@@ -392,6 +404,7 @@ _SETTINGS: dict[str, tuple[str, ...]] = {
         "language",
         "links",
         "inbox_dir",
+        "monthly_budget_usd",
         "llm",
         "ed",
         "courses",

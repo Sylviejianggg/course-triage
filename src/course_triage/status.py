@@ -10,7 +10,6 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 from course_triage.config import Config
-from course_triage.llm.client import DEFAULT_MONTHLY_BUDGET_USD
 from course_triage.store.db import (
     connect_readonly,
     damaged,
@@ -103,7 +102,7 @@ def show_status(
             line += ": " + (error if len(error) <= ERROR_WIDTH else error[: ERROR_WIDTH - 1] + "…")
         out(line)
     spent = live_spend(conn, now.astimezone(UTC).strftime("%Y-%m"))
-    out(f"API spend this month: ${spent:.2f} of the ${DEFAULT_MONTHLY_BUDGET_USD:.2f} budget.")
+    out(f"API spend this month: ${spent:.2f} of the ${config.monthly_budget_usd:.2f} budget.")
     return any_waiting
 
 

@@ -100,7 +100,7 @@ A Claude Pro subscription does not include API use.
 | The offline demo | free |
 
 Course Triage records what every call cost and stops calling the API once $30 has been spent
-in a month. Set a limit in the Console as well; that one is enforced by Anthropic. Cheaper models and lower effort
+in a month; `monthly_budget_usd` in the config changes that. Set a limit in the Console as well; that one is enforced by Anthropic. Cheaper models and lower effort
 were tried and rejected: they marked fewer parts 🔴 (see [design §10](docs/01-设计.md)).
 
 ## Using it for your own courses

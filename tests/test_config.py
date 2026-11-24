@@ -84,6 +84,12 @@ def timetable(changes: dict[str, str]) -> dict:  # type: ignore[type-arg]
         ({"inbox_dir": 1}, "inbox_dir must be a path"),
         ({"language": "fr"}, "language must be one of 'en', 'zh'"),
         ({"links": "wiki"}, "links must be one of 'obsidian', 'github'"),
+        ({"monthly_budget_usd": 0}, "monthly_budget_usd must be a positive number"),
+        ({"monthly_budget_usd": -5}, "monthly_budget_usd must be a positive number"),
+        ({"monthly_budget_usd": "60"}, "monthly_budget_usd must be a positive number"),
+        ({"monthly_budget_usd": True}, "monthly_budget_usd must be a positive number"),
+        ({"monthly_budget_usd": float("inf")}, "monthly_budget_usd must be a positive number"),
+        ({"monthly_budget_usd": float("nan")}, "monthly_budget_usd must be a positive number"),
         (timetable({"day": "Wednesday"}), r"timetable\[0\]\.day must be one of Mon"),
         (timetable({"start": "2pm"}), r"timetable\[0\]\.start must be a 24-hour time"),
         (timetable({"end": "24:00"}), r"\.end must be a 24-hour time"),
@@ -100,6 +106,12 @@ def test_invalid_config_is_rejected(raw: dict, message: str) -> None:  # type: i
 
 
 TWO_A_WEEK = timetable({})["courses"][0]["timetable"] * 2
+
+
+def test_the_monthly_budget_defaults_to_30_and_may_be_changed() -> None:
+    assert parse_config({}, Path("/base")).monthly_budget_usd == 30.0
+    assert parse_config({"monthly_budget_usd": 60}, Path("/base")).monthly_budget_usd == 60.0
+    assert parse_config({"monthly_budget_usd": 12.5}, Path("/base")).monthly_budget_usd == 12.5
 
 
 @pytest.mark.parametrize(
@@ -421,6 +433,7 @@ def test_every_key_parse_config_reads_is_a_known_setting(tmp_path: Path) -> None
             "html": True,
             "language": "en",
             "links": "github",
+            "monthly_budget_usd": 60,
             "ed": Reads(seen, "ed", {"api_base": "https://ed.invalid/api", "min_interval_s": 1}),
             "courses": [course],
         },

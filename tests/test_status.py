@@ -84,6 +84,11 @@ def test_imported_but_not_generated(demo_config: Config) -> None:
     assert lines[-1].startswith("`course-triage run` generates what is waiting")
 
 
+def test_the_spend_line_gives_the_configured_budget(demo_config: Config) -> None:
+    _, lines = show(replace(demo_config, monthly_budget_usd=60.0))
+    assert "API spend this month: $0.00 of the $60.00 budget." in lines
+
+
 def test_mapped_lectures_wait_for_their_notes(demo_config: Config) -> None:
     mapped(demo_config)
     _, lines = show(demo_config)

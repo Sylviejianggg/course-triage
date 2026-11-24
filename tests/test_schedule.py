@@ -6,6 +6,7 @@ launchctl is faked and the agent goes to a temporary folder: no test touches the
 import plistlib
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -143,6 +144,13 @@ def test_install_asks_before_letting_runs_spend(
     assert schedule(config, tmp_path, "install", ask=ask) == EXIT_OK
     assert asked == [spend_question(config.llm)]
     assert ("--no-llm" not in args_of(tmp_path)) is llm
+
+
+def test_the_question_gives_the_configured_budget(config: Config, tmp_path: Path) -> None:
+    asked: list[str] = []
+    richer = replace(config, monthly_budget_usd=60.0)
+    assert schedule(richer, tmp_path, "install", ask=lambda q: asked.append(q) or "n") == EXIT_OK
+    assert "$60.00 a month" in " ".join(asked[0].split())
 
 
 def test_the_question_says_where_lectures_go_and_what_it_may_cost() -> None:
