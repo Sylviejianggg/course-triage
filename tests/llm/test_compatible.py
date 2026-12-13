@@ -129,7 +129,9 @@ def test_openrouter_only_passes_requests_to_providers_that_keep_no_data(
     assert "extra_body" not in params(request(), DEEPSEEK)
     fake = FakeOpenAI([Completion(ANSWER)])
     llm(conn, tmp_path, fake, endpoint=openrouter).call(request())
-    assert fake.body()["provider"] == {"data_collection": "deny"}  # in the body the API gets
+    # In the body the API gets. require_parameters: only providers that take every parameter
+    # sent, so the JSON schema is never dropped in silence by one that does not know it.
+    assert fake.body()["provider"] == {"data_collection": "deny", "require_parameters": True}
 
 
 def test_the_hash_names_the_service() -> None:
@@ -692,6 +694,27 @@ def test_no_openrouter_provider_under_the_data_policy_is_not_an_unknown_model(
     message = str(raised.value)
     assert "no such model" not in message
     assert "keeps no data" in message
+    assert "structured" not in message  # would not help: the data policy is the cause
+
+
+def test_no_openrouter_provider_for_the_parameters_says_which_ones(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """require_parameters: no provider takes everything sent. The schema or the effort is the
+    cause, and either can be left out."""
+    body = {
+        "error": {
+            "code": 404,
+            "message": "No endpoints found that can handle the requested parameters.",
+        }
+    }
+    fake = FakeOpenAI([Completion(None, status=404, error_body=body)])
+    with pytest.raises(LlmError) as raised:
+        llm(conn, tmp_path, fake, endpoint=OPENROUTER).call(request())
+    message = str(raised.value)
+    assert "no such model" not in message
+    assert 'structured = "prompt"' in message
+    assert "effort" in message
 
 
 @pytest.mark.parametrize(

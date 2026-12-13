@@ -45,7 +45,7 @@
    - 没评测过的都能跑，但每次运行提示"实验性"。DEMO 只是必要条件：要写"推荐"，还要用一节真实的课对比一次。
    - 不管用哪家，不靠 LLM 的兜底 `GRADED_CUES` 照样运行。
 10. **数据去向写进 README**：会发出去的内容，以及常用几家官方怎么说训练、保留和存储地点（附链接和查阅日期）。
-    Gemini 不要用免费层的 key（会用内容改进产品）；OpenRouter 的请求带 `data_collection: "deny"`；花钱前的提问写服务商名字和地址。
+    Gemini 不要用免费层的 key（会用内容改进产品）；OpenRouter 的请求带 `data_collection: "deny"` 和 `require_parameters: true`（后者 2026-12-13 加：只转给认得全部参数（schema、effort）的下游，免得 schema 被悄悄丢掉）；花钱前的提问写服务商名字和地址。
 
 ## 考虑过但不采用
 

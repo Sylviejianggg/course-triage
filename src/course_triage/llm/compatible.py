@@ -77,8 +77,10 @@ def params(request: "LlmRequest[Any]", endpoint: Endpoint) -> dict[str, Any]:
         params["reasoning_effort"] = request.effort  # values differ; the service may refuse
     if endpoint.provider == "openrouter":
         # OpenRouter passes requests on to other providers: only to those that keep no data
-        # and do not train on it (decision 11).
-        params["extra_body"] = {"provider": {"data_collection": "deny"}}
+        # and do not train on it (decision 11), and that take every parameter sent (the
+        # schema, an effort): one that does not know response_format would drop the schema in
+        # silence.
+        params["extra_body"] = {"provider": {"data_collection": "deny", "require_parameters": True}}
     return params
 
 
@@ -182,8 +184,10 @@ _TOO_LONG_CODES = ("1261",)
 _OUTPUT_LIMIT = re.compile(
     r"max_(completion_)?tokens\b.*\b(less than|at most|must be|exceed)", re.IGNORECASE
 )
-# OpenRouter, when no provider meets the routing asked for (data_collection = "deny").
-_NO_ROUTE = re.compile(r"data policy|routing requirements", re.IGNORECASE)
+# OpenRouter, when no provider meets the routing asked for: none that keeps no data
+# (data_collection), or none that takes every parameter sent (require_parameters).
+_NO_ROUTE_DATA = re.compile(r"data policy", re.IGNORECASE)
+_NO_ROUTE_PARAMETERS = re.compile(r"requested parameters|routing requirements", re.IGNORECASE)
 _NO_CREDIT_CODES = ("1113", "Arrearage")  # Alibaba sends an overdue account a 403
 _FREE_TIER_ONLY = "AllocationQuota.FreeTierOnly"  # Alibaba, set to stop at the free quota
 
@@ -244,10 +248,16 @@ def refused(purpose: str, endpoint: Endpoint, status: int, body: object, fallbac
             f" (this model's free quota is used up and {who} is set to stop there: turn off"
             " free-tier-only in its console to pay for more, or use another model)"
         )
-    elif _NO_ROUTE.search(said):
+    elif _NO_ROUTE_DATA.search(said):
         hint = (
             f" (no provider at {who} that keeps no data serves this model, and course-triage"
             " asks for one: choose another model)"
+        )
+    elif _NO_ROUTE_PARAMETERS.search(said):
+        hint = (
+            f" (no provider at {who} serves this model with every parameter course-triage"
+            ' sends: choose another model, set [llm] structured = "prompt" so that no schema is'
+            " sent, or run without an effort)"
         )
     elif status == 403:
         hint = (
