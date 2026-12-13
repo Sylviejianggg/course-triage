@@ -8,7 +8,7 @@ import pytest
 from course_triage.cli import EXIT_OK, run_all, run_eval
 from course_triage.config import Config, Course
 from course_triage.demo.build import cassette_dir, write_inbox
-from course_triage.evals.hits import Hits, LectureLabels, hits, render_hits
+from course_triage.evals.hits import BasisHits, Hits, LectureLabels, hits, render_hits
 from course_triage.models import GRADED_TITLE, Label, MapRow, Section
 
 # Five § of 10 s each: red, yellow, white, graded (always red), red.
@@ -21,8 +21,9 @@ SECTIONS = [
 ]
 
 
-def row(n: int, level: str) -> MapRow:
-    return MapRow(n, level, "inferred", None, "s", "this_row", None, (), "q", 0)
+def row(n: int, level: str, basis: str = "inferred") -> MapRow:
+    source = "exam" if basis == "past_exam" else None
+    return MapRow(n, level, basis, source, "s", "this_row", None, (), "q", 0)
 
 
 ROWS = [row(1, "red"), row(2, "yellow"), row(3, "white"), row(4, "red"), row(5, "red")]
@@ -73,14 +74,44 @@ def test_lectures_add_up() -> None:
     assert (h.lectures, h.examined, h.missed, h.total_ms) == (2, 2, 1, 100_000)
 
 
+def test_by_chance_counts_content_sections_only() -> None:
+    # Content §1, §2, §3, §5: half red. The graded §4 is red by rule, not by the model.
+    h = hits([lecture(Label(1, "examined"), Label(2, "examined"), Label(3, "examined"))])
+    assert h.by_chance == 1.5
+    assert hits([lecture()]).by_chance == 0  # nothing examined, nothing to miss
+    assert hits([]).by_chance is None  # nothing mapped: no share to draw at
+
+
+def test_by_basis() -> None:
+    rows = [
+        row(1, "red", "past_exam"),
+        row(2, "yellow", "past_exam"),
+        row(3, "white"),
+        row(4, "red", "lecturer_quote"),  # graded: not a content §, whatever its basis
+        row(5, "red", "lecturer_quote"),
+    ]
+    labels = [Label(2, "examined"), Label(4, "examined"), Label(5, "examined")]
+    h = hits([LectureLabels(SECTIONS, rows, labels)])
+    assert h.by_basis == (
+        BasisHits("lecturer_quote", 1, 1, 1, 0),
+        BasisHits("past_exam", 2, 1, 1, 1),
+        BasisHits("inferred", 1, 0, 0, 0),
+    )
+    assert (h.examined, h.missed) == (3, 1)  # the graded § still counts in the totals
+
+
 def test_render() -> None:
     lines = render_hits(hits([lecture(Label(2, "examined"), Label(5, "examined"))]))
     assert "| **Missed**: examined §, not 🔴 on the map (main) | 1/2 (50%) |" in lines
+    assert "| … by chance: 🔴 on 50% of content §, at random | 1.0/2 |" in lines
     assert "| **Time put off**: lecture time marked 🟡 or ⚪ | 40% |" in lines
     assert not any("raised" in line for line in lines)  # no corrections: no detail rows
-    empty = render_hits(Hits(0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+    assert lines[-1] == "| inferred | 4 | 2/4 (50%) | 2 | 1 |"
+    empty = render_hits(Hits(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ()))
+    assert "| … by chance: 🔴 at random | — |" in empty
     assert "| Severe misses: examined §, ⚪ on the map | 0/0 |" in empty
     assert "| **Time put off**: lecture time marked 🟡 or ⚪ | — |" in empty
+    assert empty[-1] == "| Your corrections | 0 |"  # no content §: no basis table
 
 
 # ---------------------------------------------------------------- the eval command

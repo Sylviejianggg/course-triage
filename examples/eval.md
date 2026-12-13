@@ -22,9 +22,16 @@ The maps' levels against the course's post-exam labels
 | Metric | Result |
 |---|---|
 | **Missed**: examined §, not 🔴 on the map (main) | 0/6 (0%) |
+| … by chance: 🔴 on 80% of content §, at random | 1.2/6 |
 | Severe misses: examined §, ⚪ on the map | 0/6 (0%) |
 | **Time put off**: lecture time marked 🟡 or ⚪ | 39% |
 | Your corrections | 0 |
+
+| Content § by basis | § | 🔴 | Examined | Missed |
+|---|---|---|---|---|
+| lecturer_quote | 5 | 3/5 (60%) | 3 | 0 |
+| past_exam | 4 | 4/4 (100%) | 2 | 0 |
+| practice_lab | 1 | 1/1 (100%) | 1 | 0 |
 
 ## Layer 3: against the answer keys
 
