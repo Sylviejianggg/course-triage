@@ -379,6 +379,7 @@ def test_an_exported_key_wins_for_every_provider_and_a_configured_name(
 def test_a_model_on_this_machine_costs_nothing_unless_the_config_says() -> None:
     assert parse_llm({"provider": "ollama"}).prices == Prices(0.0, 0.0, 0.0)
     assert parse_llm({"provider": "lmstudio"}).prices == Prices(0.0, 0.0, 0.0)
+    assert parse_llm({"provider": "llamacpp"}).prices == Prices(0.0, 0.0, 0.0)
     assert parse_llm({"provider": "deepseek"}).prices is None
     priced = parse_llm({"provider": "ollama", "prices": {"input": 0.1, "output": 0.2}})
     assert priced.prices == Prices(0.1, 0.1, 0.2)

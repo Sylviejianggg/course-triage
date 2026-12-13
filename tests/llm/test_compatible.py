@@ -291,6 +291,40 @@ def test_unusable_responses_are_recorded_but_not_saved(
     assert not (tmp_path / "cassettes").exists()  # nothing to replay
 
 
+@pytest.mark.parametrize(
+    ("finish_reason", "error", "message"),
+    [
+        ("sensitive", LlmRefused, r"the model declined \(sensitive\)"),
+        (
+            "model_context_window_exceeded",
+            LlmError,
+            r"the lecture is too long for the model's context window: choose a model",
+        ),
+    ],
+)
+def test_glms_own_finish_reasons_say_what_happened(
+    conn: sqlite3.Connection,
+    tmp_path: Path,
+    finish_reason: str,
+    error: type[LlmError],
+    message: str,
+) -> None:
+    """GLM ends a reply its safety check stopped with "sensitive", and one that ran past the
+    context window with "model_context_window_exceeded": a refusal and a lecture too long for
+    the model, not an unexplained ending."""
+    fake = FakeOpenAI([Completion(None, finish_reason=finish_reason)])
+    with pytest.raises(error, match=message):
+        llm(conn, tmp_path, fake).call(request())
+    assert len(calls(conn)) == 1 and not (tmp_path / "cassettes").exists()
+
+
+def test_eos_is_a_normal_end(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    """SiliconFlow lists "eos" beside "stop" as a finish reason: a finished answer, already paid
+    for, is used rather than thrown away."""
+    fake = FakeOpenAI([Completion(ANSWER, finish_reason="eos")])
+    assert llm(conn, tmp_path, fake).call(request()).output.level == "red"
+
+
 def test_a_prompt_the_service_only_partly_read_is_an_error(
     conn: sqlite3.Connection, tmp_path: Path
 ) -> None:
@@ -333,7 +367,269 @@ def test_a_bad_request_suggests_the_prompt_mode(conn: sqlite3.Connection, tmp_pa
         llm(conn, tmp_path, fake, endpoint=prompt_mode).call(request())
 
 
+# ---------------------------------------------------------------- a free tier running out
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "cause", "advice"),
+    [
+        (429, "Rate limit reached for requests", "too many requests", "wait a minute"),
+        (402, "Insufficient Balance", "out of credit", "top up"),
+        (404, "The model `nope-1` does not exist", "no such model", "--model"),
+        (400, "Model Not Exist", "no such model", "--model"),
+        (
+            400,
+            "This model's maximum context length is 65536 tokens",
+            "too long for the model's context window",
+            "longer context",
+        ),
+    ],
+)
+def test_a_refused_request_says_which_provider_why_and_what_to_do(
+    conn: sqlite3.Connection,
+    tmp_path: Path,
+    status: int,
+    body: str,
+    cause: str,
+    advice: str,
+) -> None:
+    """A free tier's rate limit, an empty balance, a model name the service does not know and a
+    lecture longer than the model's context each fail the call with the service's own words,
+    which service said it, what it means and what to do; nothing is billed or saved."""
+    fake = FakeOpenAI([Completion(body, status=status)])
+    with pytest.raises(LlmError) as raised:
+        llm(conn, tmp_path, fake).call(request())
+    message = str(raised.value)
+    assert message.startswith(f"map: deepseek (https://api.deepseek.com) API error {status}: ")
+    assert body in message and cause in message and advice in message
+    assert "Error code:" not in message  # the service's words, not the SDK's dump of its body
+    assert calls(conn) == [] and not (tmp_path / "cassettes").exists()
+
+
+GLM = replace(DEEPSEEK, provider="glm", base_url="https://api.z.ai/api/paas/v4")
+QWEN = replace(
+    DEEPSEEK, provider="qwen", base_url="https://dashscope.aliyuncs.com/compatible-mode/v1"
+)
+SILICONFLOW = replace(DEEPSEEK, provider="siliconflow", base_url="https://api.siliconflow.com/v1")
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "body", "said"),
+    [
+        (
+            GLM,
+            {"error": {"code": "1301", "message": "Content may be unsafe or sensitive."}},
+            "Content may be unsafe or sensitive. (code 1301)",
+        ),
+        (
+            QWEN,
+            {
+                "error": {
+                    "code": "data_inspection_failed",
+                    "message": "Input or output data may contain inappropriate content.",
+                    "type": "data_inspection_failed",
+                    "param": None,
+                }
+            },
+            "Input or output data may contain inappropriate content.",
+        ),
+        (
+            DEEPSEEK,
+            {"error": {"message": "Content Exists Risk", "type": "invalid_request_error"}},
+            "Content Exists Risk",
+        ),
+    ],
+    ids=["glm-1301", "qwen-data-inspection", "deepseek-content-risk"],
+)
+def test_a_request_the_content_check_stopped_is_a_refusal(
+    conn: sqlite3.Connection,
+    tmp_path: Path,
+    endpoint: Endpoint,
+    body: dict[str, object],
+    said: str,
+) -> None:
+    """GLM, Alibaba and DeepSeek answer a transcript their content check stops with a 400, not a
+    finish reason: it is a refusal, said as one, and not blamed on response_format."""
+    fake = FakeOpenAI([Completion(None, status=400, error_body=body)])
+    with pytest.raises(LlmRefused) as raised:
+        llm(conn, tmp_path, fake, endpoint=endpoint).call(request())
+    message = str(raised.value)
+    assert message.startswith(f"map: {endpoint.provider} ({endpoint.base_url}) API error 400: ")
+    assert said in message
+    assert "content check" in message and "response_format" not in message
+    assert calls(conn) == [] and not (tmp_path / "cassettes").exists()
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "status", "body", "cause", "advice"),
+    [
+        (
+            GLM,
+            400,
+            {"error": {"code": "1211", "message": "模型不存在"}},
+            "no such model",
+            "--model",
+        ),
+        (
+            SILICONFLOW,
+            400,
+            {"code": 20012, "message": "Model does not exist. Please check it carefully."},
+            "no such model",
+            "--model",
+        ),
+        (
+            GLM,
+            400,
+            {"error": {"code": "1261", "message": "Prompt 超长"}},
+            "too long for the model's context window",
+            "longer context",
+        ),
+        (
+            QWEN,
+            400,
+            {
+                "error": {
+                    "code": "InternalError.Algo.InvalidParameter",
+                    "message": "Range of input length should be [1, 98304]",
+                }
+            },
+            "too long for the model's context window",
+            "longer context",
+        ),
+        (
+            GLM,
+            429,
+            {
+                "error": {
+                    "code": "1113",
+                    "message": "Insufficient balance or no resource package. Please recharge.",
+                }
+            },
+            "out of credit",
+            "top up",
+        ),
+    ],
+    ids=["glm-1211", "siliconflow-20012", "glm-1261", "qwen-input-length", "glm-1113"],
+)
+def test_a_services_own_error_code_says_what_went_wrong(
+    conn: sqlite3.Connection,
+    tmp_path: Path,
+    endpoint: Endpoint,
+    status: int,
+    body: dict[str, object],
+    cause: str,
+    advice: str,
+) -> None:
+    """GLM's China site answers in Chinese and Alibaba in its own words, so the code tells an
+    unknown model, a lecture too long and an empty balance apart: GLM sends the last as a 429,
+    which "wait a minute" would not fix."""
+    fake = FakeOpenAI([Completion(None, status=status, error_body=body)])
+    with pytest.raises(LlmError) as raised:
+        llm(conn, tmp_path, fake, endpoint=endpoint).call(request())
+    message = str(raised.value)
+    assert message.startswith(f"map: {endpoint.provider} ({endpoint.base_url}) API error {status}")
+    assert cause in message and advice in message
+    assert "wait a minute" not in message
+    assert calls(conn) == [] and not (tmp_path / "cassettes").exists()
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "body", "cause", "advice"),
+    [
+        (
+            SILICONFLOW,
+            {"message": "Permission denied", "data": None},  # the FAQ gives no code or words
+            "not allowed",
+            "identity verification",
+        ),
+        (
+            QWEN,
+            {
+                "error": {
+                    "code": "Arrearage",
+                    "message": "Access denied, please make sure your account is in good standing.",
+                }
+            },
+            "out of credit",
+            "top up",
+        ),
+        (
+            QWEN,
+            {
+                "error": {
+                    "code": "AllocationQuota.FreeTierOnly",
+                    "message": "The free tier of the model has been exhausted.",
+                }
+            },
+            "free quota",
+            "free-tier-only",
+        ),
+    ],
+    ids=["siliconflow-verification", "qwen-arrearage", "qwen-free-tier-only"],
+)
+def test_a_forbidden_request_says_what_the_account_needs(
+    conn: sqlite3.Connection,
+    tmp_path: Path,
+    endpoint: Endpoint,
+    body: dict[str, object],
+    cause: str,
+    advice: str,
+) -> None:
+    """A 403 is about the account, not the request: SiliconFlow wants identity verification for
+    some models, Alibaba refuses an overdue account or one set to stop at the free tier."""
+    fake = FakeOpenAI([Completion(None, status=403, error_body=body)])
+    with pytest.raises(LlmError) as raised:
+        llm(conn, tmp_path, fake, endpoint=endpoint).call(request())
+    message = str(raised.value)
+    assert message.startswith(f"map: {endpoint.provider} ({endpoint.base_url}) API error 403")
+    assert cause in message and advice in message
+    assert calls(conn) == [] and not (tmp_path / "cassettes").exists()
+
+
+OPENROUTER = replace(DEEPSEEK, provider="openrouter", base_url="https://openrouter.ai/api/v1")
+FREE_MODELS_PER_DAY = {"code": 429, "message": "Rate limit exceeded: free-models-per-day"}
+
+
+@pytest.mark.parametrize(
+    "completion",
+    [
+        Completion(None, error=FREE_MODELS_PER_DAY, usage=False),
+        Completion(None, error=FREE_MODELS_PER_DAY),
+        Completion('{"level": "re', finish_reason="error", choice_error=FREE_MODELS_PER_DAY),
+    ],
+    ids=["no-choices-no-usage", "no-choices", "in-the-choice"],
+)
+def test_an_error_reported_with_status_200_is_the_services_error(
+    conn: sqlite3.Connection, tmp_path: Path, completion: Completion
+) -> None:
+    """OpenRouter answers 200 when a request fails after the headers went out, with the error in
+    the body: what went wrong is in the service's own words, not "no token usage" or "ended
+    with 'error'", and nothing is saved."""
+    with pytest.raises(LlmError) as raised:
+        llm(conn, tmp_path, FakeOpenAI([completion]), endpoint=OPENROUTER).call(request())
+    message = str(raised.value)
+    assert message.startswith("map: openrouter (https://openrouter.ai/api/v1) ")
+    assert "Rate limit exceeded: free-models-per-day" in message
+    assert "wait a minute" in message
+    assert not (tmp_path / "cassettes").exists()
+
+
 # ---------------------------------------------------------------- keys
+
+
+def test_a_rejected_key_may_belong_to_another_site(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """SiliconFlow's .cn and .com, GLM's bigmodel.cn and z.ai and each Alibaba region issue their
+    own keys: a valid key sent to the other site is rejected, so the error says where it went."""
+    fake = FakeOpenAI([Completion(None, status=401, error_body={"message": "Invalid token"})])
+    with pytest.raises(LlmAuthError) as raised:
+        llm(conn, tmp_path, fake, endpoint=SILICONFLOW).call(request())
+    message = str(raised.value)
+    assert "siliconflow (https://api.siliconflow.com/v1)" in message
+    assert "another site or region" in message and "base_url" in message
+    assert "DEEPSEEK_API_KEY" in message  # the fixture's key variable
+    assert calls(conn) == []
 
 
 def test_a_missing_key_names_its_variable(conn: sqlite3.Connection, tmp_path: Path) -> None:
@@ -353,3 +649,74 @@ def test_the_client_goes_to_the_configured_address(
     ollama = Endpoint("ollama", "http://localhost:11434/v1", None, "prompt", Prices(0, 0, 0))
     local = LlmClient(conn, mode="auto", cassette_dir=tmp_path, endpoint=ollama)._openai(ollama)
     assert str(local.base_url).rstrip("/") == "http://localhost:11434/v1"
+
+
+GROQ = replace(DEEPSEEK, provider="groq", base_url="https://api.groq.com/openai/v1")
+
+
+def test_an_output_limit_above_the_models_is_not_blamed_on_the_lecture(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """The words a service uses for an output cap ("max_tokens", "context_window") are not a
+    transcript too long: a longer-context model would not help."""
+    body = {
+        "error": {
+            "message": "max_tokens must be less than or equal to 8192, the maximum value for"
+            " max_tokens is less than the context_window for this model",
+            "type": "invalid_request_error",
+        }
+    }
+    fake = FakeOpenAI([Completion(None, status=400, error_body=body)])
+    with pytest.raises(LlmError) as raised:
+        llm(conn, tmp_path, fake, endpoint=GROQ).call(request())
+    message = str(raised.value)
+    assert "longer context" not in message
+    assert "output limit" in message
+
+
+def test_no_openrouter_provider_under_the_data_policy_is_not_an_unknown_model(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """course-triage asks OpenRouter for providers that keep no data; when none serves the
+    model, the model name is right and changing it in the config would not help."""
+    body = {
+        "error": {
+            "code": 404,
+            "message": "No endpoints found matching your data policy (Free model publication)."
+            " Configure: https://openrouter.ai/settings/privacy",
+        }
+    }
+    fake = FakeOpenAI([Completion(None, status=404, error_body=body)])
+    with pytest.raises(LlmError) as raised:
+        llm(conn, tmp_path, fake, endpoint=OPENROUTER).call(request())
+    message = str(raised.value)
+    assert "no such model" not in message
+    assert "keeps no data" in message
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {
+            "reasons": ["violence"],
+            "flagged_input": "...",
+            "provider_name": "X",
+            "model_slug": "m",
+        },
+        {"error_type": "content_policy_violation", "provider_name": "X"},
+        {"error_type": "refusal"},
+    ],
+    ids=["moderation", "content-policy", "refusal"],
+)
+def test_an_openrouter_moderation_block_is_a_refusal(
+    conn: sqlite3.Connection, tmp_path: Path, metadata: dict[str, object]
+) -> None:
+    """OpenRouter sends a flagged input as a 403 (its error docs): the lecture was refused, the
+    account is fine."""
+    body = {"error": {"code": 403, "message": "Your input was flagged", "metadata": metadata}}
+    fake = FakeOpenAI([Completion(None, status=403, error_body=body)])
+    with pytest.raises(LlmRefused) as raised:
+        llm(conn, tmp_path, fake, endpoint=OPENROUTER).call(request())
+    message = str(raised.value)
+    assert "content check" in message
+    assert "identity verification" not in message

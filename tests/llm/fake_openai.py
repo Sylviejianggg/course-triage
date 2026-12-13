@@ -22,22 +22,32 @@ class Completion:
     prompt_tokens_details: dict[str, Any] | None = None
     usage_extra: dict[str, Any] = field(default_factory=dict)  # e.g. DeepSeek's cache fields
     status: int = 200  # anything else: an API error response of that status
+    # That response's body as the service writes it; None: OpenAI's, with text as the message.
+    error_body: dict[str, Any] | None = None
+    # An error the service reports with status 200 (OpenRouter, when it fails after sending
+    # the headers): a top-level one replaces the choices; a choice's own sits in the choice.
+    error: dict[str, Any] | None = None
+    choice_error: dict[str, Any] | None = None
 
 
 def _body(c: Completion) -> dict[str, Any]:
+    choice: dict[str, Any] = {
+        "index": 0,
+        "finish_reason": c.finish_reason,
+        "message": {"role": "assistant", "content": c.text, "refusal": c.refusal},
+    }
+    if c.choice_error is not None:
+        choice["error"] = c.choice_error
     body: dict[str, Any] = {
         "id": "chatcmpl-fake",
         "object": "chat.completion",
         "created": 0,
         "model": c.model,
-        "choices": [
-            {
-                "index": 0,
-                "finish_reason": c.finish_reason,
-                "message": {"role": "assistant", "content": c.text, "refusal": c.refusal},
-            }
-        ],
     }
+    if c.error is not None:
+        body["error"] = c.error
+    else:
+        body["choices"] = [choice]
     if c.usage:
         usage: dict[str, Any] = {
             "prompt_tokens": c.prompt_tokens,
@@ -65,9 +75,8 @@ class FakeOpenAI:
         else:
             c = self.completions.pop(0)
         if c.status != 200:
-            return httpx2.Response(
-                c.status, json={"error": {"message": c.text, "type": "error", "code": None}}
-            )
+            body = c.error_body or {"error": {"message": c.text, "type": "error", "code": None}}
+            return httpx2.Response(c.status, json=body)
         return httpx2.Response(200, json=_body(c))
 
     def client(self, base_url: str = "https://api.example.com/v1") -> openai.OpenAI:

@@ -36,15 +36,19 @@ data_dir = "data"
 # claude-sonnet-5-5 for every step and ANTHROPIC_API_KEY from .env. Any OpenAI-compatible API also
 # runs, but only models that passed the DEMO evaluation are supported; others are experimental.
 # Presets: openai, deepseek, qwen, qwen-intl, kimi, glm, doubao, minimax, siliconflow, gemini,
-# xai, mistral, openrouter, ollama, lmstudio; or "custom" with base_url filled in.
+# xai, mistral, openrouter, groq, cerebras, together, ollama, lmstudio, llamacpp; or "custom"
+# with base_url filled in.
 # [llm]
 # provider = "deepseek"                # its key is read from DEEPSEEK_API_KEY in .env
 # models = { segment = "deepseek-v4-pro", map = "deepseek-v4-pro", notes = "deepseek-v4-pro" }
 # base_url = "https://example.com/v1"  # required for qwen, qwen-intl and custom
+#   glm and siliconflow default to their international sites; a China-site key needs
+#   https://open.bigmodel.cn/api/paas/v4 (glm) or https://api.siliconflow.cn/v1 (siliconflow)
 # api_key_env = "LLM_API_KEY"          # the .env variable holding the key
 # structured = "json_object"           # json_schema | json_object | prompt
-# prices = { input = 0.30, cached_input = 0.006, output = 1.20 }   # USD per million tokens
-#   needed for every model that has not passed the evaluation; ollama and lmstudio default to 0
+# prices = { input = 1.32, cached_input = 0.044, output = 3.96 }   # USD per million tokens
+#   needed for every model that has not passed the evaluation; ollama, lmstudio and llamacpp
+#   default to 0
 
 [ed]
 api_base = "https://edstem.org/api"

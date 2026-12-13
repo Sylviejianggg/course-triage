@@ -431,6 +431,38 @@ def test_a_step_on_another_provider(
     assert len(list((config.cassette_dir / "deepseek").glob("*.json"))) == 2
 
 
+def test_a_spent_free_tier_fails_the_run_and_saves_nothing(
+    demo_config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A free tier that runs out mid-run (429 on every call) leaves no half map: each lecture
+    says which provider refused it and what to do, and the run is recorded as failed."""
+    llm = parse_llm(
+        {
+            "provider": "deepseek",
+            "models": {"segment": "deepseek-v4-pro", "map": "deepseek-v4-pro"},
+            "prices": {"input": 0.5, "output": 2.0},
+        }
+    )
+    config = replace(demo_config, llm=llm)
+    env = {"DEEPSEEK_API_KEY": "fake"}
+    fake = FakeOpenAI([Completion(json.dumps(reference(k).model_dump())) for k in ("w1l1", "w1l2")])
+    assert run_segment(config, env, mode="auto", openai_client=fake.client()) == EXIT_OK
+    capsys.readouterr()
+
+    limited = FakeOpenAI([Completion("Rate limit reached", status=429)] * 2)
+    assert run_map(config, env, mode="auto", openai_client=limited.client()) == EXIT_FAILED
+    err = capsys.readouterr().err
+    for lecture in ("w1l1", "w1l2"):
+        assert f"DEMO1000 {lecture}: map: deepseek (https://api.deepseek.com) API error 429" in err
+    assert err.count("wait a minute and run again") == 2
+    assert runs(config)[-1] == ("failed", "failed: DEMO1000 w1l1, DEMO1000 w1l2")
+    conn = sqlite3.connect(config.db_path)
+    maps = conn.execute("SELECT count(*) FROM lecture_map").fetchone()[0]
+    billed = conn.execute("SELECT count(*) FROM llm_call WHERE purpose = 'map'").fetchone()[0]
+    conn.close()
+    assert (maps, billed) == (0, 0)
+
+
 def test_provider_on_the_command_line(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     config_file = tmp_path / "config.toml"
     config_file.write_text('data_dir = "data"\n', encoding="utf-8")

@@ -8,6 +8,7 @@ import pytest
 from course_triage.config import SECRET_NAMES, load_env
 from course_triage.llm.providers import (
     ANTHROPIC,
+    CUSTOM,
     KEY_NAMES,
     PRESETS,
     PROVIDERS,
@@ -35,7 +36,7 @@ def test_claude_is_not_a_preset_but_a_provider() -> None:
 
 def test_only_models_on_this_machine_go_without_a_key() -> None:
     keyless = {name for name, p in PRESETS.items() if p.key_env is None}
-    assert keyless == {"ollama", "lmstudio"}
+    assert keyless == {"ollama", "lmstudio", "llamacpp"}
     assert all(PRESETS[name].base_url.startswith("http://localhost") for name in keyless)  # type: ignore[union-attr]
 
 
@@ -65,6 +66,16 @@ def test_https_or_this_machine(url: str) -> None:
 def test_other_addresses_are_refused(url: str, message: str) -> None:
     problem = base_url_problem(url)
     assert problem is not None and message in problem
+
+
+def test_config_example_lists_every_preset() -> None:
+    """The comment users read to pick a provider names every preset and nothing else."""
+    example = Path(__file__).parents[2] / "config.example.toml"
+    text = example.read_text(encoding="utf-8")
+    listing = re.search(r"^# Presets: (.*?);", text, re.MULTILINE | re.DOTALL)
+    assert listing is not None
+    named = re.split(r",\s*(?:#\s*)?", listing.group(1).strip())
+    assert named == [name for name in PRESETS if name != CUSTOM]
 
 
 def test_env_example_lists_every_key_empty(monkeypatch: pytest.MonkeyPatch) -> None:

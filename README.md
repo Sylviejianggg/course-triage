@@ -178,15 +178,18 @@ read them before you send course materials:
 | OpenAI | [No, unless you opt in](https://developers.openai.com/api/docs/guides/your-data) | Abuse-monitoring logs up to 30 days | Regional options on request |
 | DeepSeek | [Its privacy policy](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html) lists training its models; it gives a right to opt out, but no API setting | As long as you have an account | China |
 | Google Gemini | [Paid: no. Free: yes, and people may read it](https://aistudio.google.com/docs/terms). **Do not use a free key.** | Paid: logged for a limited time, for abuse | Any country Google has facilities in |
-| OpenRouter | Passes each request to another provider. Course Triage asks it to use only [providers that do not collect data](https://openrouter.ai/docs/features/provider-routing) | Its own logging: not stated | Depends on the provider |
-| Ollama, LM Studio | Stays on your Mac, except Ollama's `-cloud` models, which run on Ollama's servers | | |
+| OpenRouter | Passes each request to another provider. Course Triage asks it to use only [providers that do not collect data](https://openrouter.ai/docs/features/provider-routing) | Its own: [prompts and responses not logged by default](https://openrouter.ai/docs/faq), only metadata such as model and token counts (read 2026-11-21) | Depends on the provider |
+| Groq | [No, unless you allow it](https://console.groq.com/docs/legal/services-agreement) (read 2026-11-21) | [Not kept by default](https://console.groq.com/docs/your-data); inputs and outputs logged up to 30 days only to fix errors or look into abuse, which you can turn off in Data Controls (read 2026-11-21) | Kept data: the United States |
+| Cerebras | [No](https://www.cerebras.ai/terms-of-service) (read 2026-11-21) | [Inputs and outputs not kept](https://www.cerebras.ai/privacy-policy) (policy dated 2024-08-27, read 2026-11-21) | The United States and other countries |
+| Together | [Only if you opt in](https://docs.together.ai/docs/privacy-and-security), but by default it **stores your prompts and responses** and may use them to improve its products (read 2026-11-21) | No period stated; you can delete them. An organisation admin can turn storage off in its privacy settings (zero data retention). Some models pass your prompts and responses on to another provider, under that provider's own policy | Not stated |
+| Ollama, LM Studio, llama.cpp | Stays on your Mac, except Ollama's `-cloud` models, which run on Ollama's servers | | |
 
 For any other provider, read its terms first.
 
 ## Other LLM providers (experimental)
 
 Claude is the only tested option. Any API that speaks OpenAI's Chat Completions also runs, and a
-model on your Mac through Ollama or LM Studio; see [Other LLM providers](docs/other-providers.md).
+model on your Mac through Ollama, LM Studio or llama.cpp; see [Other LLM providers](docs/other-providers.md).
 
 ## Reading the output
 

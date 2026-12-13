@@ -290,20 +290,20 @@ class LlmClient:
         try:
             completion = self._openai(endpoint).chat.completions.create(**params)
         except openai.AuthenticationError as exc:
+            # Sites and regions of one service issue their own keys (SiliconFlow .cn / .com,
+            # GLM bigmodel.cn / z.ai, each Alibaba region): a good key at the other is refused.
             raise LlmAuthError(
-                f"the API rejected {endpoint.key_env} (expired or revoked?); put a new key in .env"
+                f"{endpoint.provider} ({endpoint.base_url}) rejected {endpoint.key_env}"
+                " (expired or revoked, or a key from another site or region of the service?);"
+                " put a new key in .env, or set [llm] base_url to the site that issued it"
             ) from exc
         except openai.APIStatusError as exc:
-            hint = ""
-            if exc.status_code == 400 and endpoint.structured != "prompt":
-                # A 400 can be anything (a transcript too long, say); only the message knows.
-                hint = (
-                    f" (if this is about response_format, {endpoint.provider} may not accept"
-                    f' structured = "{endpoint.structured}": set [llm] structured = "prompt")'
-                )
-            raise LlmError(
-                f"{request.purpose}: API error {exc.status_code}: {exc.message}{hint}"
-            ) from exc
+            said = compatible.refused(
+                request.purpose, endpoint, exc.status_code, exc.body, exc.message
+            )
+            if compatible.content_check(exc.status_code, exc.body):
+                raise LlmRefused(said) from exc
+            raise LlmError(said) from exc
         except openai.APIConnectionError as exc:
             raise LlmError(
                 f"{request.purpose}: could not reach {endpoint.base_url}: {exc}"
@@ -327,20 +327,27 @@ class LlmClient:
         }
         purpose = request.purpose
         failure: LlmError | None = None
-        if tokens is None:
+        if reply.error is not None:
+            failure = LlmError(compatible.reported(purpose, endpoint, reply.error))
+        elif tokens is None:
             failure = LlmError(
                 f"{purpose}: the service reported no token usage, so its cost cannot be "
                 "recorded or checked against the budget"
             )
         elif shortfall := compatible.input_shortfall(purpose, params, tokens.prompt):
             failure = LlmError(shortfall)
-        elif reply.refused or reply.finish_reason == "content_filter":
+        elif reply.refused or reply.finish_reason in compatible.DECLINED:
             failure = LlmRefused(f"{purpose}: the model declined ({reply.finish_reason})")
+        elif reply.finish_reason in compatible.OUTGREW:
+            failure = LlmError(
+                f"{purpose}: the response ended with {reply.finish_reason!r}: "
+                f"{compatible.TOO_LONG_ADVICE}"
+            )
         elif reply.finish_reason == "length":
             failure = LlmTruncated(
                 f"{purpose}: output cut off at max_completion_tokens={request.max_tokens}"
             )
-        elif reply.finish_reason != "stop":
+        elif reply.finish_reason not in compatible.FINISHED:
             failure = LlmError(f"{purpose}: the response ended with {reply.finish_reason!r}")
         elif not reply.text.strip():
             failure = LlmError(f"{purpose}: the response is empty")

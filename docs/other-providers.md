@@ -3,16 +3,23 @@
 Claude is the only tested option. Any API that speaks OpenAI's Chat Completions also runs: add an
 `[llm]` table to `config.local.toml` (see `config.example.toml`), put that provider's key in
 `.env`, and give its prices in US dollars per million tokens, converting prices listed in yuan
-yourself (a model on your Mac, through Ollama or LM Studio, needs neither key nor prices). There
-are presets for OpenAI, DeepSeek, Qwen, Kimi, GLM, Doubao, MiniMax, SiliconFlow, Gemini, xAI,
-Mistral, OpenRouter, Ollama and LM Studio, and `custom` takes any address. The presets' addresses
-can change; the provider's own documentation wins.
+yourself (a model on your Mac, through Ollama, LM Studio or llama.cpp, needs neither key nor
+prices). There are presets for OpenAI, DeepSeek, Qwen, Kimi, GLM, Doubao, MiniMax, SiliconFlow,
+Gemini, xAI, Mistral, OpenRouter, Groq, Cerebras, Together, Ollama, LM Studio and llama.cpp
+(`llamacpp`), and `custom` takes any address. The presets' addresses can change; the provider's
+own documentation wins.
+
+GLM and SiliconFlow each run a China site with its own accounts and keys, and the presets point
+at the international ones (`api.z.ai`, `api.siliconflow.com`). With a key from the China site,
+keep the preset and set its address: `base_url = "https://open.bigmodel.cn/api/paas/v4"` for GLM,
+`base_url = "https://api.siliconflow.cn/v1"` for SiliconFlow. A key used on the other site is
+rejected as invalid.
 
 ```toml
 [llm]
 provider = "deepseek"   # key from DEEPSEEK_API_KEY in .env
 models = { segment = "deepseek-v4-pro", map = "deepseek-v4-pro", notes = "deepseek-v4-pro" }
-prices = { input = 0.30, cached_input = 0.006, output = 1.20 }
+prices = { input = 1.32, cached_input = 0.044, output = 3.96 }   # peak-hour prices
 ```
 
 No other model has passed the [DEMO evaluation](../examples/eval.md) yet, so every run says it

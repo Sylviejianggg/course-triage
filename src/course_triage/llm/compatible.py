@@ -8,6 +8,7 @@ more output rejected, never worse output accepted.
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -103,6 +104,17 @@ class Tokens:
         return max(self.prompt - self.cached - self.cache_write, 0)
 
 
+# Finish reasons of a complete answer: SiliconFlow also says "eos" (end of sequence).
+FINISHED = ("stop", "eos")
+# Of an answer the service's safety check stopped: GLM says "sensitive".
+DECLINED = ("content_filter", "sensitive")
+# Of a prompt and answer that outgrew the context window (GLM).
+OUTGREW = ("model_context_window_exceeded",)
+TOO_LONG_ADVICE = (
+    "the lecture is too long for the model's context window: choose a model with a longer context"
+)
+
+
 @dataclass(frozen=True)
 class Reply:
     served_model: str
@@ -110,17 +122,25 @@ class Reply:
     refused: bool
     text: str
     tokens: Tokens | None  # None: the service reported no usage
+    # An error in a 200 response: OpenRouter fails that way once the headers went out, with
+    # the error at the top (no choices) or in the choice (finish_reason "error").
+    error: dict[str, Any] | None = None
 
 
 def read_reply(completion: "ChatCompletion", requested_model: str) -> Reply:
-    choice = completion.choices[0] if completion.choices else None
+    choices = getattr(completion, "choices", None)
+    choice = choices[0] if choices else None
     message = choice.message if choice is not None else None
+    error = (completion.model_extra or {}).get("error")
+    if error is None and choice is not None:
+        error = (choice.model_extra or {}).get("error")
     return Reply(
         served_model=completion.model or requested_model,
         finish_reason=(choice.finish_reason if choice is not None else None) or "",
         refused=bool(message is not None and message.refusal),
         text=(message.content if message is not None else None) or "",
         tokens=_tokens(completion),
+        error=error if isinstance(error, dict) else None,
     )
 
 
@@ -140,6 +160,138 @@ def _tokens(completion: "ChatCompletion") -> Tokens | None:
     )
     write = (details.cache_write_tokens if details is not None else None) or 0
     return Tokens(usage.prompt_tokens, int(cached), int(write), usage.completion_tokens)
+
+
+# What the service's own words say went wrong, when the status alone does not: services answer
+# an unknown model or a prompt longer than the context with a plain 400 as often as not.
+_UNKNOWN_MODEL = re.compile(
+    r"model\b.*\b(not exist|does not exist|not found|not supported|unknown|invalid)"
+    r"|\b(unknown|invalid|no such) model",
+    re.IGNORECASE,
+)
+_TOO_LONG = re.compile(
+    r"context|too long|too large|maximum.*tokens|token limit|range of input length", re.IGNORECASE
+)
+# Codes that say it when the words may not (GLM's China site answers in Chinese): an unknown
+# model (GLM 1211, SiliconFlow 20012), a prompt too long (GLM 1261), an empty balance (GLM 1113,
+# sent as a 429 though waiting will not help).
+_UNKNOWN_MODEL_CODES = ("1211", "20012")
+_TOO_LONG_CODES = ("1261",)
+# An output cap below what is asked for: its message says max_tokens or context_window too,
+# but a longer context would not help.
+_OUTPUT_LIMIT = re.compile(
+    r"max_(completion_)?tokens\b.*\b(less than|at most|must be|exceed)", re.IGNORECASE
+)
+# OpenRouter, when no provider meets the routing asked for (data_collection = "deny").
+_NO_ROUTE = re.compile(r"data policy|routing requirements", re.IGNORECASE)
+_NO_CREDIT_CODES = ("1113", "Arrearage")  # Alibaba sends an overdue account a 403
+_FREE_TIER_ONLY = "AllocationQuota.FreeTierOnly"  # Alibaba, set to stop at the free quota
+
+
+# A transcript the service's content check stopped, answered with a 400 rather than a finish
+# reason: GLM's code 1301, Alibaba's data_inspection_failed, DeepSeek's "Content Exists Risk".
+_CONTENT_CHECK_CODES = ("1301", "data_inspection_failed", "datainspectionfailed")
+_CONTENT_CHECK_WORDS = re.compile(r"content exists risk", re.IGNORECASE)
+
+
+# OpenRouter answers a flagged input with a 403 and says so in the metadata (its error docs:
+# moderation metadata, or a content_policy_violation / refusal error_type).
+_FLAGGED_KEYS = ("reasons", "flagged_input")
+_FLAGGED_TYPES = ("content_policy_violation", "refusal")
+
+
+def content_check(status: int, body: object) -> bool:
+    """Whether the service refused the request for what is in it."""
+    if not isinstance(body, dict):
+        return False
+    if status == 403:
+        metadata = body.get("metadata")
+        return isinstance(metadata, dict) and (
+            any(key in metadata for key in _FLAGGED_KEYS)
+            or metadata.get("error_type") in _FLAGGED_TYPES
+        )
+    if status != 400:
+        return False
+    code = str(body.get("code") or "").lower()
+    return code in _CONTENT_CHECK_CODES or bool(
+        _CONTENT_CHECK_WORDS.search(str(body.get("message") or ""))
+    )
+
+
+def refused(purpose: str, endpoint: Endpoint, status: int, body: object, fallback: str) -> str:
+    """The error for a request the service refused: which service, its own words, and what it
+    most likely means and what to do. A free tier runs out in all of these ways (429, an empty
+    balance, a model it does not serve, a context too small), and the user needs to tell them
+    apart without reading the provider's docs."""
+    said = fallback
+    if isinstance(body, dict) and isinstance(body.get("message"), str) and body["message"].strip():
+        said = body["message"].strip()
+        code = body.get("code")
+        if code not in (None, "") and str(code) not in said:
+            said += f" (code {code})"
+    who = endpoint.provider
+    hint = ""
+    if content_check(status, body):
+        return (
+            f"{purpose}: {who} ({endpoint.base_url}) API error {status}: {said} ({who}'s content"
+            " check refused this lecture: run it with another model or provider)"
+        )
+    code = str(body.get("code") or "") if isinstance(body, dict) else ""
+    if status == 402 or code in _NO_CREDIT_CODES:
+        hint = f" (out of credit: top up your balance with {who}, or use another provider)"
+    elif code == _FREE_TIER_ONLY:
+        hint = (
+            f" (this model's free quota is used up and {who} is set to stop there: turn off"
+            " free-tier-only in its console to pay for more, or use another model)"
+        )
+    elif _NO_ROUTE.search(said):
+        hint = (
+            f" (no provider at {who} that keeps no data serves this model, and course-triage"
+            " asks for one: choose another model)"
+        )
+    elif status == 403:
+        hint = (
+            f" (not allowed: {who} may require identity verification for this model, or the"
+            f" account may not be cleared to use it: check your account with {who})"
+        )
+    elif status == 429:
+        hint = (
+            " (too many requests, or the free quota is used up: wait a minute and run again;"
+            f" if it keeps happening, check your usage and limits with {who})"
+        )
+    elif (
+        status == 404
+        or code in _UNKNOWN_MODEL_CODES
+        or (status in (400, 422) and _UNKNOWN_MODEL.search(said))
+    ):
+        hint = (
+            f" (no such model at {who}: check [llm] models or --model against its model"
+            " list, and base_url)"
+        )
+    elif status in (400, 422) and _OUTPUT_LIMIT.search(said):
+        hint = (
+            f" (this model's output limit at {who} is below what course-triage asks for:"
+            " choose a model that can write longer answers)"
+        )
+    elif code in _TOO_LONG_CODES or (status in (400, 413, 422) and _TOO_LONG.search(said)):
+        hint = f" ({TOO_LONG_ADVICE})"
+    if status == 400 and endpoint.structured != "prompt":
+        # A 400 can be anything (a transcript too long, say); only the message knows.
+        hint += (
+            f" (if this is about response_format, {who} may not accept"
+            f' structured = "{endpoint.structured}": set [llm] structured = "prompt")'
+        )
+    return f"{purpose}: {who} ({endpoint.base_url}) API error {status}: {said}{hint}"
+
+
+def reported(purpose: str, endpoint: Endpoint, error: dict[str, Any]) -> str:
+    """The error for one the service reported inside a 200 response. Its code is the HTTP
+    status it would have sent (OpenRouter), so it gets the same reading as one."""
+    code = error.get("code")
+    if isinstance(code, int) and not isinstance(code, bool):
+        return refused(purpose, endpoint, code, error, "(no message)")
+    said = str(error.get("message") or error)
+    return f"{purpose}: {endpoint.provider} ({endpoint.base_url}) reported an error: {said}"
 
 
 def input_shortfall(purpose: str, params: dict[str, Any], prompt_tokens: int) -> str | None:
