@@ -1,6 +1,7 @@
 """Command-line entry point.
 
-Exit codes: 0 ok · 1 failed · 2 configuration error · 3 credentials expired (re-login needed).
+Exit codes: 0 ok · 1 failed · 2 configuration error · 3 credentials expired (re-login needed) ·
+4 out of credit with the LLM provider (top up).
 """
 
 import argparse
@@ -44,7 +45,14 @@ from course_triage.doctor import doctor, unknown_inbox_folders
 from course_triage.evals.checks import check_course, possible_graded
 from course_triage.evals.demo import render_scorecard, score_demo, summary_line
 from course_triage.evals.hits import course_labels, hits, render_hits
-from course_triage.llm import BudgetExceeded, LlmAuthError, LlmClient, LlmError, Mode
+from course_triage.llm import (
+    BudgetExceeded,
+    LlmAuthError,
+    LlmClient,
+    LlmError,
+    LlmOutOfCredit,
+    Mode,
+)
 from course_triage.llm.client import DEFAULT_MONTHLY_BUDGET_USD
 from course_triage.llm.compatible import Endpoint
 from course_triage.llm.models import Effort, model_info
@@ -153,6 +161,7 @@ from course_triage.store.status import course_id_of
 from course_triage.store.transcripts import segments_of
 
 EXIT_OK, EXIT_FAILED, EXIT_CONFIG, EXIT_LOGIN_EXPIRED = 0, 1, 2, 3
+EXIT_OUT_OF_CREDIT = 4  # the LLM account: every further call would fail the same way
 # Claude's model for each LLM step when the config names none (ADR 0006, 0025).
 DEFAULT_MODELS = {"segment": SEGMENT_MODEL, "map": MAP_MODEL, "notes": NOTES_MODEL}
 
@@ -406,7 +415,7 @@ def run_lectures(
     """Run ``step`` on every lecture ``pending`` lists; return the lectures that failed.
 
     One lecture failing (an invalid response, a missing cassette) does not stop the others.
-    Running out of budget, or a rejected API key, does.
+    Running out of budget or of credit, or a rejected API key, does.
     """
     failures = []
     for course in config.courses:
@@ -418,7 +427,7 @@ def run_lectures(
                 summary = step(
                     conn, course_id, cleaner, llm, model, effort, transcript_id, week, seq
                 )
-            except (BudgetExceeded, LlmAuthError):
+            except (BudgetExceeded, LlmAuthError, LlmOutOfCredit):
                 raise
             except LlmError as exc:
                 failures.append(label)
@@ -500,6 +509,9 @@ def run_llm_command(
             status, error, code = RunStatus.FAILED, "failed: " + ", ".join(failures), EXIT_FAILED
     except BudgetExceeded as exc:
         status, error, code = RunStatus.FAILED, str(exc), EXIT_FAILED
+        print(f"Stopped: {exc}", file=sys.stderr)
+    except LlmOutOfCredit as exc:
+        status, error, code = RunStatus.FAILED, str(exc), EXIT_OUT_OF_CREDIT
         print(f"Stopped: {exc}", file=sys.stderr)
     except LlmAuthError as exc:
         status, error, code = RunStatus.LOGIN_EXPIRED, str(exc), EXIT_LOGIN_EXPIRED
@@ -909,6 +921,7 @@ RUN_NOTICES = {
     EXIT_FAILED: "A run failed; see the log.",
     EXIT_CONFIG: "A run stopped: configuration error; see the log.",
     EXIT_LOGIN_EXPIRED: "A run stopped: a login or API key was rejected; update .env.",
+    EXIT_OUT_OF_CREDIT: "A run stopped: the LLM account is out of credit; top up, then run again.",
 }
 GRADED_NOTICE = "A new lecture may summarise graded work; see the log."
 DATABASE_NOTICE = "A run stopped: the database needs you; see the log."
@@ -935,8 +948,9 @@ def run_all(
     """sync, then segment, map and notes (if ``llm``: they may call the API), then render.
 
     What the scheduled job runs (ADR 0013). A failed step does not stop the later ones, which
-    carry on with what is ready; a configuration error or a rejected credential does, as it
-    needs the user. Returns the first failure's exit code; ``notify`` hears about it.
+    carry on with what is ready; a configuration error, a rejected credential or an empty
+    LLM account does, as it needs the user. Returns the first failure's exit code;
+    ``notify`` hears about it.
     ``sync=False`` is for a caller that has just synced (``add``, ADR 0021 revision).
     """
     client = anthropic_client
@@ -963,7 +977,7 @@ def run_all(
                 for tid, _, _ in unsegmented_transcripts(conn, course_id)
             ]
             conn.close()
-        if result in (EXIT_CONFIG, EXIT_LOGIN_EXPIRED):
+        if result in (EXIT_CONFIG, EXIT_LOGIN_EXPIRED, EXIT_OUT_OF_CREDIT):
             break
     if notify is not None:
         if code != EXIT_OK:

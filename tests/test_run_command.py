@@ -15,6 +15,7 @@ from course_triage.cli import (
     EXIT_FAILED,
     EXIT_LOGIN_EXPIRED,
     EXIT_OK,
+    EXIT_OUT_OF_CREDIT,
     GRADED_NOTICE,
     RUN_NOTICES,
     main,
@@ -370,3 +371,17 @@ def test_asr_rules_that_cannot_be_read_stop_the_run_with_a_notice(config: Config
         rules.chmod(0o600)
     assert code == EXIT_CONFIG
     assert notices == [RUN_NOTICES[EXIT_CONFIG]]
+
+
+def test_out_of_credit_stops_the_whole_run(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Map and notes would each ask once more and fail the same way: the run stops, and the
+    notice says what to do."""
+    called: list[str] = []
+    monkeypatch.setattr("course_triage.cli.run_segment", lambda *a, **k: EXIT_OUT_OF_CREDIT)
+    monkeypatch.setattr("course_triage.cli.run_map", lambda *a, **k: called.append("map"))
+    monkeypatch.setattr("course_triage.cli.run_notes", lambda *a, **k: called.append("notes"))
+    heard: list[str] = []
+    assert run_all(config, {}, llm=True, notify=heard.append) == EXIT_OUT_OF_CREDIT
+    assert called == []
+    assert heard == [RUN_NOTICES[EXIT_OUT_OF_CREDIT]]
+    assert "top up" in heard[0]

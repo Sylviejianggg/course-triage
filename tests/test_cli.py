@@ -13,6 +13,7 @@ from course_triage.cli import (
     EXIT_FAILED,
     EXIT_LOGIN_EXPIRED,
     EXIT_OK,
+    EXIT_OUT_OF_CREDIT,
     build_parser,
     main,
     run_map,
@@ -644,3 +645,59 @@ def test_render_with_html(demo_config: Config, capsys: pytest.CaptureFixture[str
     assert sorted(p.name for p in html_dir.iterdir()) == ["index.html", "w1l1.html", "w1l2.html"]
     page = (html_dir / "w1l1.html").read_text()
     assert '<section id="notes">' in page and 'href="index.html"' in page
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (402, {"error": {"message": "Insufficient Balance"}}),  # DeepSeek, OpenRouter
+        (429, {"error": {"code": "1113", "message": "余额不足或无可用资源包,请充值。"}}),  # GLM
+        (403, {"error": {"code": "Arrearage", "message": "Access denied."}}),  # Alibaba
+    ],
+    ids=["402", "glm-1113", "qwen-arrearage"],
+)
+def test_out_of_credit_stops_the_step_after_one_request(
+    demo_config: Config, capsys: pytest.CaptureFixture[str], status: int, body: dict[str, object]
+) -> None:
+    """An empty balance does not come back in seconds: asking again for every lecture only
+    repeats the same error. A plain 429 still does."""
+    llm = parse_llm(
+        {
+            "provider": "deepseek",
+            "models": {"segment": "deepseek-v4-pro"},
+            "prices": {"input": 0.5, "output": 2.0},
+        }
+    )
+    config = replace(demo_config, llm=llm)
+    broke = FakeOpenAI([Completion(None, status=status, error_body=body)] * 2)
+    code = run_segment(
+        config, {"DEEPSEEK_API_KEY": "fake"}, mode="auto", openai_client=broke.client()
+    )
+    assert code == EXIT_OUT_OF_CREDIT
+    assert len(broke.requests) == 1  # w1l2 is not asked
+    err = capsys.readouterr().err
+    assert "Stopped:" in err and "out of credit" in err
+    assert runs(config)[-1][0] == "failed"
+
+
+def test_claude_out_of_credit_stops_the_step_after_one_request(
+    demo_config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeAnthropic(
+        [
+            Reply(
+                "Your credit balance is too low to access the Anthropic API.",
+                status=400,
+                error_type="invalid_request_error",
+            )
+        ]
+        * 2
+    )
+    assert (
+        run_segment(
+            demo_config, {"ANTHROPIC_API_KEY": "fake"}, mode="auto", anthropic_client=fake.client()
+        )
+        == EXIT_OUT_OF_CREDIT
+    )
+    assert len(fake.requests) == 1
+    assert "out of credit" in capsys.readouterr().err

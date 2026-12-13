@@ -55,6 +55,11 @@ class LlmAuthError(LlmError):
     """The API key was rejected. Every further call would fail the same way."""
 
 
+class LlmOutOfCredit(LlmError):
+    """The account has no credit left. It does not come back in seconds: every further call
+    would fail the same way."""
+
+
 @dataclass(frozen=True)
 class LlmRequest[T: BaseModel]:
     purpose: str  # recorded with the cost, e.g. 'clean' or 'map'
@@ -257,10 +262,13 @@ class LlmClient:
                 "the API rejected ANTHROPIC_API_KEY (expired or revoked?); put a new key in .env"
             ) from exc
         except anthropic.APIStatusError as exc:
-            # e.g. 400 "credit balance is too low", 429 after the SDK's retries, 5xx
-            raise LlmError(
-                f"{request.purpose}: API error {exc.status_code}: {exc.message}"
-            ) from exc
+            said = f"{request.purpose}: API error {exc.status_code}: {exc.message}"
+            if exc.status_code == 400 and "credit balance" in exc.message.lower():
+                raise LlmOutOfCredit(
+                    f"{said} (out of credit: add credit to your Anthropic account, then run again)"
+                ) from exc
+            # e.g. 429 after the SDK's retries, 5xx
+            raise LlmError(said) from exc
         except anthropic.APIConnectionError as exc:
             raise LlmError(f"{request.purpose}: could not reach the API: {exc}") from exc
 
@@ -303,6 +311,8 @@ class LlmClient:
             )
             if compatible.content_check(exc.status_code, exc.body):
                 raise LlmRefused(said) from exc
+            if compatible.out_of_credit(exc.status_code, exc.body):
+                raise LlmOutOfCredit(said) from exc
             raise LlmError(said) from exc
         except openai.APIConnectionError as exc:
             raise LlmError(
@@ -328,7 +338,13 @@ class LlmClient:
         purpose = request.purpose
         failure: LlmError | None = None
         if reply.error is not None:
-            failure = LlmError(compatible.reported(purpose, endpoint, reply.error))
+            said = compatible.reported(purpose, endpoint, reply.error)
+            code = reply.error.get("code")
+            failure = (
+                LlmOutOfCredit(said)
+                if isinstance(code, int) and compatible.out_of_credit(code, reply.error)
+                else LlmError(said)
+            )
         elif tokens is None:
             failure = LlmError(
                 f"{purpose}: the service reported no token usage, so its cost cannot be "

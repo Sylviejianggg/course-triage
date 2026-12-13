@@ -222,6 +222,13 @@ def content_check(status: int, body: object) -> bool:
     )
 
 
+def out_of_credit(status: int, body: object) -> bool:
+    """Whether the service says the account has no credit left (a 402, GLM's 1113 sent as a
+    429, Alibaba's Arrearage sent as a 403)."""
+    code = str(body.get("code") or "") if isinstance(body, dict) else ""
+    return status == 402 or code in _NO_CREDIT_CODES
+
+
 def refused(purpose: str, endpoint: Endpoint, status: int, body: object, fallback: str) -> str:
     """The error for a request the service refused: which service, its own words, and what it
     most likely means and what to do. A free tier runs out in all of these ways (429, an empty
@@ -241,7 +248,7 @@ def refused(purpose: str, endpoint: Endpoint, status: int, body: object, fallbac
             " check refused this lecture: run it with another model or provider)"
         )
     code = str(body.get("code") or "") if isinstance(body, dict) else ""
-    if status == 402 or code in _NO_CREDIT_CODES:
+    if out_of_credit(status, body):
         hint = f" (out of credit: top up your balance with {who}, or use another provider)"
     elif code == _FREE_TIER_ONLY:
         hint = (
