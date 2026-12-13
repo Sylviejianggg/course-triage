@@ -1,7 +1,8 @@
+import httpx
 import pytest
 
 from course_triage.sources.ed.api import PAGE_SIZE, EdApi, make_ed_api
-from course_triage.sources.http import ForbiddenRequest
+from course_triage.sources.http import ForbiddenRequest, HttpError
 from tests.sources.ed.fake_ed import COURSE_ID, FakeEd, demo_threads
 
 
@@ -26,6 +27,38 @@ def test_only_thread_paths_are_reachable(path: str) -> None:
     with pytest.raises(ForbiddenRequest, match="not allowed"):
         make_api(fake)._get(path)
     assert fake.requests == []
+
+
+def test_a_redirect_cannot_leave_the_thread_paths() -> None:
+    hits: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        hits.append(request.url.path)
+        if request.url.path == "/api/threads/5":
+            return httpx.Response(302, headers={"Location": "https://edstem.org/api/lessons/9"})
+        return httpx.Response(200, json={"thread": {"id": 5}, "users": []})
+
+    api, client = make_ed_api("t", transport=httpx.MockTransport(handle), min_interval_s=0)
+    with client, pytest.raises(HttpError) as raised:
+        api.get_thread(5)
+    assert hits == ["/api/threads/5"]
+    # Say why the sync stopped and where Ed pointed, not just "-> 302".
+    message = str(raised.value)
+    assert "302" in message
+    assert "redirect" in message
+    assert "https://edstem.org/api/lessons/9" in message
+
+
+def test_a_relative_redirect_names_the_full_target() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(301, headers={"Location": "/api/threads/5/?token=secret"})
+
+    api, client = make_ed_api("t", transport=httpx.MockTransport(handle), min_interval_s=0)
+    with client, pytest.raises(HttpError) as raised:
+        api.get_thread(5)
+    message = str(raised.value)
+    assert "https://edstem.org/api/threads/5/" in message
+    assert "secret" not in message  # query strings are never printed
 
 
 def test_list_threads_pages_until_a_short_page() -> None:

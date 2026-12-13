@@ -53,6 +53,8 @@ class ClientPolicy:
     max_retries: int = 3
     backoff_base_s: float = 2.0
     extra_headers: Mapping[str, str] = field(default_factory=dict)
+    # False for a source that limits its paths: the hook sees hosts, not each source's paths.
+    follow_redirects: bool = True
 
     def __post_init__(self) -> None:
         if not self.allowed_hosts:
@@ -92,7 +94,7 @@ class ReadOnlyClient:
         self._client = httpx.Client(
             headers={**policy.extra_headers, "User-Agent": USER_AGENT},
             timeout=policy.timeout_s,
-            follow_redirects=True,
+            follow_redirects=policy.follow_redirects,
             transport=transport,
             # Runs for the first request and for every redirect hop: each hop is checked, then
             # waits for its slot like any other request.
@@ -150,6 +152,13 @@ class ReadOnlyClient:
                 )
                 if response.is_success:
                     return response
+                if response.is_redirect:  # only reached when the policy does not follow them
+                    target = response.url.join(response.headers["Location"])
+                    raise HttpError(
+                        f"GET {describe(response.url)} -> {response.status_code}: "
+                        f"redirected to {describe(target)}, not followed "
+                        "(this source reads only its own paths)"
+                    )
                 if response.status_code in (401, 403):
                     raise AuthError(
                         f"GET {describe(response.url)} -> {response.status_code}: "

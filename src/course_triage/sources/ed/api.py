@@ -27,6 +27,9 @@ def ed_policy(token: str, min_interval_s: float = 1.0) -> ClientPolicy:
         allowed_hosts=frozenset({ED_HOST}),
         min_interval_s=min_interval_s,
         extra_headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+        # ALLOWED_PATHS is checked before the request only: a redirect to a lesson body would
+        # otherwise be followed, and Ed records lessons as viewed.
+        follow_redirects=False,
     )
 
 
