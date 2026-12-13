@@ -1,8 +1,10 @@
 """Find transcripts downloaded from the platform, for ``course-triage add`` (ADR 0021).
 
-A file only says which course it is: downloads of different lectures can have the same name, and
-a transcript holds no date. So the lecture is proposed from the order of the downloads, and the
-user confirms it. Nothing here reads the platform or changes the downloads folder.
+A download's name only says which course it is: downloads of different lectures can have the
+same name, and a transcript holds no date. So the lecture is proposed from the order of the
+downloads, and the user confirms it. Files the user named themselves (``week9.1-raw.json``) say
+the lecture too, and then that is what is proposed. Nothing here reads the platform or changes
+the folder it looks in.
 """
 
 import re
@@ -14,9 +16,14 @@ from pathlib import Path
 
 from course_triage.config import Course
 from course_triage.sources.transcripts.folder_import import LECTURE_FILE, PARSERS
-from course_triage.sources.transcripts.formats import parse_vtt
 
 _LECTURE = re.compile(r"^w(\d{1,2})l(\d{1,2})$")
+# A lecture in a name the user gave the file: w9l1, week9.1, week 9-1, week_9_1. A letter or
+# digit right before it (show1l1, 2week1.1) or a digit right after it means it is not one.
+_LECTURE_IN_NAME = re.compile(
+    r"(?<![a-z0-9])(?:w(\d{1,2})l(\d{1,2})|week[ _-]?(\d{1,2})[ ._-](\d{1,2}))(?!\d)",
+    re.IGNORECASE,
+)
 OPENING_WIDTH = 80
 
 LectureId = tuple[int, int]  # week, seq
@@ -30,6 +37,8 @@ class Download:
     cues: Cues
     downloaded_at: float  # the file's modification time
     minutes: int
+    file_format: str  # "vtt" or "json", as the inbox names it
+    named: LectureId | None = None  # the lecture the file's name gives, if any
 
     @property
     def opening(self) -> str:
@@ -49,33 +58,78 @@ class Inbox:
     cues: dict[Cues, LectureId] = field(default_factory=dict)
 
 
-def scan_downloads(folder: Path, courses: Sequence[Course]) -> Scan:
-    """Every ``.vtt`` directly in the folder whose name holds a configured course code."""
+def scan_downloads(folder: Path, courses: Sequence[Course], course: Course | None = None) -> Scan:
+    """Every transcript directly in the folder: ``.vtt``, or Echo360's ``.json`` export.
+
+    Without ``course``, a file belongs to the configured course its name holds. A ``.vtt`` that
+    names none is reported; a ``.json`` is not, since a downloads folder holds many other JSON
+    files. With ``course``, every file is that course's, unless its name holds another course.
+
+    Files whose names give the lecture come first, in lecture order, JSON before VTT; the rest
+    by download time.
+    """
     scan = Scan()
-    paths = [p for p in folder.iterdir() if p.is_file() and p.suffix.lower() == ".vtt"]
-    for path in sorted(paths, key=lambda p: (p.stat().st_mtime, p.name)):
-        course = next((c for c in courses if c.code.casefold() in path.name.casefold()), None)
-        if course is None:
-            scan.skipped.append(f"{path.name}: its name has no configured course code")
+    paths = [
+        p
+        for p in folder.iterdir()
+        # not dotfiles: macOS leaves ._name copies of every file on some drives
+        if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in SUFFIXES
+    ]
+    found: list[Download] = []
+    for path in paths:
+        fmt = SUFFIXES[path.suffix.lower()]
+        named_course = next((c for c in courses if c.code.casefold() in path.name.casefold()), None)
+        if course is not None and named_course not in (None, course):
+            scan.skipped.append(f"{path.name}: its name is another course's ({named_course.code})")
+            continue
+        owner = course or named_course
+        if owner is None:
+            if fmt == "vtt":
+                scan.skipped.append(f"{path.name}: its name has no configured course code")
             continue
         try:
-            segments = parse_vtt(path.read_bytes().decode("utf-8"))
+            segments = PARSERS[fmt](path.read_bytes().decode("utf-8"))
         except (OSError, UnicodeDecodeError, ValueError) as exc:
             scan.skipped.append(f"{path.name}: {exc}")
             continue
         if not segments:
             scan.skipped.append(f"{path.name}: no captions")
             continue
-        scan.downloads.append(
+        found.append(
             Download(
                 path=path,
-                course=course,
+                course=owner,
                 cues=tuple(s.text for s in segments),
                 downloaded_at=path.stat().st_mtime,
                 minutes=round(segments[-1].end_ms / 60_000),
+                file_format=fmt,
+                named=lecture_in_name(path.name),
             )
         )
+    scan.downloads = sorted(
+        found,
+        # JSON before VTT of the same lecture: only JSON carries per-cue confidences (folder_import)
+        key=lambda d: (
+            d.named is None,
+            d.named or (0, 0),
+            d.named is not None and d.file_format != "json",
+            d.downloaded_at,
+            d.path.name,
+        ),
+    )
     return scan
+
+
+SUFFIXES = {".vtt": "vtt", ".json": "json"}
+
+
+def lecture_in_name(name: str) -> LectureId | None:
+    """The lecture a file's name gives (``week9.1-raw.json``: week 9, lecture 1), if any."""
+    match = _LECTURE_IN_NAME.search(name)
+    if match is None:
+        return None
+    week, seq = (int(g) for g in match.groups() if g is not None)
+    return (week, seq) if week >= 1 and seq >= 1 else None
 
 
 def read_inbox(folder: Path) -> Inbox:
@@ -126,7 +180,7 @@ def save_to_inbox(download: Download, folder: Path, lecture: LectureId) -> Path:
     """Copy, so the user's file stays where it was. The caller has checked that the lecture is
     free."""
     folder.mkdir(parents=True, exist_ok=True)
-    dest = folder / f"{lecture_name(lecture)}.vtt"
+    dest = folder / f"{lecture_name(lecture)}.{download.file_format}"
     shutil.copyfile(download.path, dest)
     return dest
 

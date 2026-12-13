@@ -11,6 +11,7 @@ from course_triage import cli
 from course_triage.cli import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, run_add
 from course_triage.config import Config, Course, LectureTime
 from course_triage.sources.transcripts.downloads import (
+    lecture_in_name,
     next_lecture,
     parse_lecture,
     read_inbox,
@@ -148,6 +149,118 @@ def test_scan_does_not_look_inside_folders(source: Path) -> None:
     (source / "course-triage" / COURSE.code).mkdir(parents=True)
     download(source / "course-triage" / COURSE.code, f"{NAME}.vtt", vtt("in the inbox"))
     assert scan_downloads(source, (COURSE,)).downloads == []
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("week9.1-raw.json", (9, 1)),
+        ("week10.2-transcript.vtt", (10, 2)),
+        ("Week 3-2.vtt", (3, 2)),
+        ("week_4_1.json", (4, 1)),
+        ("DEMO1000 w7l2.vtt", (7, 2)),
+        ("DEMO1000 Lecture-transcript.vtt", None),
+        ("show1l1.vtt", None),  # a word that ends in w1l1
+        ("week9.12345.json", None),  # a number, not a lecture
+        ("week0.1.json", None),
+        ("2026-11-14.vtt", None),
+    ],
+)
+def test_the_lecture_a_name_gives(name: str, expected: tuple[int, int] | None) -> None:
+    assert lecture_in_name(name) == expected
+
+
+def test_echo360_json_exports_are_transcripts_too(config: Config, source: Path) -> None:
+    download(source, f"{NAME}.json", transcript_json("an exported lecture"))
+    ask = Asker([""])
+    assert run_add(config, source, ask=ask) == EXIT_OK
+    assert sorted(p.name for p in inbox(config).iterdir()) == ["w1l1.json"]  # kept as JSON
+    result = FolderImport(config).fetch(COURSE)
+    assert [(t.week, t.seq, t.format) for t in result.transcripts] == [(1, 1, "json")]
+
+
+def test_other_json_without_a_course_code_is_left_alone(source: Path) -> None:
+    """Downloads holds many JSON files; only a .vtt without a course code is worth reporting."""
+    download(source, "settings.json", '{"theme": "dark"}')
+    download(source, f"{NAME}.json", '{"theme": "dark"}')
+    scan = scan_downloads(source, (COURSE,))
+    assert scan.downloads == []
+    assert len(scan.skipped) == 1 and NAME in scan.skipped[0]  # named for a course: reported
+
+
+def test_a_course_given_takes_files_whatever_their_names(config: Config, source: Path) -> None:
+    download(source, "week9.1-raw.json", transcript_json("ninth week"), at=2_000)
+    download(source, "week2.1-raw.json", transcript_json("second week"), at=3_000)
+    download(source, "lecture.vtt", vtt("no week in the name"), at=1_000)
+    download(source, "DEMO2000 w1l1.vtt", vtt("the other course"))
+    ask = Asker(["", "", ""])
+    assert run_add(config, source, ask=ask, course_code="demo1000") == EXIT_OK
+    # named files first, in lecture order; the unnamed one continues after the latest
+    assert "w2l1" in ask.prompts[0] and "w9l1" in ask.prompts[1] and "w9l2" in ask.prompts[2]
+    assert sorted(p.name for p in inbox(config).iterdir()) == ["w2l1.json", "w9l1.json", "w9l2.vtt"]
+    assert not inbox(config, OTHER).exists()
+
+
+def test_a_lecture_named_twice_is_kept_as_json(config: Config, source: Path) -> None:
+    """The import prefers JSON when it has both (it carries confidences), so add keeps that one."""
+    download(source, "week9.1-raw.vtt", vtt("same words"), at=1_000)
+    download(source, "week9.1-raw.json", transcript_json("same words"), at=2_000)
+    ask = Asker([""])
+    run_add(config, source, ask=ask, course_code=COURSE.code)
+    assert len(lecture_prompts(ask)) == 1
+    assert sorted(p.name for p in inbox(config).iterdir()) == ["w9l1.json"]
+
+
+def test_a_file_naming_another_course_is_reported(source: Path) -> None:
+    download(source, "DEMO2000 w1l1.vtt", vtt("the other course"))
+    scan = scan_downloads(source, (COURSE, OTHER), COURSE)
+    assert scan.downloads == []
+    assert scan.skipped == ["DEMO2000 w1l1.vtt: its name is another course's (DEMO2000)"]
+
+
+def test_a_lecture_named_but_taken_falls_back_to_the_next(config: Config, source: Path) -> None:
+    put(config, "w9l1.json", transcript_json("the real ninth week"))
+    download(source, "week9.1-raw.json", transcript_json("something else"))
+    ask = Asker([""])
+    run_add(config, source, ask=ask, course_code=COURSE.code)
+    assert "w9l2" in ask.prompts[0]
+
+
+def test_a_named_lecture_the_timetable_has_no_room_for_is_not_proposed(
+    config: Config, source: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    week_off = Course("DEMO1000", "T1", timetable=(TUE, THU), weeks_off=(6,))
+    config = Config(data_dir=config.data_dir, courses=(week_off,))
+    download(source, "week6.1-raw.json", transcript_json("flexibility week"), at=1_000)
+    download(source, "week3.3-raw.json", transcript_json("third of two"), at=2_000)
+    ask = Asker(["", ""])
+    run_add(config, source, ask=ask, course_code=COURSE.code)
+    assert "w1l1" in ask.prompts[0] and "w1l2" in ask.prompts[1]
+    assert capsys.readouterr().out.count("(not a lecture in the timetable)") == 2
+
+
+def test_a_taken_named_lecture_is_pointed_out(
+    config: Config, source: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    put(config, "w9l1.json", transcript_json("the real ninth week"))
+    download(source, "week9.1-raw.json", transcript_json("something else"))
+    run_add(config, source, ask=Asker(["s"]), course_code=COURSE.code)
+    assert "its name says w9l1 (already in the inbox)" in capsys.readouterr().out
+
+
+def test_dotfiles_are_not_transcripts(source: Path) -> None:
+    (source / "._week1.1-raw.json").write_bytes(b"\x00\x05\x16\x07")
+    scan = scan_downloads(source, (COURSE,), COURSE)
+    assert scan.downloads == [] and scan.skipped == []
+
+
+def test_an_unknown_course_is_refused(
+    config: Config, source: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    download(source, "week1.1.vtt", vtt("a lecture"))
+    assert run_add(config, source, ask=Asker([]), course_code="COMP0000") == EXIT_CONFIG
+    assert "DEMO1000, DEMO2000" in capsys.readouterr().err
+    assert not inbox(config).exists()
 
 
 def test_opening_is_short_and_minutes_come_from_the_last_cue(source: Path) -> None:

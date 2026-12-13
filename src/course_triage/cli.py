@@ -1066,13 +1066,27 @@ def run_schedule(
     return EXIT_OK
 
 
+def fits(lecture: LectureId, course: Course) -> bool:
+    """A lecture the timetable allows: not in a week off, and within the lectures of a week."""
+    week, seq = lecture
+    per_week = len(course.timetable)
+    return week not in course.weeks_off and (not per_week or seq <= per_week)
+
+
 def ask_lecture(
     ask: Callable[[str], str], download: Download, proposed: LectureId, taken: set[LectureId]
 ) -> LectureId | None:
     """Which lecture this download is; None to skip it. A lecture already there is refused."""
     print(f"{download.path.name}")
     when = datetime.fromtimestamp(download.downloaded_at).strftime("%d %b %H:%M")
-    print(f'  downloaded {when}, {download.minutes} min, opens: "{download.opening}"')
+    named = ""
+    if download.named is not None:
+        named = f", its name says {lecture_name(download.named)}"
+        if download.named in taken:
+            named += " (already in the inbox)"
+        elif not fits(download.named, download.course):
+            named += " (not a lecture in the timetable)"
+    print(f'  file dated {when}, {download.minutes} min{named}, opens: "{download.opening}"')
     while True:
         answer = ask(
             f"  Save as {lecture_name(proposed)}? [Enter: yes, w8l1: another lecture, s: skip] "
@@ -1156,15 +1170,30 @@ def run_add(
     ask: Callable[[str], str] | None,
     env: dict[str, str] | None = None,
     anthropic_client: anthropic.Anthropic | None = None,
+    course_code: str | None = None,
 ) -> int:
     """Copy new transcripts from the downloads folder into the inbox, confirming each lecture.
 
     A wrong lecture number would cost an LLM run and misfile the notes, so without a terminal to
     ask on, nothing is saved. Once something is saved, it offers to generate the maps and notes.
+    With ``course_code``, every file in the folder is that course's, whatever its name.
     """
     if ask is None:
         print("Run `add` in a terminal: each lecture needs your confirmation.", file=sys.stderr)
         return EXIT_CONFIG
+    only: Course | None = None
+    if course_code is not None:
+        only = next(
+            (c for c in config.courses if c.code.casefold() == course_code.casefold()), None
+        )
+        if only is None:
+            known = ", ".join(c.code for c in config.courses) or "none"
+            print(
+                f"Course {course_code!r} is not in the config (courses: {known}). Use a course"
+                " code from [[courses]] in the config.",
+                file=sys.stderr,
+            )
+            return EXIT_CONFIG
     if not source.is_dir():
         print(
             f"No folder at {source}. Point --from at the folder your browser saves to.",
@@ -1172,7 +1201,7 @@ def run_add(
         )
         return EXIT_FAILED
     try:
-        scan = scan_downloads(source, config.courses)
+        scan = scan_downloads(source, config.courses, only)
     except OSError as exc:
         print(
             f"Cannot read {source} ({exc.strerror}). If macOS asked whether your terminal may "
@@ -1194,7 +1223,11 @@ def run_add(
                 if download.cues in inbox.cues:
                     already += 1
                     continue
-                proposed = next_lecture(inbox.taken, len(course.timetable), course.weeks_off)
+                named = download.named
+                if named is not None and fits(named, course) and named not in inbox.taken:
+                    proposed = named
+                else:
+                    proposed = next_lecture(inbox.taken, len(course.timetable), course.weeks_off)
                 lecture = ask_lecture(ask, download, proposed, inbox.taken)
                 if lecture is None:
                     continue
@@ -1386,6 +1419,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path.home() / "Downloads",
         help="the folder to look in; default: ~/Downloads",
     )
+    add.add_argument(
+        "--course",
+        metavar="CODE",
+        help="every transcript in the folder is this course's, even if its name does not say so",
+    )
     sub.add_parser(
         "doctor", help="check the config, secrets, folders, database and schedule (read-only)"
     )
@@ -1530,7 +1568,13 @@ def dispatch(args: argparse.Namespace, config: Config) -> int:
             provider=args.provider,
         )
     if args.command == "add":
-        return run_add(config, args.source, ask=input if sys.stdin.isatty() else None, env=env)
+        return run_add(
+            config,
+            args.source,
+            ask=input if sys.stdin.isatty() else None,
+            env=env,
+            course_code=args.course,
+        )
     if args.command == "status":
         return EXIT_OK if status(config) else EXIT_CONFIG
     if args.command == "render":

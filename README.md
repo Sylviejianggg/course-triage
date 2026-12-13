@@ -121,7 +121,9 @@ For UNSW students: recordings from Echo360, and optionally the course's Ed discu
    of recordings only has video and audio). Then run `uv run course-triage add`: it finds the
    new files in `~/Downloads` by their course code, proposes which lecture each one is, and
    copies it to the inbox once you confirm. Download the lectures in order, so the proposals
-   are right. Then it imports them and asks whether to generate the maps and notes now
+   are right. Transcripts you keep elsewhere work too, as `.vtt` or Echo360 `.json`:
+   `add --from <folder> --course <COURSE>` takes every transcript in that folder, and proposes
+   the lecture a name like `week9.1.json` gives. Then it imports them and asks whether to generate the maps and notes now
    (step 4); the answer defaults to no.
 
    There is also a small Chrome extension in [`extension/`](extension/) that saves the open
