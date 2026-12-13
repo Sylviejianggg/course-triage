@@ -39,6 +39,11 @@ class ConfigError(Exception):
     pass
 
 
+# Design §9: requests to a course platform keep a minimum interval. The author set the floor
+# (2026-12-13); the default stays 1 second.
+ED_MIN_INTERVAL_FLOOR_S = 0.5
+
+
 @dataclass(frozen=True)
 class EdCourse:
     course_id: int
@@ -325,9 +330,14 @@ def parse_config(raw: Mapping[str, Any], base_dir: Path) -> Config:
     if (
         not isinstance(min_interval, int | float)
         or isinstance(min_interval, bool)
-        or min_interval < 0
+        or not math.isfinite(min_interval)
     ):
-        raise ConfigError("ed.min_interval_s must be a non-negative number")
+        raise ConfigError("ed.min_interval_s must be a number of seconds")
+    if min_interval < ED_MIN_INTERVAL_FLOOR_S:
+        raise ConfigError(
+            f"ed.min_interval_s must be at least {ED_MIN_INTERVAL_FLOOR_S} seconds:"
+            " requests to Ed are always spaced out (a red line, design §9)"
+        )
     output = raw.get("output_dir")
     if output is not None and not isinstance(output, str):
         raise ConfigError("output_dir must be a path")

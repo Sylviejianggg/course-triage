@@ -52,7 +52,7 @@ data_dir = "data"
 
 [ed]
 api_base = "https://edstem.org/api"
-min_interval_s = 1.0   # seconds between requests; be gentle
+min_interval_s = 1.0   # seconds between requests; at least 0.5, be gentle
 
 [[courses]]
 code = "DEMO1000"

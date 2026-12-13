@@ -80,6 +80,14 @@ def timetable(changes: dict[str, str]) -> dict:  # type: ignore[type-arg]
         ({"courses": [{"code": "X", "term": "T1", "ed": {"course_id": "1"}}]}, "course_id"),
         ({"courses": [{"code": "X", "term": "T1", "ed": {"course_id": True}}]}, "course_id"),
         ({"ed": {"min_interval_s": -1}}, "min_interval_s"),
+        # Design §9: a minimum interval between Ed requests. 0 sent them back to back.
+        ({"ed": {"min_interval_s": 0}}, r"ed\.min_interval_s must be at least 0\.5 seconds"),
+        ({"ed": {"min_interval_s": 0.49}}, r"ed\.min_interval_s must be at least 0\.5 seconds"),
+        ({"ed": {"min_interval_s": "1"}}, "min_interval_s"),
+        ({"ed": {"min_interval_s": float("nan")}}, "min_interval_s"),
+        ({"ed": {"min_interval_s": float("inf")}}, "min_interval_s"),
+        ({"ed": {"min_interval_s": -1}}, r"ed\.min_interval_s must be at least 0\.5 seconds"),
+        ({"ed": {"min_interval_s": True}}, "min_interval_s"),  # a bool is an int in Python
         ({"html": "yes"}, "html must be true or false"),
         ({"inbox_dir": 1}, "inbox_dir must be a path"),
         ({"language": "fr"}, "language must be one of 'en', 'zh'"),
@@ -443,3 +451,9 @@ def test_every_key_parse_config_reads_is_a_known_setting(tmp_path: Path) -> None
     known = {f"{kind}:{key}" for kind, keys in _SETTINGS.items() for key in keys}
     assert seen - known == set()  # read, but would be refused as misspelled
     assert known - seen - {":llm"} == set()  # accepted, but never read ([llm] has its own list)
+
+
+@pytest.mark.parametrize("seconds", [0.5, 1, 2.5])
+def test_an_ed_interval_at_or_above_the_floor_is_accepted(tmp_path: Path, seconds: float) -> None:
+    config = parse_config({"ed": {"min_interval_s": seconds}}, tmp_path)
+    assert config.ed_min_interval_s == seconds
