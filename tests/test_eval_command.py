@@ -23,3 +23,17 @@ def test_a_broken_invariant_fails_the_command_and_is_listed(
     out = capsys.readouterr().out
     assert "Layer 1: 0 invariants broken." not in out
     assert any(line.startswith("  w1l2: ") for line in out.splitlines())
+
+
+def test_a_rendered_file_that_is_not_utf8_is_a_broken_invariant(
+    demo_config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # An editor saved the notes in another encoding: eval used to stop with a traceback
+    # instead of checking the other files and saying which one is wrong.
+    file = path(demo_config, "w1l1-notes.md")
+    file.write_bytes(file.read_bytes() + b"\xff\xfe saved as Latin-1\n")
+    capsys.readouterr()
+    assert run_eval(demo_config) == EXIT_FAILED
+    out = capsys.readouterr().out
+    assert "notes file: not UTF-8 text" in out
+    assert not any(line.startswith("  w1l2: ") for line in out.splitlines())

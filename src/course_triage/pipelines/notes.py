@@ -245,6 +245,16 @@ def to_notes(out: NotesOut, inp: LectureInput) -> tuple[list[LogisticsNote], lis
             problems.append(f"{span} is outside §1..§{len(sections)}")
         elif p.first_section > p.last_section:
             problems.append(f"{span} runs backwards")
+        # the database refuses an empty one
+        if not p.title.split():
+            problems.append(f"{span} has no title")
+        if not p.body.split():
+            problems.append(f"{span} has no body")
+    problems += [
+        f"topic {i} has no title"
+        for i, t in enumerate(out.topics, 1)
+        if t.points and not t.title.split()
+    ]
     if problems:
         raise NotesError(
             "invalid notes: " + "; ".join(problems) + ". The response is in the cassette; "
@@ -297,7 +307,8 @@ def to_notes(out: NotesOut, inp: LectureInput) -> tuple[list[LogisticsNote], lis
                     first_section=p.first_section,
                     last_section=p.last_section,
                     slides=p.slides,
-                    pages=tuple(p.pages),
+                    # flagged above; the database refuses pages of no slides
+                    pages=tuple(p.pages) if p.slides is not None else (),
                     body=p.body.strip(),
                     evidence_quote=p.evidence.quote,
                     evidence_ms=line.start_ms if line is not None else None,
@@ -305,6 +316,11 @@ def to_notes(out: NotesOut, inp: LectureInput) -> tuple[list[LogisticsNote], lis
                     problems=tuple(found),
                 )
             )
+    if not points:  # notes have at least one point (docs/02); stored empty, never asked again
+        raise NotesError(
+            "invalid notes: no knowledge points outside graded sections. The response is in the "
+            "cassette; run again with mode 'record' to ask the model again"
+        )
     return logistics, points
 
 

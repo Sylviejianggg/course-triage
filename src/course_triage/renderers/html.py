@@ -133,8 +133,11 @@ def index_page(course: str, index_md: str, language: str = DEFAULT_LANGUAGE) -> 
 
 
 def write_page(path: Path, text: str) -> None:
-    """Write a page unless it already says exactly this."""
-    if path.is_file() and path.read_text(encoding="utf-8") == text:
+    """Write a page unless it already says exactly this.
+
+    Bytes are compared, so a page saved in another encoding is replaced, not decoded.
+    """
+    if path.is_file() and path.read_bytes() == text.encode("utf-8"):
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")

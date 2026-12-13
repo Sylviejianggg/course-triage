@@ -143,6 +143,10 @@ def test_a_key_point_about_a_graded_section_is_dropped() -> None:
         (lambda o: o.model_copy(update={"rows": o.rows[1:]}), "no row for §1"),
         (lambda o: o.model_copy(update={"rows": [*o.rows, o.rows[0]]}), "two rows for §1"),
         (lambda o: edit(o, 9, section=12), "§12 does not exist"),
+        # The database refuses an empty summary: that raised a bare IntegrityError, which
+        # stopped every lecture after this one.
+        (lambda o: edit(o, 9, summary="  \n "), "§9 has no summary"),
+        (lambda o: edit(o, 9, summary="　"), "§9 has no summary"),  # full-width space
     ],
 )
 def test_a_broken_structure_is_rejected(change: Any, problem: str) -> None:
@@ -225,13 +229,20 @@ def test_key_point_sources_are_checked() -> None:
         KeyPointOut(kind="formula", text="a", section=None, material=None, page=None),
         KeyPointOut(kind="formula", text="b", section=None, material="w1l1", page=9),
         KeyPointOut(kind="mistake", text="c", section=None, material="past_exam", page=1),
+        # Page 0 broke the database's CHECK (page >= 1) with a bare IntegrityError, which
+        # stopped every lecture after this one: flagged like any page that does not exist.
+        KeyPointOut(kind="formula", text="d", section=None, material="w1l1", page=0),
+        KeyPointOut(kind="formula", text="e", section=4, material=None, page=0),
     ]
     _, key_points = to_map(out.model_copy(update={"key_points": extra}), inp)
     assert [k.problems for k in key_points] == [
         ("source: neither a § nor a material",),
         ("source: 'w1l1' has no page 9 (1..6)",),
         (),
+        ("source: 'w1l1' has no page 0 (1..6)",),
+        ("source: no page 0",),
     ]
+    assert [k.page for k in key_points] == [None, 9, 1, None, None]
 
 
 @pytest.mark.parametrize(

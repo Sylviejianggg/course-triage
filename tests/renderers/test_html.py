@@ -115,3 +115,12 @@ def test_write_page_leaves_an_identical_page_alone(tmp_path: Path) -> None:
     assert path.stat().st_mtime_ns == before
     write_page(path, "b")
     assert path.read_text() == "b"
+
+
+def test_write_page_replaces_a_page_that_is_not_utf8(tmp_path: Path) -> None:
+    # A page saved in another encoding used to stop the whole render with a traceback.
+    path = tmp_path / "html" / "w1l1.html"
+    path.parent.mkdir()
+    path.write_bytes(b"<p>caf\xe9</p>")
+    write_page(path, "<p>café</p>")
+    assert path.read_text(encoding="utf-8") == "<p>café</p>"

@@ -115,6 +115,37 @@ def test_invalid_segmentations_are_rejected_not_repaired(
         to_sections(out(*sections), LINES)
 
 
+def cue_lines(*times: tuple[int, int]) -> list[Line]:
+    return [Line(i, s, e, f"Sentence {i}.", range(i, i + 1)) for i, (s, e) in enumerate(times)]
+
+
+@pytest.mark.parametrize(
+    ("lines", "sections", "problem"),
+    [
+        # rolling captions: each cue overlaps the next by a second
+        (
+            cue_lines(*((i * 2000, i * 2000 + 3000) for i in range(10))),
+            ((0, "content", "a"), (5, "content", "b")),
+            "§2 starts at 10000 ms, before §1 ends at 11000 ms",
+        ),
+        # cues out of order: the section would end before it starts
+        (
+            cue_lines((10000, 12000), (0, 2000)),
+            ((0, "content", "a"),),
+            "§1 ends at 2000 ms, before it starts at 10000 ms",
+        ),
+    ],
+)
+def test_overlapping_caption_times_are_blamed_on_the_transcript(
+    lines: list[Line], sections: tuple[tuple[int, str, str], ...], problem: str
+) -> None:
+    """Not a ValueError that stops the whole run: this lecture fails, and asking again is no fix."""
+    with pytest.raises(SegmentationError, match=problem) as raised:
+        to_sections(out(*sections), lines)
+    assert "record" not in str(raised.value)
+    assert "caption times" in str(raised.value)
+
+
 def test_request() -> None:
     request = build_request(LINES)
     assert request.purpose == PURPOSE

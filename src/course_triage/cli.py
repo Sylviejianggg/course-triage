@@ -592,7 +592,12 @@ def collect_marks(
     """
     if not path.is_file():
         return []
-    digest, body = split_front_matter(path.read_text(encoding="utf-8"))
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        # One map saved in another encoding must not stop the render of every later file.
+        return ["not UTF-8 text: its marks were not read and the file is kept as it is"]
+    digest, body = split_front_matter(text)
     if digest is None:
         return []
     labels, problems = to_labels(read_marks(body), rows, sections)

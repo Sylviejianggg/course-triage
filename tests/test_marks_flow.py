@@ -149,6 +149,25 @@ def test_other_text_in_a_level_cell_is_reported_before_it_is_dropped(
     assert "check this later" not in path(config, "w1l2-map.md").read_text(encoding="utf-8")
 
 
+def test_a_map_that_is_not_utf8_is_kept_and_the_rest_is_still_rendered(
+    config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # An editor saved the map in another encoding: render used to stop on it, and the
+    # files after it (here w1l2's notes and the index) were never written.
+    broken = path(config, "w1l1-map.md")
+    damaged = broken.read_bytes() + b"\xff\xfe saved as Latin-1\n"
+    broken.write_bytes(damaged)
+    path(config, "w1l2-notes.md").unlink()
+    path(config, "index.md").unlink()
+    capsys.readouterr()
+    assert run_render(config) == EXIT_OK
+    err = capsys.readouterr().err
+    assert "DEMO1000/w1l1-map.md: not UTF-8 text" in err
+    assert broken.read_bytes() == damaged  # the reader's file is left as it is
+    assert path(config, "w1l2-notes.md").is_file()
+    assert path(config, "index.md").is_file()
+
+
 def test_marks_alone_are_not_reported(config: Config, capsys: pytest.CaptureFixture[str]) -> None:
     set_level_cell(config, 3, "yellow ✏️")
     set_level_cell(config, 4, "🔴 exam Quiz 1")

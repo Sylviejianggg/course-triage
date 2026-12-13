@@ -239,6 +239,8 @@ def to_map(out: MapOut, inp: LectureInput) -> tuple[list[MapRow], list[KeyPoint]
             problems.append(f"two rows for §{r.section}")
         else:
             rows_by_section[r.section] = r
+            if not r.summary.split():  # the database refuses an empty one
+                problems.append(f"§{r.section} has no summary")
     if missing := [n for n in expected if n not in rows_by_section]:
         problems.append("no row for " + ", ".join(f"§{n}" for n in missing))
     if problems:
@@ -314,6 +316,10 @@ def to_map(out: MapOut, inp: LectureInput) -> tuple[list[MapRow], list[KeyPoint]
         if k.material is not None:
             cited = [k.page] if k.page is not None else []
             found += material_problems(k.material, cited, all_materials, "source")
+        elif k.page is not None and k.page < 1:
+            found.append(f"source: no page {k.page}")
+        # No page is below 1 and the database refuses one; the flag above says what was cited.
+        page = k.page if k.page is None or k.page >= 1 else None
         if not k.text.strip():
             continue
         key_points.append(
@@ -322,7 +328,7 @@ def to_map(out: MapOut, inp: LectureInput) -> tuple[list[MapRow], list[KeyPoint]
                 text=" ".join(k.text.split()),
                 section=k.section,
                 material=k.material,
-                page=k.page,
+                page=page,
                 problems=tuple(found),
             )
         )

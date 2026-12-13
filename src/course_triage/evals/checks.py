@@ -13,7 +13,7 @@ when it is rendered, and its § range is validated when it is written.
 import re
 import sqlite3
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import pairwise
 from pathlib import Path
 
@@ -278,24 +278,34 @@ def check_course(
         mapped = map_of(conn, transcript_id)
         assert mapped is not None
         _, points = notes_of(conn, transcript_id) or ([], [])
-        files = {
-            kind: path.read_text(encoding="utf-8") if path.is_file() else None
-            for kind in ("map", "notes")
-            for path in [output_dir / code / f"{lecture.key}-{kind}.md"]
-        }
-        checked.append(
-            check_lecture(
-                lecture,
-                segments_of(conn, transcript_id),
-                sections_of(conn, transcript_id),
-                *mapped,
-                points,
-                lecture_slides(conn, course_id, week, seq),
-                files["map"],
-                files["notes"],
-                labels_of(conn, transcript_id),
-            )
+        files: dict[str, str | None] = {}
+        unreadable = []
+        for kind in ("map", "notes"):
+            path = output_dir / code / f"{lecture.key}-{kind}.md"
+            try:
+                files[kind] = path.read_text(encoding="utf-8") if path.is_file() else None
+            except UnicodeDecodeError:  # one file saved in another encoding: say which
+                files[kind] = None
+                unreadable.append(kind)
+        checks = check_lecture(
+            lecture,
+            segments_of(conn, transcript_id),
+            sections_of(conn, transcript_id),
+            *mapped,
+            points,
+            lecture_slides(conn, course_id, week, seq),
+            files["map"],
+            files["notes"],
+            labels_of(conn, transcript_id),
         )
+        if unreadable:
+            missing = {f"{kind} file: missing" for kind in unreadable}
+            checks = replace(
+                checks,
+                failures=tuple(f for f in checks.failures if f not in missing)
+                + tuple(f"{kind} file: not UTF-8 text" for kind in unreadable),
+            )
+        checked.append(checks)
     return checked
 
 

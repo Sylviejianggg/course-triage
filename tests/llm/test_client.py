@@ -1,6 +1,7 @@
 import json
+import re
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Literal
 
@@ -121,6 +122,34 @@ def test_request_shape(conn: sqlite3.Connection, tmp_path: Path, fake: FakeAnthr
     body, headers = fake.body(1), fake.requests[1].headers
     assert "fallbacks" not in body and "anthropic-beta" not in headers
     assert "effort" not in body["output_config"]
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda text: text[: len(text) // 2],  # cut off: not JSON
+        lambda text: text.replace('"red"', '"crimson"'),  # breaks the schema
+        lambda text: text.replace('"usage"', '"usage_gone"'),  # a field is missing
+        lambda text: "[]",  # not an object
+        lambda text: text.replace('"served_model"', '"served_gone"'),  # read when recording
+        lambda text: re.sub(r'"stop_reason": *"[a-z_]*"', '"stop_reason": 7', text),
+        lambda text: re.sub(r'"output_tokens": (\d+)', r'"output_tokens": "\1"', text),
+        lambda text: re.sub(r'"input_tokens": \d+', '"input_tokens": -5', text),
+        lambda text: text.replace('"model": "claude-sonnet-5-5"', '"model": "claude-nobody"'),
+    ],
+)
+def test_a_damaged_cassette_is_an_llm_error(
+    conn: sqlite3.Connection, tmp_path: Path, fake: FakeAnthropic, damage: Callable[[str], str]
+) -> None:
+    # An LlmError fails this lecture alone; anything else stopped every lecture after it.
+    fake.replies.append(Reply(ANSWER))
+    req = request()
+    llm(conn, tmp_path, fake, "record").call(req)
+    path = tmp_path / "cassettes" / f"{req.hash()}.json"
+    path.write_text(damage(path.read_text(encoding="utf-8")), encoding="utf-8")
+    with pytest.raises(LlmError, match=f"map: cassette {req.hash()[:12]} cannot be read"):
+        llm(conn, tmp_path, None, "replay").call(req)
+    assert [r["mode"] for r in calls(conn)] == ["live"]  # nothing recorded for the replay
 
 
 def test_replay_mode_never_calls_the_api(conn: sqlite3.Connection, tmp_path: Path) -> None:

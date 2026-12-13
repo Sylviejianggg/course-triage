@@ -485,7 +485,11 @@ def write_file(
     carried into ``body`` (the marks on a map, once they are stored as labels).
     """
     if path.exists():
-        digest, old_body = split_front_matter(path.read_text(encoding="utf-8"))
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:  # saved in another encoding: not a file we can update
+            return Written.FOREIGN
+        digest, old_body = split_front_matter(text)
         if digest is None:
             return Written.FOREIGN
         edited = hashlib.sha256(old_body.encode()).hexdigest() != digest

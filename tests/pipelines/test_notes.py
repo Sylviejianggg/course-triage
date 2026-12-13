@@ -124,6 +124,29 @@ def test_notes_without_points_are_rejected() -> None:
         to_notes(NotesOut(logistics=[], topics=[]), inp)
 
 
+@pytest.mark.parametrize(
+    ("changes", "problem"),
+    [
+        ({"title": " "}, "has no title"),
+        ({"body": "　\n"}, "has no body"),  # a full-width space, as a Chinese answer may use
+    ],
+)
+def test_a_point_without_a_title_or_body_is_rejected(changes: dict[str, str], problem: str) -> None:
+    """The database refuses an empty one: it must fail this lecture, not the whole run."""
+    inp = full_input("w1l1")
+    with pytest.raises(NotesError, match=f"knowledge point 2: .*{problem}"):
+        to_notes(edit_point(reference("w1l1", inp), 1, **changes), inp)
+
+
+def test_a_topic_without_a_title_is_rejected() -> None:
+    inp = full_input("w1l1")
+    out = reference("w1l1", inp)
+    topics = list(out.topics)
+    topics[1] = topics[1].model_copy(update={"title": " \t"})
+    with pytest.raises(NotesError, match="topic 2 has no title"):
+        to_notes(out.model_copy(update={"topics": topics}), inp)
+
+
 def problems_of(key: str, index: int, **changes: Any) -> tuple[str, ...]:
     inp = full_input(key)
     _, points = to_notes(edit_point(reference(key, inp), index, **changes), inp)
@@ -138,6 +161,14 @@ def test_unverifiable_references_are_flagged() -> None:
     assert problems_of("w1l1", 0, related=["exam-2019"]) == (
         "related: no document 'exam-2019' was given",
     )
+
+
+def test_pages_without_slides_are_flagged_and_not_stored() -> None:
+    """The database refuses pages with no slides named: flag them, keep the point, drop them."""
+    inp = full_input("w1l1")
+    _, points = to_notes(edit_point(reference("w1l1", inp), 0, slides=None, pages=[2]), inp)
+    assert points[0].problems == ("slides: no material named",)
+    assert points[0].pages == ()
 
 
 CELLS = ("In:\nfor x in xs:\n    total += x\nOut:\n42", "In:\ntotal = 0")
@@ -211,6 +242,24 @@ def test_nothing_comes_from_a_graded_section_alone() -> None:
     assert all("Assignment" not in n.text for n in logistics)
     assert all("duplicate" not in p.body for p in points)
     assert points[-1].first_section == 5 and points[-1].last_section == 8  # spanning is fine
+
+
+def test_notes_whose_points_are_all_on_graded_sections_are_rejected() -> None:
+    """Dropping them would leave notes with no point, stored as done and never asked again."""
+    inp = full_input("w1l2")
+    out = reference("w1l2", inp)
+    on_graded = [
+        t.model_copy(
+            update={
+                "points": [
+                    p.model_copy(update={"first_section": 6, "last_section": 6}) for p in t.points
+                ]
+            }
+        )
+        for t in out.topics
+    ]
+    with pytest.raises(NotesError, match="no knowledge points outside graded sections"):
+        to_notes(out.model_copy(update={"topics": on_graded}), inp)
 
 
 def test_request_has_slides_map_and_document_names_only() -> None:

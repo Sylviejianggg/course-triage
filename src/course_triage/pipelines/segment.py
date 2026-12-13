@@ -165,19 +165,34 @@ def to_sections(out: SegmentationOut, lines: Sequence[Line]) -> list[Section]:
             "cassette; run again with mode 'record' to ask the model again"
         )
 
-    sections = []
+    times = []
     for i, s in enumerate(proposed):
         end_line = proposed[i + 1].start_line - 1 if i + 1 < len(proposed) else len(lines) - 1
-        sections.append(
-            Section(
-                n=i + 1,
-                start_ms=lines[s.start_line].start_ms,
-                end_ms=lines[end_line].end_ms,
-                kind=s.kind,
-                title=GRADED_TITLE if s.kind == "graded" else " ".join(s.title.split()),
+        times.append((lines[s.start_line].start_ms, lines[end_line].end_ms))
+    # Sections cannot overlap by line, but they can by time when the caption cues overlap or
+    # are out of order. That is the transcript's fault, so the model is not blamed.
+    for n, (start, end) in enumerate(times, 1):
+        if end <= start:
+            problems.append(f"§{n} ends at {end} ms, before it starts at {start} ms")
+        if n > 1 and start < times[n - 2][1]:
+            problems.append(
+                f"§{n} starts at {start} ms, before §{n - 1} ends at {times[n - 2][1]} ms"
             )
+    if problems:
+        raise SegmentationError(
+            "caption times overlap or run out of order: " + "; ".join(problems) + ". The "
+            "transcript's cues need fixing; asking the model again will not help"
         )
-    return sections
+    return [
+        Section(
+            n=i + 1,
+            start_ms=start,
+            end_ms=end,
+            kind=s.kind,
+            title=GRADED_TITLE if s.kind == "graded" else " ".join(s.title.split()),
+        )
+        for i, (s, (start, end)) in enumerate(zip(proposed, times, strict=True))
+    ]
 
 
 def segment(

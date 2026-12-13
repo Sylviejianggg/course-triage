@@ -172,14 +172,41 @@ class LlmClient:
     def _replay[T: BaseModel](
         self, request: LlmRequest[T], request_hash: str, path: Path
     ) -> LlmResult[T]:
-        saved = json.loads(path.read_text(encoding="utf-8"))
-        response = saved["response"]
-        output = request.output_type.model_validate(response["output"])
-        usages = [Usage(**u) for u in response["usage"]]
-        # Another service's cassette carries what the call cost (ADR 0025), so a replay needs
-        # no prices: it spends nothing. Older ones without it are priced as before.
-        cost = response.get("cost_usd") if self.endpoint is not None else None
-        call = self._record(request, request_hash, "replay", response, usages, 0, cost)
+        # A damaged cassette fails this request alone, like any other LlmError: anything else
+        # would stop every lecture after it. Only the error's type is shown: its message can
+        # quote the cassette, which is course content.
+        # Everything the record below reads is checked here too, so nothing after this point
+        # can raise on a damaged cassette.
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            response = saved["response"]
+            output = request.output_type.model_validate(response["output"])
+            usages = [Usage(**u) for u in response["usage"]]
+            for name in ("served_model", "stop_reason"):
+                if not isinstance(response[name], str):
+                    raise TypeError(name)
+            for usage in usages:
+                counts = (
+                    usage.input_tokens,
+                    usage.output_tokens,
+                    usage.cache_read,
+                    usage.cache_write,
+                )
+                if not isinstance(usage.model, str) or not all(_is_count(n) for n in counts):
+                    raise TypeError("usage")
+            # Another service's cassette carries what the call cost (ADR 0025), so a replay
+            # needs no prices: it spends nothing. Older ones without it are priced as before.
+            cost = response.get("cost_usd") if self.endpoint is not None else None
+            if cost is None:
+                cost = sum(self._cost(request, u) for u in usages)  # unknown model: ValueError
+            elif isinstance(cost, bool) or not isinstance(cost, (int, float)) or cost < 0:
+                raise TypeError("cost_usd")
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise LlmError(
+                f"{request.purpose}: cassette {request_hash[:12]} cannot be read "
+                f"({type(exc).__name__}); delete it, or run with mode 'record' to ask again"
+            ) from exc
+        call = self._record(request, request_hash, "replay", response, usages, 0, float(cost))
         return LlmResult(output, call)
 
     # ------------------------------------------------------------------ live
@@ -421,3 +448,8 @@ def _write_cassette(path: Path, data: dict[str, Any]) -> None:
         json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     os.replace(tmp, path)  # never leave a half-written cassette behind
+
+
+def _is_count(value: object) -> bool:
+    """A token count as a cassette must hold it: a non-negative int, not a bool."""
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
