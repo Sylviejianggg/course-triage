@@ -1,0 +1,522 @@
+{
+ "lecture": "FAKE1000 w1l1 (inconsistent fake maps)",
+ "sections": [
+  {
+   "n": 1,
+   "start_ms": 0,
+   "end_ms": 180000
+  },
+  {
+   "n": 2,
+   "start_ms": 180000,
+   "end_ms": 480000
+  },
+  {
+   "n": 3,
+   "start_ms": 480000,
+   "end_ms": 840000
+  },
+  {
+   "n": 4,
+   "start_ms": 840000,
+   "end_ms": 1080000
+  },
+  {
+   "n": 5,
+   "start_ms": 1080000,
+   "end_ms": 1500000
+  },
+  {
+   "n": 6,
+   "start_ms": 1500000,
+   "end_ms": 1800000
+  },
+  {
+   "n": 7,
+   "start_ms": 1800000,
+   "end_ms": 2040000
+  },
+  {
+   "n": 8,
+   "start_ms": 2040000,
+   "end_ms": 2400000
+  },
+  {
+   "n": 9,
+   "start_ms": 2400000,
+   "end_ms": 2580000
+  },
+  {
+   "n": 10,
+   "start_ms": 2580000,
+   "end_ms": 2880000
+  },
+  {
+   "n": 11,
+   "start_ms": 2880000,
+   "end_ms": 3120000
+  },
+  {
+   "n": 12,
+   "start_ms": 3120000,
+   "end_ms": 3480000
+  },
+  {
+   "n": 13,
+   "start_ms": 3480000,
+   "end_ms": 3780000
+  },
+  {
+   "n": 14,
+   "start_ms": 3780000,
+   "end_ms": 4020000
+  },
+  {
+   "n": 15,
+   "start_ms": 4020000,
+   "end_ms": 4200000
+  },
+  {
+   "n": 16,
+   "start_ms": 4200000,
+   "end_ms": 4560000
+  },
+  {
+   "n": 17,
+   "start_ms": 4560000,
+   "end_ms": 4860000
+  },
+  {
+   "n": 18,
+   "start_ms": 4860000,
+   "end_ms": 5100000
+  },
+  {
+   "n": 19,
+   "start_ms": 5100000,
+   "end_ms": 5340000
+  },
+  {
+   "n": 20,
+   "start_ms": 5340000,
+   "end_ms": 5640000
+  },
+  {
+   "n": 21,
+   "start_ms": 5640000,
+   "end_ms": 5820000
+  },
+  {
+   "n": 22,
+   "start_ms": 5820000,
+   "end_ms": 6060000
+  },
+  {
+   "n": 23,
+   "start_ms": 6060000,
+   "end_ms": 6360000
+  },
+  {
+   "n": 24,
+   "start_ms": 6360000,
+   "end_ms": 6600000
+  },
+  {
+   "n": 25,
+   "start_ms": 6600000,
+   "end_ms": 6840000
+  }
+ ],
+ "runs": [
+  {
+   "name": "run1",
+   "rows": [
+    {
+     "section": 1,
+     "level": "white",
+     "basis": "inferred"
+    },
+    {
+     "section": 2,
+     "level": "yellow",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 3,
+     "level": "red",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 4,
+     "level": "red",
+     "basis": "lecturer_quote"
+    },
+    {
+     "section": 5,
+     "level": "red",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 6,
+     "level": "red",
+     "basis": "past_exam"
+    },
+    {
+     "section": 7,
+     "level": "yellow",
+     "basis": "inferred"
+    },
+    {
+     "section": 8,
+     "level": "red",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 9,
+     "level": "white",
+     "basis": "inferred"
+    },
+    {
+     "section": 10,
+     "level": "red",
+     "basis": "lecturer_quote"
+    },
+    {
+     "section": 11,
+     "level": "red",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 12,
+     "level": "red",
+     "basis": "practice_lab"
+    },
+    {
+     "section": 13,
+     "level": "yellow",
+     "basis": "inferred"
+    },
+    {
+     "section": 14,
+     "level": "red",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 15,
+     "level": "white",
+     "basis": "inferred"
+    },
+    {
+     "section": 16,
+     "level": "red",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 17,
+     "level": "red",
+     "basis": "lecturer_quote"
+    },
+    {
+     "section": 18,
+     "level": "red",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 19,
+     "level": "yellow",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 20,
+     "level": "red",
+     "basis": "past_exam"
+    },
+    {
+     "section": 21,
+     "level": "white",
+     "basis": "inferred"
+    },
+    {
+     "section": 22,
+     "level": "red",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 23,
+     "level": "red",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 24,
+     "level": "yellow",
+     "basis": "inferred"
+    },
+    {
+     "section": 25,
+     "level": "white",
+     "basis": "inferred"
+    }
+   ]
+  },
+  {
+   "name": "run2",
+   "rows": [
+    {
+     "section": 1,
+     "level": "white",
+     "basis": "inferred"
+    },
+    {
+     "section": 2,
+     "level": "yellow",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 3,
+     "level": "yellow",
+     "basis": "inferred"
+    },
+    {
+     "section": 4,
+     "level": "red",
+     "basis": "lecturer_quote"
+    },
+    {
+     "section": 5,
+     "level": "yellow",
+     "basis": "inferred"
+    },
+    {
+     "section": 6,
+     "level": "red",
+     "basis": "past_exam"
+    },
+    {
+     "section": 7,
+     "level": "yellow",
+     "basis": "inferred"
+    },
+    {
+     "section": 8,
+     "level": "yellow",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 9,
+     "level": "white",
+     "basis": "inferred"
+    },
+    {
+     "section": 10,
+     "level": "red",
+     "basis": "lecturer_quote"
+    },
+    {
+     "section": 11,
+     "level": "yellow",
+     "basis": "inferred"
+    },
+    {
+     "section": 12,
+     "level": "red",
+     "basis": "practice_lab"
+    },
+    {
+     "section": 13,
+     "level": "yellow",
+     "basis": "inferred"
+    },
+    {
+     "section": 14,
+     "level": "yellow",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 15,
+     "level": "white",
+     "basis": "inferred"
+    },
+    {
+     "section": 16,
+     "level": "yellow",
+     "basis": "inferred"
+    },
+    {
+     "section": 17,
+     "level": "red",
+     "basis": "lecturer_quote"
+    },
+    {
+     "section": 18,
+     "level": "red",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 19,
+     "level": "yellow",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 20,
+     "level": "red",
+     "basis": "past_exam"
+    },
+    {
+     "section": 21,
+     "level": "white",
+     "basis": "inferred"
+    },
+    {
+     "section": 22,
+     "level": "white",
+     "basis": "inferred"
+    },
+    {
+     "section": 23,
+     "level": "red",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 24,
+     "level": "yellow",
+     "basis": "inferred"
+    },
+    {
+     "section": 25,
+     "level": "white",
+     "basis": "inferred"
+    }
+   ]
+  },
+  {
+   "name": "run3",
+   "rows": [
+    {
+     "section": 1,
+     "level": "white",
+     "basis": "inferred"
+    },
+    {
+     "section": 2,
+     "level": "yellow",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 3,
+     "level": "red",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 4,
+     "level": "red",
+     "basis": "lecturer_quote"
+    },
+    {
+     "section": 5,
+     "level": "red",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 6,
+     "level": "red",
+     "basis": "past_exam"
+    },
+    {
+     "section": 7,
+     "level": "red",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 8,
+     "level": "red",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 9,
+     "level": "white",
+     "basis": "inferred"
+    },
+    {
+     "section": 10,
+     "level": "red",
+     "basis": "lecturer_quote"
+    },
+    {
+     "section": 11,
+     "level": "red",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 12,
+     "level": "red",
+     "basis": "practice_lab"
+    },
+    {
+     "section": 13,
+     "level": "red",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 14,
+     "level": "red",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 15,
+     "level": "white",
+     "basis": "inferred"
+    },
+    {
+     "section": 16,
+     "level": "red",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 17,
+     "level": "red",
+     "basis": "lecturer_quote"
+    },
+    {
+     "section": 18,
+     "level": "yellow",
+     "basis": "inferred"
+    },
+    {
+     "section": 19,
+     "level": "yellow",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 20,
+     "level": "red",
+     "basis": "past_exam"
+    },
+    {
+     "section": 21,
+     "level": "white",
+     "basis": "inferred"
+    },
+    {
+     "section": 22,
+     "level": "red",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 23,
+     "level": "red",
+     "basis": "assessment_info"
+    },
+    {
+     "section": 24,
+     "level": "yellow",
+     "basis": "inferred"
+    },
+    {
+     "section": 25,
+     "level": "white",
+     "basis": "inferred"
+    }
+   ]
+  }
+ ]
+}
