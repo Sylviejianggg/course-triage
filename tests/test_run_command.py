@@ -35,6 +35,7 @@ from course_triage.models import Section
 from course_triage.pipelines.segment import SegmentationOut
 from course_triage.store import connect, transaction, utc_now
 from course_triage.store.courses import ensure_course
+from course_triage.store.db import StoreError
 from course_triage.store.llm_calls import LlmCall, add_llm_call
 from course_triage.store.sections import add_sections, unsegmented_transcripts
 from tests.llm.fake_anthropic import FakeAnthropic, Reply
@@ -385,3 +386,60 @@ def test_out_of_credit_stops_the_whole_run(config: Config, monkeypatch: pytest.M
     assert called == []
     assert heard == [RUN_NOTICES[EXIT_OUT_OF_CREDIT]]
     assert "top up" in heard[0]
+
+
+def test_a_failed_step_does_not_swallow_the_graded_notice(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The graded notice is a red-line reminder, and it is only ever sent on the run that
+    segments the lecture: a failure later in that run must not replace it."""
+    monkeypatch.setattr("course_triage.cli.run_segment", segment_missing_the_graded_walkthrough)
+    monkeypatch.setattr("course_triage.cli.run_map", lambda *a, **k: EXIT_OK)
+    monkeypatch.setattr("course_triage.cli.run_notes", lambda *a, **k: EXIT_FAILED)
+    heard: list[str] = []
+    assert run_all(config, {}, llm=True, notify=heard.append) == EXIT_FAILED
+    assert heard == [RUN_NOTICES[EXIT_FAILED], GRADED_NOTICE]
+    # The next run succeeds and segments nothing new: neither is said again.
+    monkeypatch.setattr("course_triage.cli.run_notes", lambda *a, **k: EXIT_OK)
+    assert run_all(config, {}, llm=True, notify=heard.append) == EXIT_OK
+    assert heard == [RUN_NOTICES[EXIT_FAILED], GRADED_NOTICE]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [sqlite3.OperationalError("database is locked"), StoreError("the database is damaged")],
+    ids=["sqlite", "store"],  # connect() refuses a damaged database with a StoreError
+)
+def test_a_database_error_in_the_graded_check_is_said_not_raised(
+    config: Config,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    error: Exception,
+) -> None:
+    """When the step failed because of the database, checking it for graded work may fail
+    too: the run still ends with its own failure, said once, and no traceback."""
+    monkeypatch.setattr("course_triage.cli.run_segment", segment_missing_the_graded_walkthrough)
+    monkeypatch.setattr("course_triage.cli.run_map", lambda *a, **k: EXIT_OK)
+    monkeypatch.setattr("course_triage.cli.run_notes", lambda *a, **k: EXIT_FAILED)
+
+    def broken(*args: object) -> int:
+        raise error
+
+    monkeypatch.setattr("course_triage.cli.newly_flagged", broken)
+    heard: list[str] = []
+    assert run_all(config, {}, llm=True, notify=heard.append) == EXIT_FAILED
+    assert heard == [RUN_NOTICES[EXIT_FAILED]]
+    assert str(error) in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("stop", [EXIT_LOGIN_EXPIRED, EXIT_OUT_OF_CREDIT])
+def test_a_stop_that_needs_the_user_outranks_an_earlier_plain_failure(
+    config: Config, monkeypatch: pytest.MonkeyPatch, stop: int
+) -> None:
+    """Ed down (1) then a rejected API key (3) or an empty LLM account (4): the run stops
+    either way, and the notice must be the one the user has to act on, not "see the log"."""
+    monkeypatch.setattr("course_triage.cli.run_sync", lambda *a, **k: EXIT_FAILED)
+    monkeypatch.setattr("course_triage.cli.run_segment", lambda *a, **k: stop)
+    heard: list[str] = []
+    assert run_all(config, {}, llm=True, notify=heard.append) == stop
+    assert heard == [RUN_NOTICES[stop]]

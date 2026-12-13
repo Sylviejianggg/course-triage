@@ -12,6 +12,7 @@ import tempfile
 import textwrap
 from collections import Counter
 from collections.abc import Callable, Sequence
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
@@ -917,6 +918,7 @@ def run_cheatsheet(config: Config, code: str, weeks: tuple[int, int], pages: int
 
 
 # What an unattended run tells the user when it needs them (fixed text only).
+_NEEDS_THE_USER = {EXIT_CONFIG: 1, EXIT_LOGIN_EXPIRED: 1, EXIT_OUT_OF_CREDIT: 1}
 RUN_NOTICES = {
     EXIT_FAILED: "A run failed; see the log.",
     EXIT_CONFIG: "A run stopped: configuration error; see the log.",
@@ -949,8 +951,10 @@ def run_all(
 
     What the scheduled job runs (ADR 0013). A failed step does not stop the later ones, which
     carry on with what is ready; a configuration error, a rejected credential or an empty
-    LLM account does, as it needs the user. Returns the first failure's exit code;
-    ``notify`` hears about it.
+    LLM account does, as it needs the user. Returns the first failure's exit code, unless a
+    later one needs the user;
+    ``notify`` hears about it, and then about a lecture segmented this run that may summarise
+    graded work.
     ``sync=False`` is for a caller that has just synced (``add``, ADR 0021 revision).
     """
     client = anthropic_client
@@ -966,6 +970,11 @@ def run_all(
     pending: list[int] = []  # lectures this run will segment, once sync has found them
     for i, step in enumerate(steps):
         result = step()
+        # The code the user hears: one that needs them (a rejected key, a configuration error,
+        # an empty LLM account) outranks a plain failure before it; otherwise the first
+        # failure's.
+        if _NEEDS_THE_USER.get(result, 0) > _NEEDS_THE_USER.get(code, 0):
+            code = result
         code = code or result
         if sync and i == 0 and config.db_path.exists():
             conn = connect(config.db_path)
@@ -982,10 +991,15 @@ def run_all(
     if notify is not None:
         if code != EXIT_OK:
             notify(RUN_NOTICES[code])
-        elif pending:
-            conn = connect(config.db_path)
-            flagged = newly_flagged(conn, pending)
-            conn.close()
+        # Said even after a failure: only this run segmented these lectures, so a later run
+        # would never say it, and it is a red-line reminder.
+        if pending:
+            try:
+                with closing(connect(config.db_path)) as conn:
+                    flagged = newly_flagged(conn, pending)
+            except (sqlite3.Error, StoreError) as exc:  # the step may have failed on it too
+                print(f"Could not check the new lectures for graded work: {exc}", file=sys.stderr)
+                flagged = 0
             if flagged:
                 notify(GRADED_NOTICE)
     return code
