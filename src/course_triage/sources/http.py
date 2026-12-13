@@ -94,8 +94,14 @@ class ReadOnlyClient:
             timeout=policy.timeout_s,
             follow_redirects=True,
             transport=transport,
-            # Runs for the first request and for every redirect hop.
-            event_hooks={"request": [lambda r: check_allowed(r, policy.allowed_hosts)]},
+            # Runs for the first request and for every redirect hop: each hop is checked, then
+            # waits for its slot like any other request.
+            event_hooks={
+                "request": [
+                    lambda r: check_allowed(r, policy.allowed_hosts),
+                    lambda _: self._wait_for_slot(),
+                ]
+            },
         )
 
     def __enter__(self) -> "ReadOnlyClient":
@@ -126,7 +132,6 @@ class ReadOnlyClient:
     ) -> httpx.Response:
         attempt = 0
         while True:
-            self._wait_for_slot()
             started = self._clock()
             try:
                 response = self._client.get(url, params=params)

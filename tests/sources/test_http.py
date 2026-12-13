@@ -135,6 +135,19 @@ def test_requests_are_spaced_by_min_interval() -> None:
     assert clock.sleeps == [2.5, 1.5]
 
 
+def test_redirect_hops_are_spaced_by_min_interval() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        hops = int(request.url.path.rsplit("/", 1)[1])
+        if hops == 0:
+            return httpx.Response(200)
+        return httpx.Response(302, headers={"Location": f"{BASE}/r/{hops - 1}"})
+
+    client, clock, seen = make_client(handler, min_interval_s=2.0)
+    client.get(f"{BASE}/r/3")
+    assert len(seen) == 4
+    assert clock.sleeps == [2.0, 2.0, 2.0]
+
+
 def test_retries_429_honouring_retry_after() -> None:
     responses = iter([httpx.Response(429, headers={"Retry-After": "7"}), httpx.Response(200)])
     client, clock, seen = make_client(lambda _: next(responses), min_interval_s=0)
