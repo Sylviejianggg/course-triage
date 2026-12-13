@@ -151,6 +151,40 @@ def test_a_configuration_error_stops_the_run(config: Config) -> None:
     assert heard == [RUN_NOTICES[EXIT_CONFIG]]
 
 
+def test_ed_being_down_does_not_hold_back_the_inbox(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lectures already exported to the inbox are imported and processed even when Ed
+    cannot be reached; the run still fails, so the user hears about Ed."""
+    with_ed = replace(config, courses=(Course("DEMO1000", "T1", ed=EdCourse(1000)),))
+
+    def ed_down(*args: object, **kwargs: object) -> None:
+        raise OSError("Network is unreachable")
+
+    monkeypatch.setattr("course_triage.cli.sync_ed", ed_down)
+    heard: list[str] = []
+    code = run_all(with_ed, {"ED_API_TOKEN": "x"}, llm=True, notify=heard.append)
+    assert code == EXIT_FAILED
+    assert heard == [RUN_NOTICES[EXIT_FAILED]]
+    assert commands(with_ed)[0] == ("sync", "failed")
+    assert sorted(p.name for p in (config.output_dir / "DEMO1000").iterdir()) == [
+        "index.md",
+        "w1l1-map.md",
+        "w1l1-notes.md",
+        "w1l2-map.md",
+        "w1l2-notes.md",
+    ]
+
+
+def test_the_notify_help_names_both_notices(capsys: pytest.CaptureFixture[str]) -> None:
+    """--notify also reports a lecture that may summarise graded work, not only failures."""
+    with pytest.raises(SystemExit):
+        main(["run", "--help"])
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "if the run fails" in help_text
+    assert "graded work" in help_text
+
+
 def test_notify_only_when_asked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     heard: list[str] = []
     monkeypatch.setattr("course_triage.cli.macos_notify", heard.append)
@@ -204,6 +238,34 @@ def test_a_misspelled_config_key_is_notified(
     assert heard == []
     assert main([*base, "--notify"]) == EXIT_CONFIG
     assert heard == [RUN_NOTICES[EXIT_CONFIG]]
+
+
+@pytest.mark.parametrize(
+    ("step", "error"),
+    [
+        ("run_render", RuntimeError("a bug in render")),
+        ("run_sync", sqlite3.OperationalError("database is locked")),
+    ],
+)
+def test_a_run_stopped_by_an_unexpected_error_is_notified(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: str, error: Exception
+) -> None:
+    """Any error that ends a scheduled run, not only a config or database one, must say so:
+    the traceback goes to a log nobody reads. The traceback itself is kept."""
+    heard: list[str] = []
+    monkeypatch.setattr("course_triage.cli.macos_notify", heard.append)
+
+    def fail(*args: object, **kwargs: object) -> int:
+        raise error
+
+    monkeypatch.setattr(f"course_triage.cli.{step}", fail)
+    base = _scheduled_run(tmp_path, CONFIG)
+    with pytest.raises(type(error)):
+        main(base)
+    assert heard == []
+    with pytest.raises(type(error)):
+        main([*base, "--notify"])
+    assert heard == [RUN_NOTICES[EXIT_FAILED]]
 
 
 def test_notification_text_is_escaped_for_applescript(monkeypatch: pytest.MonkeyPatch) -> None:

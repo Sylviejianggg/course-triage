@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx
 
-from course_triage.sources.http import ClientPolicy, ForbiddenRequest, ReadOnlyClient
+from course_triage.sources.http import ClientPolicy, ForbiddenRequest, HttpError, ReadOnlyClient
 
 ED_HOST = "edstem.org"
 PAGE_SIZE = 100
@@ -46,16 +46,23 @@ class EdApi:
     def list_threads(self, course_id: int) -> list[dict[str, Any]]:
         """All threads of a course, newest first."""
         threads: list[dict[str, Any]] = []
+        seen: set[object] = set()
         for page in range(MAX_PAGES):
             data = self._get(
                 f"/courses/{course_id}/threads",
                 {"limit": PAGE_SIZE, "offset": page * PAGE_SIZE, "sort": "new"},
             )
             batch = data.get("threads", [])
-            threads.extend(batch)
+            # A thread posted while paging shifts the next page by one: its first entry is the
+            # last one of this page again. The new thread itself comes with the next sync.
+            for thread in batch:
+                if thread.get("id") not in seen:
+                    seen.add(thread.get("id"))
+                    threads.append(thread)
             if len(batch) < PAGE_SIZE:
                 return threads
-        raise RuntimeError(f"more than {MAX_PAGES} pages of threads; refusing to continue")
+        # An HttpError, so `sync` reports it and records the run as failed, without a traceback.
+        raise HttpError(f"more than {MAX_PAGES} pages of threads; refusing to continue")
 
     def get_thread(self, thread_id: int) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         """Thread detail (with answers and comments) and the users it mentions."""

@@ -119,16 +119,39 @@ def install(spec: dict[str, Any], agents_dir: Path, launchctl: Launchctl = run_l
     """Write the agent and load it, replacing any earlier one."""
     if not spec["StartCalendarInterval"]:
         raise ScheduleError("no lecture times: add [[courses.timetable]] to the config")
+    # Every file first: if one cannot be written, the old agent is still loaded.
     Path(spec["StandardOutPath"]).parent.mkdir(parents=True, exist_ok=True)
-    launchctl(["bootout", f"{_domain()}/{LABEL}"])  # fails harmlessly when none is loaded
     path = agent_path(agents_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_bytes(plistlib.dumps(spec))
-    tmp.replace(path)
+    old = path.read_bytes() if path.is_file() else None
+    launchctl(["bootout", f"{_domain()}/{LABEL}"])  # fails harmlessly when none is loaded
+    try:
+        tmp.replace(path)
+    except OSError as exc:
+        tmp.unlink(missing_ok=True)
+        raise ScheduleError(_put_back(path, old, launchctl, f"cannot write {path}: {exc}")) from exc
     if launchctl(["bootstrap", _domain(), str(path)]) != 0:
-        raise ScheduleError(f"launchctl could not load {path}")
+        raise ScheduleError(_put_back(path, old, launchctl, f"launchctl could not load {path}"))
     return path
+
+
+def _put_back(path: Path, old: bytes | None, launchctl: Launchctl, failure: str) -> str:
+    """After a failed install: load the previous agent again, and say what is installed now.
+    No file is left that does not load: launchd would load it at the next login, despite
+    "Install failed"."""
+    if old is not None:
+        try:
+            path.write_bytes(old)
+            if launchctl(["bootstrap", _domain(), str(path)]) == 0:
+                return f"{failure}; the previous schedule is still installed"
+        except OSError:
+            pass
+    path.unlink(missing_ok=True)
+    if old is None:
+        return failure
+    return f"{failure}; the previous schedule could not be loaded again: nothing is installed"
 
 
 def uninstall(agents_dir: Path, launchctl: Launchctl = run_launchctl) -> bool:

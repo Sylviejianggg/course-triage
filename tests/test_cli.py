@@ -4,6 +4,7 @@ import sqlite3
 from dataclasses import replace
 from pathlib import Path
 
+import httpx
 import pytest
 
 from course_triage import __version__
@@ -31,6 +32,7 @@ from course_triage.config import (
 )
 from course_triage.demo.build import write_course
 from course_triage.pipelines.index import knowledge_index
+from course_triage.sources.ed import api as ed_api
 from course_triage.store import connect
 from tests.llm.fake_anthropic import FakeAnthropic, Reply
 from tests.llm.fake_openai import Completion, FakeOpenAI
@@ -38,7 +40,7 @@ from tests.pipelines.test_map import full_input
 from tests.pipelines.test_map import reference as reference_map
 from tests.pipelines.test_notes import reference as reference_notes
 from tests.pipelines.test_segment import reference
-from tests.sources.ed.fake_ed import COURSE_ID, FakeEd
+from tests.sources.ed.fake_ed import COURSE_ID, FakeEd, doc
 
 TOKEN = {"ED_API_TOKEN": "fake-token"}
 
@@ -160,6 +162,37 @@ def test_expired_token_is_its_own_exit_code(
     assert "revoked" not in error
 
 
+def test_an_inbox_failure_does_not_hide_an_expired_token(
+    config: Config, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The inbox is imported after an Ed failure; its own error must not replace Ed's, or the
+    # user hears "sync failed" instead of "update the token".
+    def inbox_broken(*args: object) -> None:
+        raise OSError("inbox not readable")
+
+    monkeypatch.setattr("course_triage.cli.sync_transcript_sources", inbox_broken)
+    code = run_sync(config, {"ED_API_TOKEN": "revoked"}, ed_transport=FakeEd().transport)
+    assert code == EXIT_LOGIN_EXPIRED
+    err = capsys.readouterr().err
+    assert "Update ED_API_TOKEN" in err
+    assert "inbox not readable" in err  # still said, not swallowed
+    assert runs(config)[0][0] == "login_expired"
+
+
+def test_a_names_file_that_cannot_be_saved_does_not_hide_an_expired_token(
+    config: Config, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def disk_full(*args: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("course_triage.cli.save_people", disk_full)
+    code = run_sync(config, {"ED_API_TOKEN": "revoked"}, ed_transport=FakeEd().transport)
+    assert code == EXIT_LOGIN_EXPIRED
+    err = capsys.readouterr().err
+    assert "Update ED_API_TOKEN" in err
+    assert "No space left on device" in err
+
+
 def test_missing_token_is_a_config_error(config: Config) -> None:
     assert run_sync(config, {}, ed_transport=FakeEd().transport) == EXIT_CONFIG
     assert runs(config)[0][0] == "failed"
@@ -170,6 +203,47 @@ def test_server_errors_fail_the_run(config: Config) -> None:
     fake.status = 404
     assert run_sync(config, TOKEN, ed_transport=fake.transport) == EXIT_FAILED
     assert runs(config)[0][0] == "failed"
+
+
+def test_too_many_pages_of_threads_fail_the_run_without_a_traceback(
+    config: Config, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(ed_api, "PAGE_SIZE", 1)
+    monkeypatch.setattr(ed_api, "MAX_PAGES", 2)  # the fake course has 3 threads
+    assert run_sync(config, TOKEN, ed_transport=FakeEd().transport) == EXIT_FAILED
+    assert "more than 2 pages" in capsys.readouterr().err
+    [(status, error)] = runs(config)
+    assert status == "failed"
+    assert error is not None and "more than 2 pages" in error
+
+
+def test_names_learnt_before_a_failure_are_kept(config: Config) -> None:
+    # Threads stored before the failure are not fetched again, so their authors' names would
+    # never be learnt, and a later thread that only mentions one of them would keep the name.
+    fake = FakeEd(users_per_thread=True)
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/threads/501":
+            return httpx.Response(404)
+        return fake.handle(request)
+
+    assert run_sync(config, TOKEN, ed_transport=httpx.MockTransport(handle)) == EXIT_FAILED
+    fake.threads[504] = {
+        **fake.threads[503],
+        "id": 504,
+        "title": "Revision notes",
+        "content": doc("Grace Hopper shared her notes last week."),  # privacy-check: ignore
+        "answers": [],
+        "comments": [],
+    }
+    assert run_sync(config, TOKEN, ed_transport=fake.transport) == EXIT_OK
+    conn = sqlite3.connect(config.db_path)
+    [(body,)] = conn.execute(
+        "SELECT p.body FROM ed_post p JOIN ed_thread t ON p.thread_id = t.id"
+        " WHERE t.ed_id = 504 AND p.kind = 'body'"
+    ).fetchall()
+    conn.close()
+    assert "Grace" not in body  # privacy-check: ignore
 
 
 def test_sync_imports_transcripts_from_the_inbox(

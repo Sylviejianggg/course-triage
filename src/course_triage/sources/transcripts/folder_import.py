@@ -50,7 +50,15 @@ class FolderImport:
                 )
                 continue
             week, seq, fmt = int(match.group(1)), int(match.group(2)), match.group(3).lower()
-            found.setdefault((week, seq), {})[fmt] = path
+            by_format = found.setdefault((week, seq), {})
+            if fmt in by_format:
+                # w01l1.vtt and w1l1.vtt name the same lecture: the later one is used, as before,
+                # and the other is reported rather than dropped without a word.
+                result.skipped.append(
+                    f"{course.code}/{by_format[fmt].name}: {path.name} is also"
+                    f" week {week} lecture {seq}; using it"
+                )
+            by_format[fmt] = path
 
         for (week, seq), by_format in sorted(found.items()):
             fmt = "json" if "json" in by_format else "vtt"

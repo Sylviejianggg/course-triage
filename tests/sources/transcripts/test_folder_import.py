@@ -61,6 +61,14 @@ def test_json_wins_over_vtt(config: Config, demo: Path) -> None:
     assert result.skipped == ["DEMO1000/w1l1.vtt: using the JSON for this lecture"]
 
 
+def test_two_names_for_one_lecture_are_reported(config: Config, demo: Path) -> None:
+    put(config, demo, "w1l2.vtt", "w01l01.vtt")
+    put(config, demo, "w1l1.vtt")
+    result = FolderImport(config).fetch(COURSE)
+    assert [(t.week, t.seq, t.format) for t in result.transcripts] == [(1, 1, "vtt")]
+    assert result.skipped == ["DEMO1000/w01l01.vtt: w1l1.vtt is also week 1 lecture 1; using it"]
+
+
 def test_problems_are_reported_not_fatal(config: Config, demo: Path) -> None:
     put(config, demo, "w1l1.json")
     put(config, demo, "w1l2.json", "lecture-final.json")

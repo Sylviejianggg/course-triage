@@ -178,9 +178,19 @@ def sync_ed(
     with client:
         for course, ed in ed_courses:
             course_id = ensure_course(conn, course.code, course.term, course.title)
-            result = sync_ed_course(
-                conn, api, course_id, ed.course_id, anonymiser, people, full=full
-            )
+            try:
+                result = sync_ed_course(
+                    conn, api, course_id, ed.course_id, anonymiser, people, full=full
+                )
+            except BaseException:
+                # Threads saved before a failure are not fetched again: the names learnt from
+                # them must be kept, or a later post that only mentions them keeps them. A save
+                # that fails here is said, not raised: Ed's error is the one the user must see.
+                try:
+                    save_people(people_path, people)
+                except OSError as exc:
+                    print(f"  could not save {people_path.name}: {exc}", file=sys.stderr)
+                raise
             save_people(people_path, people)
             print(
                 f"Ed {course.code}: {result.new} new, {result.updated} updated, "
@@ -248,10 +258,20 @@ def sync_sources(
     *,
     full: bool = False,
 ) -> None:
-    sync_ed(conn, config, env, ed_transport, full=full)
-    sync_transcript_sources(conn, config)
-    sync_course_materials(conn, config)
-    report_inbox(config)
+    def sync_inbox() -> None:
+        sync_transcript_sources(conn, config)
+        sync_course_materials(conn, config)
+        report_inbox(config)
+
+    try:
+        sync_ed(conn, config, env, ed_transport, full=full)
+    except Exception:  # Ed being down must not hold back the lectures already in the inbox
+        try:
+            sync_inbox()
+        except Exception as exc:  # said, not raised: Ed's error decides what the user is told
+            print(f"Inbox sync failed too: {exc}", file=sys.stderr)
+        raise
+    sync_inbox()
 
 
 def run_sync(
@@ -1055,12 +1075,16 @@ def run_schedule(
             print("Pass --allow-llm or --no-llm: there is no terminal to ask on.", file=sys.stderr)
             return EXIT_CONFIG
         print(f"Scheduled runs: {len(runs)} a week.")
-        answer = ask(spend_question(config.llm, config.monthly_budget_usd))
+        try:
+            answer = ask(spend_question(config.llm, config.monthly_budget_usd))
+        except (EOFError, KeyboardInterrupt):  # no answer: as with no terminal and no flag
+            print("\nNothing installed.")
+            return EXIT_CONFIG
         llm = answer.strip().lower() in ("y", "yes")
     spec = agent(config, config_path, env_path, llm=llm)
     try:
         path = install(spec, agents_dir, launchctl)
-    except ScheduleError as exc:
+    except (ScheduleError, OSError) as exc:
         print(f"Install failed: {exc}", file=sys.stderr)
         return EXIT_FAILED
     print(
@@ -1463,7 +1487,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="skip segment, map and notes: no API calls, no spending",
     )
     run.add_argument(
-        "--notify", action="store_true", help="show a macOS notification if the run fails"
+        "--notify",
+        action="store_true",
+        help="show a macOS notification if the run fails, or if a new lecture may summarise "
+        "graded work",
     )
     schedule = sub.add_parser("schedule", help="run every step after each lecture (launchd)")
     schedule.add_argument("action", choices=("show", "install", "uninstall"))
@@ -1552,6 +1579,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         if scheduled:
             macos_notify(DATABASE_NOTICE)
         return EXIT_FAILED
+    except Exception:  # anything else that ends the run: say so, keep the traceback for the log
+        if scheduled:
+            macos_notify(RUN_NOTICES[EXIT_FAILED])
+        raise
 
 
 def dispatch(args: argparse.Namespace, config: Config) -> int:

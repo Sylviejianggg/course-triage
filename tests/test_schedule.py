@@ -189,6 +189,20 @@ def test_no_terminal_and_no_flag_installs_nothing(
     assert not agent_path(tmp_path / "agents").exists()
 
 
+@pytest.mark.parametrize("stop", [EOFError, KeyboardInterrupt])
+def test_no_answer_to_the_question_installs_nothing(
+    config: Config, tmp_path: Path, capsys: pytest.CaptureFixture[str], stop: type[BaseException]
+) -> None:
+    """Ctrl-D or Ctrl-C at the question: like no terminal and no flag, not a traceback."""
+
+    def ask(question: str) -> str:
+        raise stop
+
+    assert schedule(config, tmp_path, "install", ask=ask) == EXIT_CONFIG
+    assert "Nothing installed." in capsys.readouterr().out
+    assert not agent_path(tmp_path / "agents").exists()
+
+
 def test_install_needs_a_timetable_and_macos(config: Config, tmp_path: Path) -> None:
     empty = Config(data_dir=tmp_path / "data", courses=(Course("DEMO1000", "T1"),))
     assert schedule(empty, tmp_path, "install", llm=False) == EXIT_CONFIG
@@ -199,6 +213,44 @@ def test_install_needs_a_timetable_and_macos(config: Config, tmp_path: Path) -> 
 def test_a_failed_load_fails_the_command(config: Config, tmp_path: Path) -> None:
     launchctl = FakeLaunchctl(fail="bootstrap")
     assert schedule(config, tmp_path, "install", llm=False, launchctl=launchctl) == EXIT_FAILED
+
+
+def test_a_failed_load_leaves_no_agent_behind(
+    config: Config, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """launchd loads every agent in LaunchAgents at the next login: one left behind after
+    "Install failed" would start running, maybe allowed to spend, without the user knowing."""
+    launchctl = FakeLaunchctl(fail="bootstrap")
+    assert schedule(config, tmp_path, "install", llm=True, launchctl=launchctl) == EXIT_FAILED
+    assert not agent_path(tmp_path / "agents").exists()
+    capsys.readouterr()
+    assert schedule(config, tmp_path, "show") == EXIT_OK
+    assert "Not installed." in capsys.readouterr().out
+
+
+def test_a_folder_that_cannot_be_written_fails_the_command_and_keeps_the_old_agent(
+    config: Config, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The old agent stays loaded until the new one is written; no traceback either way."""
+    agents = tmp_path / "agents"
+    agents.mkdir()
+    agents.chmod(0o500)
+    launchctl = FakeLaunchctl()
+    try:
+        code = schedule(config, tmp_path, "install", llm=False, launchctl=launchctl)
+    finally:
+        agents.chmod(0o700)
+    assert code == EXIT_FAILED
+    assert launchctl.calls == []
+    assert "Install failed:" in capsys.readouterr().err
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0o500)
+    unwritable_logs = Config(data_dir=locked / "data", courses=config.courses)
+    try:
+        assert schedule(unwritable_logs, tmp_path, "install", llm=False) == EXIT_FAILED
+    finally:
+        locked.chmod(0o700)
 
 
 def test_show(config: Config, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -274,3 +326,66 @@ def test_the_agent_can_call_the_cli() -> None:
     )
     assert done.returncode == 0
     assert done.stdout.startswith("course-triage ")
+
+
+class FailFirstBootstrap(FakeLaunchctl):
+    """The new agent cannot be loaded; loading the old one again works (or not)."""
+
+    def __init__(self, reload_works: bool) -> None:
+        super().__init__()
+        self.reload_works = reload_works
+
+    def __call__(self, arguments: list[str]) -> int:
+        self.calls.append(arguments)
+        if arguments[0] != "bootstrap":
+            return 0
+        first = sum(1 for call in self.calls if call[0] == "bootstrap") == 1
+        return 1 if first or not self.reload_works else 0
+
+
+def test_a_reinstall_that_cannot_load_puts_the_old_schedule_back(
+    config: Config, tmp_path: Path
+) -> None:
+    agents = tmp_path / "agents"
+    old = install(agent(config, Path("c.toml"), Path(".env"), llm=False), agents, FakeLaunchctl())
+    before = old.read_bytes()
+    launchctl = FailFirstBootstrap(reload_works=True)
+    new = agent(config, Path("c.toml"), Path(".env"), llm=True)
+    with pytest.raises(ScheduleError, match="previous schedule is still installed"):
+        install(new, agents, launchctl)
+    assert old.read_bytes() == before
+    assert [call[0] for call in launchctl.calls] == ["bootout", "bootstrap", "bootstrap"]
+    assert not old.with_suffix(".tmp").exists()
+
+
+def test_a_reinstall_that_cannot_load_either_says_nothing_is_installed(
+    config: Config, tmp_path: Path
+) -> None:
+    agents = tmp_path / "agents"
+    old = install(agent(config, Path("c.toml"), Path(".env"), llm=False), agents, FakeLaunchctl())
+    with pytest.raises(ScheduleError, match="nothing is installed"):
+        install(
+            agent(config, Path("c.toml"), Path(".env"), llm=True),
+            agents,
+            FailFirstBootstrap(reload_works=False),
+        )
+    assert not old.exists()  # launchd would load it at the next login
+
+
+def test_a_new_agent_that_cannot_be_moved_in_keeps_the_old_one_loaded(
+    config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agents = tmp_path / "agents"
+    old = install(agent(config, Path("c.toml"), Path(".env"), llm=False), agents, FakeLaunchctl())
+    before = old.read_bytes()
+
+    def cannot_replace(self: Path, target: Path) -> Path:
+        raise OSError(13, "Permission denied")
+
+    monkeypatch.setattr(Path, "replace", cannot_replace)
+    launchctl = FakeLaunchctl()
+    with pytest.raises(ScheduleError, match="previous schedule is still installed"):
+        install(agent(config, Path("c.toml"), Path(".env"), llm=True), agents, launchctl)
+    assert old.read_bytes() == before
+    assert [call[0] for call in launchctl.calls] == ["bootout", "bootstrap"]
+    assert not old.with_suffix(".tmp").exists()

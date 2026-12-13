@@ -71,6 +71,25 @@ def test_list_threads_pages_until_a_short_page() -> None:
     assert offsets == [0, PAGE_SIZE, 2 * PAGE_SIZE]
 
 
+def test_a_thread_posted_while_listing_does_not_list_another_twice() -> None:
+    # Offset paging over newest first: a new thread shifts the next page down by one.
+    fake = FakeEd({i: {"id": i, "title": f"t{i}", "type": "post"} for i in range(1, 151)})
+    listed = 0
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        nonlocal listed
+        response = fake.handle(request)
+        listed += 1
+        if listed == 1:
+            fake.threads[1000] = {"id": 1000, "title": "new", "type": "post"}
+        return response
+
+    api, client = make_ed_api("fake-token", transport=httpx.MockTransport(handle), min_interval_s=0)
+    with client:
+        ids = [t["id"] for t in api.list_threads(COURSE_ID)]
+    assert sorted(ids) == list(range(1, 151))
+
+
 def test_requests_carry_token_user_agent_and_accept() -> None:
     fake = FakeEd()
     make_api(fake).list_threads(COURSE_ID)
