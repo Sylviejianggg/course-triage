@@ -8,8 +8,9 @@ import hashlib
 import json
 import os
 import sqlite3
+import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -159,6 +160,16 @@ class LlmClient:
                 f"no cassette for this {request.purpose} request ({request_hash[:12]}); "
                 "record it with mode 'record' or 'auto'"
             )
+        failed = _failed_marker(path)
+        if self.mode == "auto" and failed.is_file():
+            # Its reply was paid for and could not be used (cut off, refused, not valid). Sent
+            # again it would most likely fail again, paid every scheduled run: whether to pay
+            # again is the user's call (ADR 0025 decision 3).
+            raise LlmError(
+                f"{request.purpose}: this request was paid for once and its reply could not "
+                f"be used ({_read_marker(failed)}); not sent again: run with mode 'record' to "
+                "pay for another try"
+            )
         return self._live(request, params, request_hash, path)
 
     def _prepare(self, request: LlmRequest[Any]) -> tuple[dict[str, Any], str, Path]:
@@ -203,7 +214,7 @@ class LlmClient:
             # needs no prices: it spends nothing. Older ones without it are priced as before.
             cost = response.get("cost_usd") if self.endpoint is not None else None
             if cost is None:
-                cost = sum(self._cost(request, u) for u in usages)  # unknown model: ValueError
+                cost = sum(self._cost(request, u) for u in usages)
             elif isinstance(cost, bool) or not isinstance(cost, (int, float)) or cost < 0:
                 raise TypeError("cost_usd")
         except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -234,12 +245,22 @@ class LlmClient:
         duration_ms = round((time.monotonic() - started) * 1000)
         # Billed whatever happens next, so recorded before any check.
         call = self._record(request, request_hash, "live", response, usages, duration_ms)
+        failed = _failed_marker(path)
         if failure is not None:
+            # Only a reply that would most likely come back the same is held back: an error
+            # the service reports, or a prompt a local model only partly read, may pass next
+            # time (a limit resets, a setting changes), so it is asked again.
+            if isinstance(failure, LlmRefused):
+                _write_marker(failed, "the model declined")
+            elif isinstance(failure, LlmTruncated):
+                _write_marker(failed, "it was cut off")
             raise failure
         try:
             output = request.output_type.model_validate_json(text)
         except ValidationError as exc:
+            _write_marker(failed, "it does not match the schema")
             raise LlmError(f"{request.purpose}: response does not match the schema") from exc
+        failed.unlink(missing_ok=True)
 
         response["output"] = output.model_dump(mode="json")
         cassette: dict[str, Any] = {"request": params, "response": response}
@@ -401,7 +422,17 @@ class LlmClient:
         """Claude prices each model that ran (a fallback is another model). Elsewhere the
         requested model is priced: a service may answer with a dated name for it."""
         if self.endpoint is None:
-            return usage.cost()
+            try:
+                return usage.cost()
+            except ValueError:
+                # A fallback to a model the price table does not know: the call was paid for,
+                # so it is recorded at the requested model's prices rather than not at all.
+                print(
+                    f"Warning: no prices for {usage.model}, which answered; "
+                    f"billed at {request.model}'s",
+                    file=sys.stderr,
+                )
+                return replace(usage, model=request.model).cost()
         prices = prices_for(self.endpoint.provider, request.model, self.endpoint.prices)
         return prices.cost(
             usage.input_tokens + usage.cache_write, usage.cache_read, usage.output_tokens
@@ -476,3 +507,28 @@ def _write_cassette(path: Path, data: dict[str, Any]) -> None:
 def _is_count(value: object) -> bool:
     """A token count as a cassette must hold it: a non-negative int, not a bool."""
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _failed_marker(cassette: Path) -> Path:
+    """Beside a cassette: a reply to this request was paid for and could not be used."""
+    return cassette.with_suffix(".failed")
+
+
+def _write_marker(path: Path, why: str) -> None:
+    """Only why it failed and when: never the reply, which can quote course content. A marker
+    that cannot be written is said, not raised: the failure being reported comes first."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"why": why, "at": utc_now()}) + "\n", encoding="utf-8")
+    except OSError as exc:
+        print(
+            f"Warning: could not note the failed reply ({exc}); auto may ask again", file=sys.stderr
+        )
+
+
+def _read_marker(path: Path) -> str:
+    try:
+        why = json.loads(path.read_text(encoding="utf-8")).get("why")
+    except (OSError, ValueError, AttributeError):
+        why = None
+    return why if isinstance(why, str) else "see the earlier run"

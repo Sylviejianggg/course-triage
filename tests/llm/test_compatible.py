@@ -290,7 +290,10 @@ def test_unusable_responses_are_recorded_but_not_saved(
         llm(conn, tmp_path, FakeOpenAI([completion])).call(request())
     [row] = calls(conn)  # billed, so recorded
     assert row["provider"] == "deepseek" and row["mode"] == "live"
-    assert not (tmp_path / "cassettes").exists()  # nothing to replay
+    # Nothing to replay. A reply that would come back the same is held back from auto.
+    held = error is not LlmError or message == "does not match"
+    left = [p.suffix for p in (tmp_path / "cassettes").rglob("*") if p.is_file()]
+    assert left == ([".failed"] if held else [])
 
 
 @pytest.mark.parametrize(
@@ -317,7 +320,9 @@ def test_glms_own_finish_reasons_say_what_happened(
     fake = FakeOpenAI([Completion(None, finish_reason=finish_reason)])
     with pytest.raises(error, match=message):
         llm(conn, tmp_path, fake).call(request())
-    assert len(calls(conn)) == 1 and not (tmp_path / "cassettes").exists()
+    assert len(calls(conn)) == 1
+    left = [p.suffix for p in (tmp_path / "cassettes").rglob("*") if p.is_file()]
+    assert left == ([".failed"] if error is LlmRefused else [])  # a refusal is held back
 
 
 def test_eos_is_a_normal_end(conn: sqlite3.Connection, tmp_path: Path) -> None:

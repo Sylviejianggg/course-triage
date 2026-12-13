@@ -135,7 +135,6 @@ def test_request_shape(conn: sqlite3.Connection, tmp_path: Path, fake: FakeAnthr
         lambda text: re.sub(r'"stop_reason": *"[a-z_]*"', '"stop_reason": 7', text),
         lambda text: re.sub(r'"output_tokens": (\d+)', r'"output_tokens": "\1"', text),
         lambda text: re.sub(r'"input_tokens": \d+', '"input_tokens": -5', text),
-        lambda text: text.replace('"model": "claude-sonnet-5-5"', '"model": "claude-nobody"'),
     ],
 )
 def test_a_damaged_cassette_is_an_llm_error(
@@ -226,7 +225,7 @@ def test_incomplete_responses_are_recorded_but_not_saved(
     with pytest.raises(error):
         llm(conn, tmp_path, fake, "auto").call(request())
     assert [r["stop_reason"] for r in calls(conn)] == [reply.stop_reason]  # it was billed
-    assert not (tmp_path / "cassettes").exists()
+    assert [p.suffix for p in (tmp_path / "cassettes").iterdir()] == [".failed"]
 
 
 def test_fallback_is_billed_per_model(
@@ -300,7 +299,7 @@ def test_output_that_breaks_the_schema_is_an_error(
     with pytest.raises(LlmError, match="does not match the schema"):
         llm(conn, tmp_path, fake, "auto").call(request())
     assert len(calls(conn)) == 1
-    assert not (tmp_path / "cassettes").exists()
+    assert [p.suffix for p in (tmp_path / "cassettes").iterdir()] == [".failed"]
 
 
 def test_a_rejected_key_is_its_own_error(conn: sqlite3.Connection, tmp_path: Path) -> None:
@@ -337,3 +336,86 @@ def test_haiku_5_5_is_priced_by_prompt_length() -> None:
 
 def test_sonnet_5_5_cache_hits_are_a_twentieth_of_input() -> None:
     assert cost_usd("claude-sonnet-5-5", 0, 0, 1_000_000, 0) == pytest.approx(0.10)
+
+
+@pytest.mark.parametrize(
+    ("reply", "why"),
+    [
+        (Reply('{"level": "re', stop_reason="max_tokens"), "cut off"),
+        (
+            Reply("", stop_reason="refusal", stop_details={"type": "refusal", "category": "cyber"}),
+            "declined",
+        ),
+        (Reply('{"level": "crimson", "reason": "x"}'), "schema"),
+    ],
+    ids=["truncated", "refused", "bad-json"],
+)
+def test_a_paid_reply_that_failed_is_not_paid_for_again_in_auto(
+    conn: sqlite3.Connection, tmp_path: Path, fake: FakeAnthropic, reply: Reply, why: str
+) -> None:
+    """A truncated, refused or invalid reply was billed and left no cassette, so the next
+    scheduled run (auto) sent the same request and paid again, every run until the budget ran
+    out. Paying again is the user's call: record."""
+    fake.replies += [reply, Reply(ANSWER)]
+    with pytest.raises(LlmError):
+        llm(conn, tmp_path, fake, "auto").call(request())
+    with pytest.raises(LlmError, match=f"{why}.*mode 'record'"):
+        llm(conn, tmp_path, fake, "auto").call(request())
+    assert len(fake.requests) == 1  # not sent again
+    assert llm(conn, tmp_path, fake, "record").call(request()).output.level == "red"
+    assert len(fake.requests) == 2
+    # Answered now: auto replays it.
+    assert llm(conn, tmp_path, None, "auto").call(request()).output.level == "red"
+
+
+def test_a_fallback_to_a_model_without_prices_is_still_billed(
+    conn: sqlite3.Connection,
+    tmp_path: Path,
+    fake: FakeAnthropic,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A fallback model missing from the price table raised after the call was paid for:
+    nothing recorded, no cassette, and the next run paid again. It is
+    priced as the model asked for, with a warning."""
+    fake.replies.append(Reply(ANSWER, model="claude-unlisted-fallback"))
+    result = llm(conn, tmp_path, fake, "auto").call(request())
+    row = calls(conn)[0]
+    assert row["served_model"] == "claude-unlisted-fallback"
+    assert row["cost_usd"] > 0
+    assert "claude-unlisted-fallback" in capsys.readouterr().err
+    assert result.output.level == "red"
+    assert llm(conn, tmp_path, None, "replay").call(request()).output.level == "red"
+
+
+def test_a_cassette_deleted_to_ask_again_is_asked_again_in_auto(
+    conn: sqlite3.Connection, tmp_path: Path, fake: FakeAnthropic
+) -> None:
+    """Only a failed reply is held back: a good answer whose cassette was deleted is asked for
+    again, as before."""
+    fake.replies += [Reply(ANSWER), Reply(ANSWER)]
+    req = request()
+    llm(conn, tmp_path, fake, "auto").call(req)
+    (tmp_path / "cassettes" / f"{req.hash()}.json").unlink()
+    assert llm(conn, tmp_path, fake, "auto").call(req).output.level == "red"
+    assert len(fake.requests) == 2
+    assert list((tmp_path / "cassettes").glob("*.failed")) == []
+
+
+def test_a_failed_reply_that_cannot_be_noted_is_still_its_own_error(
+    conn: sqlite3.Connection,
+    tmp_path: Path,
+    fake: FakeAnthropic,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A full disk or read-only folder must not turn one lecture's truncation into an OSError
+    that stops the step for every other lecture."""
+    fake.replies.append(Reply('{"level": "re', stop_reason="max_tokens"))
+
+    def full(*args: object, **kwargs: object) -> int:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(Path, "write_text", full)
+    with pytest.raises(LlmTruncated):
+        llm(conn, tmp_path, fake, "auto").call(request())
+    assert "No space left on device" in capsys.readouterr().err
