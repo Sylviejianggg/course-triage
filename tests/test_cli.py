@@ -194,6 +194,56 @@ def test_a_names_file_that_cannot_be_saved_does_not_hide_an_expired_token(
     assert "No space left on device" in err
 
 
+def test_a_deleted_thread_is_said_and_does_not_fail_the_sync(
+    config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeEd()
+
+    def deleted_502(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/threads/502":
+            return httpx.Response(404)
+        return fake.handle(request)
+
+    assert run_sync(config, TOKEN, ed_transport=httpx.MockTransport(deleted_502)) == EXIT_OK
+    out = capsys.readouterr().out
+    assert (
+        "Ed DEMO1000: 2 new, 0 updated, 0 unchanged, 1 skipped (deleted or private on Ed?)" in out
+    )
+    assert runs(config) == [("succeeded", None)]
+
+
+def test_one_ed_course_failing_does_not_stop_the_others(
+    config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Ed answers 404 for a course id it does not know: that course fails, the next one syncs.
+    two = replace(
+        config,
+        courses=(Course("AAA1000", "T1", ed=EdCourse(999)), *config.courses),
+    )
+    assert run_sync(two, TOKEN, ed_transport=FakeEd().transport) == EXIT_FAILED
+    captured = capsys.readouterr()
+    assert "Ed DEMO1000: 3 new, 0 updated, 0 unchanged" in captured.out
+    assert "Ed AAA1000: GET https://edstem.org/api/courses/999/threads -> 404" in captured.err
+    [(status, error)] = runs(two)
+    assert status == "failed"
+    assert error is not None and "AAA1000" in error and "-> 404" in error
+    assert "DEMO1000" not in error
+
+
+def test_a_request_the_allowlist_blocks_stops_the_sync_at_once(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A red-line guard tripping is not a network hiccup: no request for the next course.
+    fake = FakeEd()
+    two = replace(config, courses=(*config.courses, Course("BBB2000", "T1", ed=EdCourse(2000))))
+    monkeypatch.setattr(ed_api, "ALLOWED_PATHS", ())
+    assert run_sync(two, TOKEN, ed_transport=fake.transport) == EXIT_FAILED
+    assert fake.requests == []
+    [(status, error)] = runs(two)
+    assert status == "failed"
+    assert error is not None and "ForbiddenRequest" in error and "BBB2000" not in error
+
+
 def test_missing_token_is_a_config_error(config: Config) -> None:
     assert run_sync(config, {}, ed_transport=FakeEd().transport) == EXIT_CONFIG
     assert runs(config)[0][0] == "failed"
@@ -225,7 +275,7 @@ def test_names_learnt_before_a_failure_are_kept(config: Config) -> None:
 
     def handle(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/threads/501":
-            return httpx.Response(404)
+            return httpx.Response(500)
         return fake.handle(request)
 
     assert run_sync(config, TOKEN, ed_transport=httpx.MockTransport(handle)) == EXIT_FAILED

@@ -45,6 +45,15 @@ class AuthError(HttpError):
     """401/403: the token or session is no longer valid."""
 
 
+class AccessDenied(AuthError):
+    """403: this token may not see this page. On a list it is the token; on one Ed thread,
+    that thread (made private or hidden)."""
+
+
+class NotFound(HttpError):
+    """404: nothing at this address (an Ed thread deleted since the list was read)."""
+
+
 @dataclass(frozen=True)
 class ClientPolicy:
     allowed_hosts: frozenset[str]
@@ -160,10 +169,13 @@ class ReadOnlyClient:
                         "(this source reads only its own paths)"
                     )
                 if response.status_code in (401, 403):
-                    raise AuthError(
+                    error = AccessDenied if response.status_code == 403 else AuthError
+                    raise error(
                         f"GET {describe(response.url)} -> {response.status_code}: "
                         "token or session is no longer valid"
                     )
+                if response.status_code == 404:
+                    raise NotFound(f"GET {describe(response.url)} -> 404")
                 if (
                     response.status_code not in RETRYABLE_STATUS
                     or attempt >= self._policy.max_retries

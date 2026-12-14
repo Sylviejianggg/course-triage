@@ -22,6 +22,7 @@ from course_triage.cli import (
     run_all,
     run_segment,
     run_sync,
+    segment_one,
 )
 from course_triage.config import Config, Course, EdCourse
 from course_triage.demo.build import (
@@ -443,3 +444,77 @@ def test_a_stop_that_needs_the_user_outranks_an_earlier_plain_failure(
     heard: list[str] = []
     assert run_all(config, {}, llm=True, notify=heard.append) == stop
     assert heard == [RUN_NOTICES[stop]]
+
+
+def test_an_unexpected_error_in_one_lecture_does_not_stop_the_others(
+    config: Config, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A bug or a database error in one lecture fails that lecture, as an invalid response
+    does: the other lectures and the later steps still run."""
+
+    def broken_for_w1l1(*args: Any, **kwargs: Any) -> str:
+        if args[7:9] == (1, 1):
+            raise RuntimeError("a bug")
+        return segment_one(*args, **kwargs)
+
+    monkeypatch.setattr("course_triage.cli.segment_one", broken_for_w1l1)
+    heard: list[str] = []
+    assert run_all(config, {}, llm=True, notify=heard.append) == EXIT_FAILED
+    assert commands(config) == [
+        ("sync", "succeeded"),
+        ("segment", "failed"),
+        ("map", "succeeded"),
+        ("notes", "succeeded"),
+        ("render", "succeeded"),
+    ]
+    assert sorted(p.name for p in (config.output_dir / "DEMO1000").iterdir()) == [
+        "index.md",
+        "w1l2-map.md",
+        "w1l2-notes.md",
+    ]
+    assert "DEMO1000 w1l1: unexpected error (RuntimeError: a bug)" in capsys.readouterr().err
+    assert heard == [RUN_NOTICES[EXIT_FAILED]]
+
+
+def test_a_large_run_log_is_rotated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """launchd only appends to the scheduled runs' log: past 1 MB it becomes run.log.1, and
+    launchd starts a new one."""
+    monkeypatch.setattr("course_triage.cli.macos_notify", lambda text: None)
+    base = _scheduled_run(tmp_path, CONFIG)
+    logs = tmp_path / "data" / "logs"
+    logs.mkdir()
+    (logs / "run.log").write_bytes(b"x" * 2_000_000)
+    (logs / "run.log.1").write_bytes(b"older")
+    assert main([*base, "--notify"]) == EXIT_OK
+    assert not (logs / "run.log").exists()
+    assert (logs / "run.log.1").stat().st_size == 2_000_000
+
+    (logs / "run.log").write_bytes(b"small")
+    assert main([*base, "--notify"]) == EXIT_OK
+    assert (logs / "run.log").read_bytes() == b"small"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        sqlite3.OperationalError("database is locked"),
+        OSError(28, "No space left on device"),
+        StoreError("the database is damaged"),
+    ],
+    ids=["locked", "disk-full", "damaged"],
+)
+def test_a_database_or_disk_error_still_stops_the_step(
+    config: Config, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    """A paid reply that cannot be recorded would not count against the budget: going on to
+    the next lecture would pay again, unrecorded, every time."""
+    calls: list[int] = []
+
+    def cannot_record(*args: Any, **kwargs: Any) -> str:
+        calls.append(args[7])
+        raise error
+
+    monkeypatch.setattr("course_triage.cli.segment_one", cannot_record)
+    with pytest.raises(type(error)):
+        run_all(config, {}, llm=True)
+    assert len(calls) == 1

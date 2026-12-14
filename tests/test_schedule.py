@@ -3,6 +3,7 @@
 launchctl is faked and the agent goes to a temporary folder: no test touches the real system.
 """
 
+import os
 import plistlib
 import subprocess
 import sys
@@ -389,3 +390,83 @@ def test_a_new_agent_that_cannot_be_moved_in_keeps_the_old_one_loaded(
     assert old.read_bytes() == before
     assert [call[0] for call in launchctl.calls] == ["bootout", "bootstrap"]
     assert not old.with_suffix(".tmp").exists()
+
+
+# ------------------------------------------------------------------ small things
+
+
+def test_an_uninstall_launchctl_refuses_says_the_job_may_still_run(
+    config: Config, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    schedule(config, tmp_path, "install", llm=False)
+    capsys.readouterr()
+    code = schedule(config, tmp_path, "uninstall", launchctl=FakeLaunchctl(fail="bootout"))
+    assert code == EXIT_FAILED
+    assert not agent_path(tmp_path / "agents").exists()
+    captured = capsys.readouterr()
+    assert "Uninstalled." not in captured.out
+    assert "may still be loaded until you log out" in captured.err
+
+
+def test_uninstall_with_nothing_installed_ignores_launchctl(
+    config: Config, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # bootout fails when nothing is loaded: that is not worth a word.
+    code = schedule(config, tmp_path, "uninstall", launchctl=FakeLaunchctl(fail="bootout"))
+    assert code == EXIT_OK
+    assert capsys.readouterr().out == "Nothing was installed.\n"
+
+
+def test_the_agent_file_is_not_writable_by_others(
+    config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = os.umask(0o002)  # a group-writable default must not reach the agent
+    try:
+        schedule(config, tmp_path, "install", llm=False)
+    finally:
+        os.umask(old)
+    assert agent_path(tmp_path / "agents").stat().st_mode & 0o777 == 0o644
+
+
+def test_show_says_when_the_agent_uses_another_config(
+    config: Config, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    schedule(config, tmp_path, "install", llm=False)
+    capsys.readouterr()
+    schedule(config, tmp_path, "show")
+    assert "another config" not in capsys.readouterr().out
+    run_schedule(
+        config, tmp_path / "new.toml", tmp_path / ".env", "show", agents_dir=tmp_path / "agents"
+    )
+    out = capsys.readouterr().out
+    assert "Installed: sync and render only." in out
+    assert "another config, .env or Python" in out
+    assert "run `schedule install` again" in out
+
+
+def test_show_names_the_courses_without_a_timetable(
+    config: Config, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    two = replace(config, courses=(*config.courses, Course("NOTIME", "T1")))
+    schedule(two, tmp_path, "show")
+    out = capsys.readouterr().out
+    assert "NOTIME has no [[courses.timetable]]: its lectures are done in the runs above" in out
+
+
+class NotLoaded(FakeLaunchctl):
+    """The agent file is there, but launchd has not loaded it (turned off in System Settings,
+    or booted out by hand): bootout fails, and so does asking for the job."""
+
+    def __call__(self, arguments: list[str]) -> int:
+        self.calls.append(arguments)
+        return 0 if arguments[0] == "bootstrap" else 3
+
+
+def test_uninstall_of_an_agent_launchd_had_not_loaded_is_not_a_failure(
+    config: Config, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    schedule(config, tmp_path, "install", llm=False)
+    capsys.readouterr()
+    assert schedule(config, tmp_path, "uninstall", launchctl=NotLoaded()) == EXIT_OK
+    assert capsys.readouterr().out == "Uninstalled.\n"
+    assert not agent_path(tmp_path / "agents").exists()

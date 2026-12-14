@@ -2,11 +2,13 @@ import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 
+import httpx
 import pytest
 
 from course_triage.sources.ed.anonymise import Anonymiser, Scrubber
 from course_triage.sources.ed.api import EdApi, make_ed_api
 from course_triage.sources.ed.sync import fingerprint, parse_thread, sync_ed_course, to_utc
+from course_triage.sources.http import AuthError
 from course_triage.store import connect
 from course_triage.store.courses import ensure_course
 from tests.sources.ed.fake_ed import (
@@ -190,3 +192,55 @@ def test_full_sync_refetches_everything(conn: sqlite3.Connection, course_id: int
     r = sync_ed_course(conn, api_for(fake), course_id, COURSE_ID, ANON, {}, full=True)
     assert (r.new, r.updated, r.unchanged) == (0, 3, 0)
     assert sorted(fake.detail_requests()) == [501, 502, 503]
+
+
+def test_a_thread_deleted_after_the_list_was_read_is_skipped(
+    conn: sqlite3.Connection, course_id: int
+) -> None:
+    """Ed lists a thread, then answers 404 for it: it was deleted in between. The threads after
+    it are still stored, and the next sync tries it again."""
+    fake = FakeEd()
+
+    def deleted_502(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/threads/502":
+            return httpx.Response(404)
+        return fake.handle(request)
+
+    api, _ = make_ed_api("fake-token", transport=httpx.MockTransport(deleted_502), min_interval_s=0)
+    result = sync_ed_course(conn, api, course_id, COURSE_ID, ANON, {})
+    assert (result.new, result.skipped) == (2, 1)
+    stored = conn.execute("SELECT ed_id FROM ed_thread ORDER BY ed_id").fetchall()
+    assert [r[0] for r in stored] == [501, 503]
+    assert sync(conn, course_id, fake) == (1, 0, 2)
+
+
+def test_a_thread_ed_will_not_show_is_skipped(conn: sqlite3.Connection, course_id: int) -> None:
+    """403 on one thread (made private, or hidden by staff) is about that thread, not the
+    token: the list answered. Skipped like a deleted one."""
+    fake = FakeEd()
+
+    def private_502(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/threads/502":
+            return httpx.Response(403)
+        return fake.handle(request)
+
+    api, _ = make_ed_api("fake-token", transport=httpx.MockTransport(private_502), min_interval_s=0)
+    result = sync_ed_course(conn, api, course_id, COURSE_ID, ANON, {})
+    assert (result.new, result.skipped) == (2, 1)
+
+
+def test_a_rejected_token_on_one_thread_still_stops_the_sync(
+    conn: sqlite3.Connection, course_id: int
+) -> None:
+    fake = FakeEd()
+
+    def expired_at_502(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/threads/502":
+            return httpx.Response(401)
+        return fake.handle(request)
+
+    api, _ = make_ed_api(
+        "fake-token", transport=httpx.MockTransport(expired_at_502), min_interval_s=0
+    )
+    with pytest.raises(AuthError):
+        sync_ed_course(conn, api, course_id, COURSE_ID, ANON, {})

@@ -20,6 +20,7 @@ from course_triage.config import DAYS, Config, Course
 LABEL = "local.course-triage.run"
 LAUNCH_AGENTS = Path.home() / "Library" / "LaunchAgents"
 RUN_AFTER_MIN = (90, 240)
+LOG_LIMIT_BYTES = 1_000_000
 DAY = 24 * 60
 WEEK = 7 * DAY
 
@@ -50,6 +51,24 @@ def agent_path(agents_dir: Path) -> Path:
     return agents_dir / f"{LABEL}.plist"
 
 
+def run_log(config: Config) -> Path:
+    """Where launchd writes the scheduled runs' output."""
+    return (config.data_dir / "logs" / "run.log").resolve()
+
+
+def rotate_log(path: Path, limit: int = LOG_LIMIT_BYTES) -> None:
+    """launchd only appends: past ``limit``, the log becomes ``run.log.1`` (replacing the one
+    before) and launchd starts a new one at the next run. The run going on still writes to the
+    old file, which launchd opened before starting it."""
+    try:
+        if path.stat().st_size > limit:
+            path.replace(path.with_name(path.name + ".1"))
+    except FileNotFoundError:
+        return
+    except OSError as exc:  # a log is not worth failing a run for
+        print(f"Could not rotate {path}: {exc}", file=sys.stderr)
+
+
 def agent(
     config: Config, config_path: Path, env_path: Path, *, llm: bool, python: str = sys.executable
 ) -> dict[str, Any]:
@@ -58,7 +77,7 @@ def agent(
     arguments += ["--env", str(env_path.resolve()), "run", "--notify"]
     if not llm:
         arguments.append("--no-llm")
-    log = str((config.data_dir / "logs" / "run.log").resolve())
+    log = str(run_log(config))
     return {
         "Label": LABEL,
         "ProgramArguments": arguments,
@@ -125,6 +144,7 @@ def install(spec: dict[str, Any], agents_dir: Path, launchctl: Launchctl = run_l
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_bytes(plistlib.dumps(spec))
+    os.chmod(tmp, 0o644)  # whatever the umask: only its owner may change what launchd runs
     old = path.read_bytes() if path.is_file() else None
     launchctl(["bootout", f"{_domain()}/{LABEL}"])  # fails harmlessly when none is loaded
     try:
@@ -155,10 +175,18 @@ def _put_back(path: Path, old: bytes | None, launchctl: Launchctl, failure: str)
 
 
 def uninstall(agents_dir: Path, launchctl: Launchctl = run_launchctl) -> bool:
-    """Unload and delete the agent; False if there was none."""
+    """Unload and delete the agent; False if there was none. ScheduleError if launchctl could
+    not unload it: the file is gone, but the job may run until the next login."""
     path = agent_path(agents_dir)
-    launchctl(["bootout", f"{_domain()}/{LABEL}"])
+    code = launchctl(["bootout", f"{_domain()}/{LABEL}"])
     if not path.is_file():
-        return False
+        return False  # bootout fails when nothing is loaded: nothing to say
     path.unlink()
+    # bootout also fails when launchd never loaded the file (turned off in System Settings):
+    # ask whether the job is there rather than read meaning into bootout's exit codes.
+    if code != 0 and launchctl(["print", f"{_domain()}/{LABEL}"]) == 0:
+        raise ScheduleError(
+            f"deleted {path}, but `launchctl bootout` exited {code}: the job may still be"
+            " loaded until you log out"
+        )
     return True

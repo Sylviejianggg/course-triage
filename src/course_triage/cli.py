@@ -112,7 +112,9 @@ from course_triage.schedule import (
     agent,
     install,
     installed,
+    rotate_log,
     run_launchctl,
+    run_log,
     run_times,
     uninstall,
     week_clock,
@@ -125,7 +127,7 @@ from course_triage.sources.ed.anonymise import (
 )
 from course_triage.sources.ed.api import make_ed_api
 from course_triage.sources.ed.sync import sync_ed_course
-from course_triage.sources.http import AuthError, HttpError
+from course_triage.sources.http import AuthError, ForbiddenRequest, HttpError
 from course_triage.sources.materials import sync_materials
 from course_triage.sources.transcripts import load_sources
 from course_triage.sources.transcripts.downloads import (
@@ -185,6 +187,7 @@ def sync_ed(
     api, client = make_ed_api(
         token, config.ed_api_base, transport=ed_transport, min_interval_s=config.ed_min_interval_s
     )
+    failed: list[str] = []  # "Ed CODE: what went wrong", one per course
     with client:
         for course, ed in ed_courses:
             course_id = ensure_course(conn, course.code, course.term, course.title)
@@ -192,21 +195,36 @@ def sync_ed(
                 result = sync_ed_course(
                     conn, api, course_id, ed.course_id, anonymiser, people, full=full
                 )
-            except BaseException:
+            except BaseException as exc:
                 # Threads saved before a failure are not fetched again: the names learnt from
                 # them must be kept, or a later post that only mentions them keeps them. A save
                 # that fails here is said, not raised: Ed's error is the one the user must see.
                 try:
                     save_people(people_path, people)
-                except OSError as exc:
-                    print(f"  could not save {people_path.name}: {exc}", file=sys.stderr)
-                raise
+                except OSError as save_error:
+                    print(f"  could not save {people_path.name}: {save_error}", file=sys.stderr)
+                # One course's Ed failing must not hold back the others; a rejected token would
+                # fail them all the same way, and anything else is not Ed's doing.
+                # A red-line guard tripping (ForbiddenRequest) is not a hiccup either.
+                if isinstance(exc, (AuthError, ForbiddenRequest)) or not isinstance(
+                    exc, (HttpError, OSError)
+                ):
+                    raise
+                failed.append(f"Ed {course.code}: {exc}")
+                continue
             save_people(people_path, people)
             print(
                 f"Ed {course.code}: {result.new} new, {result.updated} updated, "
                 f"{result.unchanged} unchanged"
                 + (f", {result.rescrubbed} re-scrubbed" if result.rescrubbed else "")
+                + (
+                    f", {result.skipped} skipped (deleted or private on Ed?)"
+                    if result.skipped
+                    else ""
+                )
             )
+    if failed:
+        raise HttpError("; ".join(failed))
 
 
 def sync_transcript_sources(conn: sqlite3.Connection, config: Config) -> None:
@@ -415,8 +433,11 @@ def run_lectures(
 ) -> list[str]:
     """Run ``step`` on every lecture ``pending`` lists; return the lectures that failed.
 
-    One lecture failing (an invalid response, a missing cassette) does not stop the others.
-    Running out of budget or of credit, or a rejected API key, does.
+    One lecture failing (an invalid response, a missing cassette, or an unexpected error such
+    as a bug) does not stop the others. Running out of budget or of credit, or a rejected API
+    key, does: the next lecture would fail the same way. So does an error of the database or
+    the disk: a reply paid for but not recorded is not counted against the budget, and the
+    next lecture would pay again.
     """
     failures = []
     for course in config.courses:
@@ -430,9 +451,15 @@ def run_lectures(
                 )
             except (BudgetExceeded, LlmAuthError, LlmOutOfCredit):
                 raise
+            except (sqlite3.Error, StoreError, OSError):
+                raise
             except LlmError as exc:
                 failures.append(label)
                 print(f"{label}: {exc}", file=sys.stderr)
+                continue
+            except Exception as exc:  # each lecture is its own transaction: nothing half-written
+                failures.append(label)
+                print(f"{label}: unexpected error ({type(exc).__name__}: {exc})", file=sys.stderr)
                 continue
             print(f"{label}: {summary}")
     return failures
@@ -1070,6 +1097,13 @@ def run_schedule(
         print("Runs a week, in this Mac's local time:" if runs else "No [[courses.timetable]].")
         for at, reasons in runs.items():
             print(f"  {week_clock(at)}  " + "; ".join(reasons))
+        if runs:  # every run does every course, so a course without times is not left out
+            for course in config.courses:
+                if not course.timetable:
+                    print(
+                        f"  {course.code} has no [[courses.timetable]]: its lectures are done in"
+                        " the runs above"
+                    )
         try:
             current = installed(agents_dir)
         except ScheduleError as exc:
@@ -1083,17 +1117,25 @@ def run_schedule(
                 "Installed: "
                 + ("sync and render only." if no_llm else "every step (may call the API).")
             )
-            if (
-                current["StartCalendarInterval"]
-                != agent(config, config_path, env_path, llm=True)["StartCalendarInterval"]
-            ):
+            expected = agent(config, config_path, env_path, llm=not no_llm)
+            if current["StartCalendarInterval"] != expected["StartCalendarInterval"]:
                 print("The timetable changed since: run `schedule install` again.")
+            if current["ProgramArguments"] != expected["ProgramArguments"]:
+                print(
+                    "Installed with another config, .env or Python than this command uses:"
+                    " run `schedule install` again to use these."
+                )
         return EXIT_OK
     if platform != "darwin":
         print("The schedule uses launchd, which needs macOS.", file=sys.stderr)
         return EXIT_CONFIG
     if action == "uninstall":
-        print("Uninstalled." if uninstall(agents_dir, launchctl) else "Nothing was installed.")
+        try:
+            removed = uninstall(agents_dir, launchctl)
+        except ScheduleError as exc:
+            print(f"Uninstall incomplete: {exc}", file=sys.stderr)
+            return EXIT_FAILED
+        print("Uninstalled." if removed else "Nothing was installed.")
         return EXIT_OK
     if not runs:
         print("Configuration error: no [[courses.timetable]] to schedule.", file=sys.stderr)
@@ -1657,6 +1699,7 @@ def dispatch(args: argparse.Namespace, config: Config) -> int:
             ask=input if sys.stdin.isatty() else None,
         )
     if args.command == "run":
+        rotate_log(run_log(config))
         notify = macos_notify if args.notify else None
         return run_all(config, env, llm=not args.no_llm, notify=notify)
     return run_sync(config, env, full=args.full)

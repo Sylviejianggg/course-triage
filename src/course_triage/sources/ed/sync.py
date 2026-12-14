@@ -19,6 +19,7 @@ from course_triage.models import THREAD_KINDS, EdPost, EdThread
 from course_triage.sources.ed.anonymise import Anonymiser, Scrubber
 from course_triage.sources.ed.api import EdApi
 from course_triage.sources.ed.convert import ed_to_markdown
+from course_triage.sources.http import AccessDenied, NotFound
 from course_triage.store import transaction
 from course_triage.store.ed import replace_thread, rescrub, thread_fingerprints
 
@@ -42,6 +43,7 @@ class EdSyncResult:
     updated: int = 0
     unchanged: int = 0
     rescrubbed: int = 0
+    skipped: int = 0  # listed, then gone (deleted) or hidden (private) when fetched
 
 
 def fingerprint(thread: Mapping[str, Any]) -> str:
@@ -134,7 +136,13 @@ def sync_ed_course(
         if previous == fp and not full:
             result.unchanged += 1
             continue
-        raw, users = api.get_thread(item["id"])
+        try:
+            raw, users = api.get_thread(item["id"])
+        except (NotFound, AccessDenied):
+            # Deleted since the list was read, or made private: the list itself answered, so
+            # the token is fine. Not stored, so the next sync looks again.
+            result.skipped += 1
+            continue
         people.update(anonymiser.people(users))
         thread = parse_thread(raw, users, anonymiser, Scrubber(people))
         with transaction(conn):
