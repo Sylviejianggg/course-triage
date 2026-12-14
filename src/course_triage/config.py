@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from course_triage.llm.client import DEFAULT_MONTHLY_BUDGET_USD
 from course_triage.llm.providers import (
@@ -26,6 +27,7 @@ from course_triage.llm.providers import (
     base_url_problem,
 )
 from course_triage.models import DEFAULT_LANGUAGE, DEFAULT_LINKS, LANGUAGES, LINK_STYLES
+from course_triage.sources.ed.api import ED_API_BASE, ED_HOST
 
 DEFAULT_CONFIG = Path("config.local.toml")
 DEFAULT_ENV = Path(".env")
@@ -109,7 +111,7 @@ class LlmSettings:
 class Config:
     data_dir: Path
     courses: tuple[Course, ...]
-    ed_api_base: str = "https://edstem.org/api"
+    ed_api_base: str = ED_API_BASE
     ed_min_interval_s: float = 1.0
     output: Path | None = None  # None: <data_dir>/out (ADR 0017)
     html: bool = False  # also write read-only HTML pages next to the markdown (ADR 0019)
@@ -290,7 +292,13 @@ def _check_codes(courses: Sequence[Course]) -> None:
     for i, course in enumerate(courses):
         if not course.code.strip():
             raise ConfigError(f'courses[{i}].code is empty; write the course code, e.g. "ABC1000"')
-        key = course.code.strip().casefold()
+        code = course.code.strip()
+        if "/" in code or "\\" in code or ".." in code or code.startswith("."):
+            raise ConfigError(
+                f"courses[{i}].code {course.code!r} names a folder in the inbox and the output:"
+                ' it cannot hold / or \\, "..", or start with "."'
+            )
+        key = code.casefold()
         if key in seen:
             raise ConfigError(
                 f"courses[{i}].code {course.code!r} repeats courses[{seen[key]}]; "
@@ -338,6 +346,23 @@ def parse_config(raw: Mapping[str, Any], base_dir: Path) -> Config:
             f"ed.min_interval_s must be at least {ED_MIN_INTERVAL_FLOOR_S} seconds:"
             " requests to Ed are always spaced out (a red line, design §9)"
         )
+    api_base = ed.get("api_base", ED_API_BASE)
+    # The allowlist checks the host at request time; a longer path, a port or a user would
+    # still pass it. Ed's other regions answer at their own hosts (eu.edstem.org/api), which
+    # are not on the allowlist either: anything else is a mistake, said now.
+    if not isinstance(api_base, str) or api_base.rstrip("/") != ED_API_BASE:
+        host = urlsplit(api_base).hostname if isinstance(api_base, str) else None
+        regional = host is not None and host != ED_HOST and host.endswith(f".{ED_HOST}")
+        raise ConfigError(
+            f"ed.api_base must be {ED_API_BASE} (or leave it out): course-triage reads Ed only"
+            " there"
+            + (
+                f"; {host} is not on the allowlist (sources/ed/api.py), and adding it is a"
+                " change to a red line (design §9)"
+                if regional
+                else ""
+            )
+        )
     output = raw.get("output_dir")
     if output is not None and not isinstance(output, str):
         raise ConfigError("output_dir must be a path")
@@ -376,7 +401,7 @@ def parse_config(raw: Mapping[str, Any], base_dir: Path) -> Config:
         inbox=None if inbox is None else _resolve(Path(inbox).expanduser(), base_dir),
         data_dir=data_dir if data_dir.is_absolute() else base_dir / data_dir,
         courses=tuple(courses),
-        ed_api_base=ed.get("api_base", "https://edstem.org/api"),
+        ed_api_base=api_base,
         ed_min_interval_s=float(min_interval),
     )
 

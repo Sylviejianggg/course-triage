@@ -781,3 +781,17 @@ def test_render_says_which_lectures_are_not_in_the_index_yet(
     capsys.readouterr()
     assert run_render(config) == EXIT_OK
     assert "not in the index yet" not in capsys.readouterr().out
+
+
+def test_max_effort_is_refused_on_other_providers(
+    demo_config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """OpenAI-compatible services take reasoning_effort up to "xhigh" (Gemini, OpenRouter):
+    "max" would fail on every lecture after the run started."""
+    llm = parse_llm({"provider": "deepseek", "prices": {"input": 1.0, "output": 2.0}})
+    config = replace(demo_config, llm=llm)
+    code = run_map(config, {}, mode="replay", model="deepseek-v4-pro", effort="max")
+    assert code == EXIT_CONFIG
+    err = capsys.readouterr().err
+    assert "effort 'max' is only for Anthropic models" in err
+    assert "low, medium, high or xhigh" in err

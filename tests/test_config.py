@@ -193,6 +193,53 @@ def test_empty_or_repeated_course_codes_are_rejected(codes: list[str], message: 
         parse_config(raw, Path("/base"))
 
 
+@pytest.mark.parametrize("code", ["../x", "a/b", "a\\b", "..", ".hidden", "x/.."])
+def test_a_course_code_cannot_name_another_folder(code: str) -> None:
+    """The code is a folder name in the inbox and the output: "../x" would write outside them."""
+    raw = {"courses": [{"code": code, "term": "T1"}]}
+    with pytest.raises(ConfigError, match=r"courses\[0\]\.code .* names a folder"):
+        parse_config(raw, Path("/base"))
+
+
+@pytest.mark.parametrize("code", ["ABC1000", "数据结构", "ABC 1000", "a.b", "C++"])
+def test_a_course_code_may_be_any_other_name(code: str) -> None:
+    raw = {"courses": [{"code": code, "term": "T1"}]}
+    assert parse_config(raw, Path("/base")).courses[0].code == code
+
+
+@pytest.mark.parametrize(
+    "base",
+    [
+        "http://edstem.org/api",
+        "https://ed.invalid/api",
+        "https://edstem.org.evil.test/api",
+        "https://edstem.org/api/lessons/1",
+        "https://edstem.org/api?x=1",
+        "https://user@edstem.org/api",
+        "https://edstem.org:8443/api",
+        "edstem.org/api",
+        "",
+    ],
+)
+def test_the_ed_api_base_must_be_ed_itself(base: str) -> None:
+    """Only the host is on the allowlist, checked at request time; a longer path would put the
+    allowed paths under another endpoint. Say it when the config is read."""
+    with pytest.raises(ConfigError, match=re.escape("ed.api_base must be https://edstem.org/api")):
+        parse_config({"ed": {"api_base": base}}, Path("/base"))
+
+
+def test_a_regional_ed_address_is_said_to_be_off_the_allowlist() -> None:
+    """Ed's other regions answer at their own hosts (eu.edstem.org/api, us.edstem.org/api),
+    which were never on the allowlist: say so, rather than only "must be"."""
+    with pytest.raises(ConfigError, match=re.escape("eu.edstem.org is not on the allowlist")):
+        parse_config({"ed": {"api_base": "https://eu.edstem.org/api"}}, Path("/base"))
+
+
+@pytest.mark.parametrize("base", ["https://edstem.org/api", "https://edstem.org/api/"])
+def test_the_ed_api_base_may_end_with_a_slash(base: str) -> None:
+    assert parse_config({"ed": {"api_base": base}}, Path("/base")).ed_api_base == base
+
+
 def test_different_course_codes_are_fine() -> None:
     raw = {"courses": [{"code": code, "term": "T1"} for code in ("A", "B")]}
     assert [c.code for c in parse_config(raw, Path("/base")).courses] == ["A", "B"]
@@ -443,7 +490,7 @@ def test_every_key_parse_config_reads_is_a_known_setting(tmp_path: Path) -> None
             "language": "en",
             "links": "github",
             "monthly_budget_usd": 60,
-            "ed": Reads(seen, "ed", {"api_base": "https://ed.invalid/api", "min_interval_s": 1}),
+            "ed": Reads(seen, "ed", {"api_base": "https://edstem.org/api/", "min_interval_s": 1}),
             "courses": [course],
         },
     )

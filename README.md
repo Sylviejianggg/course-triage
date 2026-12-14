@@ -128,7 +128,10 @@ For UNSW students: recordings from Echo360, and optionally the course's Ed discu
    (step 4); the answer defaults to no.
 
    There is also a small Chrome extension in [`extension/`](extension/) that saves the open
-   lecture's transcript; its README explains the setup.
+   lecture's transcript; its README explains the setup. Its files are already named for the
+   inbox, in a folder that `inbox_dir` points at: run `uv run course-triage sync` after
+   exporting, not `add`, which does not look in that folder. The extension takes course codes
+   of 2 to 12 letters and digits.
 3. **Add course materials** in the course's inbox folder, under `slides/` and `docs/`, as PDF,
    markdown or Jupyter notebooks.
    Download them from wherever your course posts them (Moodle, WebCMS3, …);

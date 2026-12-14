@@ -507,6 +507,11 @@ def run_llm_command(
             model_info(model)
         else:
             prices_for(endpoint.provider, model, endpoint.prices)
+            if effort == "max":  # else every lecture fails on it, after the run started
+                raise ConfigError(
+                    f"effort 'max' is only for Anthropic models; {endpoint.provider} takes"
+                    " low, medium, high or xhigh"
+                )
         rules = load_rules(config.asr_rules_path)
     except (ConfigError, ValueError) as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)
