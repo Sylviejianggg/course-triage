@@ -160,6 +160,9 @@ def test_the_question_says_where_lectures_go_and_what_it_may_cost() -> None:
     assert "Anthropic's Claude API (api.anthropic.com), using your key" in question
     assert "$0.50-0.60" in question
     assert "$30.00 a month" in question
+    # Checked before each call, so the last call may go past it.
+    assert "stops once the local budget of $30.00 a month is reached" in question
+    assert "never more than" not in question
     assert asked.endswith("\nAllow scheduled runs to call the API? [y/N] ")  # no is the default
     assert all(len(line) <= 88 for line in asked.splitlines())
 

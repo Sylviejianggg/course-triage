@@ -252,7 +252,11 @@ def render_sheet(
         gap=f"{COLUMN_GAP_MM:g}",
         rule=COLUMN_RULE,
     )
-    title = S.cheatsheet_title.format(course=course, first=first_week, last=last_week)
+    title = (
+        S.cheatsheet_title_week.format(course=course, week=first_week)
+        if first_week == last_week
+        else S.cheatsheet_title.format(course=course, first=first_week, last=last_week)
+    )
     body = [f'<p class="note">{html.escape(S.cheatsheet_note)}</p>', "<main>"]
     for block in sheet.blocks:
         body.append(f"<h2>{html.escape(block.lecture)}</h2>\n<ul>")

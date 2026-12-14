@@ -43,8 +43,8 @@ from course_triage.demo.build import cassette_dir as demo_cassette_dir
 from course_triage.demo.build import load_course as load_demo_course
 from course_triage.demo.build import write_inbox as write_demo_inbox
 from course_triage.doctor import doctor, unknown_inbox_folders
-from course_triage.evals.checks import check_course, possible_graded
-from course_triage.evals.demo import render_scorecard, score_demo, summary_line
+from course_triage.evals.checks import check_course, possible_graded, render_checks
+from course_triage.evals.demo import WRITTEN_BY, render_scorecard, score_demo, summary_line
 from course_triage.evals.hits import course_labels, hits, render_hits
 from course_triage.llm import (
     BudgetExceeded,
@@ -160,7 +160,7 @@ from course_triage.store.sections import (
     sections_of,
     unsegmented_transcripts,
 )
-from course_triage.store.status import course_id_of
+from course_triage.store.status import course_id_of, lecture_progress
 from course_triage.store.transcripts import segments_of
 
 EXIT_OK, EXIT_FAILED, EXIT_CONFIG, EXIT_LOGIN_EXPIRED = 0, 1, 2, 3
@@ -772,6 +772,16 @@ def output_problem(exc: OSError, output_dir: Path) -> str:
     return f"Cannot write to output_dir {output_dir}: {fix}."
 
 
+def not_in_the_index(conn: sqlite3.Connection, course_id: int) -> str:
+    """The lectures the index leaves out, and why: "w1l2 (no notes), w2l1 (no map)". The
+    index only lists lectures with notes, and says nothing of the others."""
+    return ", ".join(
+        f"w{p.week}l{p.seq} ({'no notes' if p.mapped else 'no map'})"
+        for p in lecture_progress(conn, course_id)
+        if not p.noted
+    )
+
+
 def run_render(config: Config) -> int:
     """Render every mapped lecture to markdown. No LLM calls."""
     conn = open_store(config)
@@ -785,6 +795,10 @@ def run_render(config: Config) -> int:
                     f"Rendered {course.code} to {config.output_dir / course.code}: "
                     + ", ".join(f"{done[s]} {s.value}" for s in Written if done[s])
                     + (f"; {done['html']} HTML pages in html/" if done["html"] else "")
+                )
+            if left_out := not_in_the_index(conn, course_id):
+                print(
+                    f"{course.code}: not in the index yet: {left_out}. See `course-triage status`."
                 )
     except OSError as exc:
         finish_run(conn, run_id, RunStatus.FAILED, f"{type(exc).__name__}: {exc}")
@@ -810,7 +824,8 @@ def week_range(text: str) -> tuple[int, int]:
     """``--weeks``: ``1-5`` or a single week ``3``, as the w<week> of the lecture files."""
     # isdecimal, not isdigit: isdigit accepts "²", which int() rejects with a bare ValueError.
     # An en dash too: a range copied from a course outline is often written "1\u20135".
-    first, sep, last = text.strip().replace("\u2013", "-").partition("-")
+    first, sep, last = text.replace("\u2013", "-").partition("-")
+    first, last = first.strip(), last.strip()  # "1 - 5" too
     if not first.isdecimal() or (sep and not last.isdecimal()):
         raise argparse.ArgumentTypeError(
             f"{text!r} is not a week range: write the first and last week, like 1-5, or one week"
@@ -889,6 +904,11 @@ def run_cheatsheet(config: Config, code: str, weeks: tuple[int, int], pages: int
             return EXIT_FAILED
         read_marks_in_weeks(conn, config, code, course_id, weeks)
         points = sheet_points(conn, course_id, first, last)
+        absent = [
+            f"w{p.week}l{p.seq}"
+            for p in lecture_progress(conn, course_id)
+            if first <= p.week <= last and not p.mapped
+        ]
     except sqlite3.Error as exc:
         text = (
             damaged_text(path, exc) if damaged(exc) else f"Cannot read the database {path}: {exc}"
@@ -939,6 +959,12 @@ def run_cheatsheet(config: Config, code: str, weeks: tuple[int, int], pages: int
         )
     if sheet.left_out:
         print("🟡 left out for room: " + ", ".join(f"{key} {n}" for key, n in sheet.left_out))
+    if absent:  # a lecture missing from the sheet must not look like one with nothing on it
+        print(
+            f"Not on the sheet (no map yet): {', '.join(absent)}."
+            " `course-triage status` shows why.",
+            file=sys.stderr,
+        )
     print("Levels include the corrections marked on the maps.")
     print(f"Wrote {out}: open it in a browser and print, or save as PDF.")
     return EXIT_OK
@@ -1034,9 +1060,9 @@ def run_all(
 
 SPEND_QUESTION = (
     "Scheduled runs with the LLM steps send each new lecture's transcript and course materials "
-    "to {destination}, to be split, mapped and written up. Cost: {estimate}; never more than "
-    "the local budget of ${budget:.2f} a month. Without the LLM steps, scheduled runs only sync "
-    "and render, and you run segment, map and notes yourself."
+    "to {destination}, to be split, mapped and written up. Cost: {estimate}; it stops once "
+    "the local budget of ${budget:.2f} a month is reached. Without the LLM steps, scheduled "
+    "runs only sync and render, and you run segment, map and notes yourself."
 )
 
 
@@ -1204,8 +1230,8 @@ def ask_lecture(
 
 GENERATE_QUESTION = (
     "{n} lecture{s} need{verb} maps and notes. Generating them sends the transcripts and course "
-    "materials to {destination}. Cost: {estimate}; never more than the local budget of "
-    "${budget:.2f} a month."
+    "materials to {destination}. Cost: {estimate}; it stops once the local budget of "
+    "${budget:.2f} a month is reached."
 )
 
 
@@ -1400,6 +1426,15 @@ def run_demo(
     user's, never the package's, and the scorecard says what ran.
     """
     course = load_demo_course()
+    report = out_dir / "eval.md"
+    # Before any step: a trial pays for its maps, and would get no scorecard.
+    if report.is_file() and WRITTEN_BY.encode() not in report.read_bytes():
+        print(
+            f"Kept {report}: it was not written by `course-triage demo`. Move it, or give"
+            " another folder, to run the demo.",
+            file=sys.stderr,
+        )
+        return EXIT_FAILED
     llm = trial.llm if trial is not None else LlmSettings()
     model = trial.model if trial is not None else None
     with tempfile.TemporaryDirectory(prefix="course-triage-demo-") as tmp:
@@ -1430,12 +1465,18 @@ def run_demo(
         ]
         for step in steps:
             if (code := step()) != EXIT_OK:
+                if trial is None and mode == "replay":
+                    print(
+                        "The demo replays the recordings shipped with course-triage. To run it"
+                        " on a model of your own, pass --provider and --model: they need the"
+                        " config, and record into your data folder.",
+                        file=sys.stderr,
+                    )
                 return code
         conn = connect(config.db_path)
         card = score_demo(conn, course)
         checked = check_course(conn, course.code, course.term, config.output_dir)
         conn.close()
-    report = out_dir / "eval.md"
     scorecard = render_scorecard(card, checked, language)
     if trial is not None:
         models = ", ".join(f"{step} {m}" for step, m in trial.models_used().items())
@@ -1470,11 +1511,19 @@ def run_eval(config: Config) -> int:
         checked = check_course(conn, course.code, course.term, config.output_dir)
         failures = [f"{c.key}: {f}" for c in checked for f in c.failures]
         broken += len(failures)
-        print(f"\n## {course.code}: {len(lectures)} lectures\n")
-        print(f"Layer 1: {len(failures)} invariants broken.")
-        for failure in failures:
-            print(f"  {failure}")
+        # check_course and course_labels both go through mapped_lectures, in the same order
+        marked = [c.key for c, lecture in zip(checked, lectures, strict=True) if lecture.labels]
+        print(
+            f"\n## {course.code}: {len(lectures)} lectures mapped, "
+            + (f"{len(marked)} marked ({', '.join(marked)})" if marked else "none marked")
+            + "\n"
+        )
+        print(f"Layer 1: {len(failures)} invariants broken.\n")
+        for line in render_checks(checked):
+            print(line)
         print("\nLayer 2:\n")
+        if not marked:
+            print("No 📝 or corrections on the maps yet: layer 2 has nothing to measure.\n")
         for line in render_hits(hits(lectures)):
             print(line)
     conn.close()
@@ -1544,7 +1593,10 @@ def build_parser() -> argparse.ArgumentParser:
         "doctor", help="check the config, secrets, folders, database and schedule (read-only)"
     )
     sub.add_parser(
-        "status", help="how far each lecture got, the latest runs and this month's spend"
+        "status",
+        help="how far each lecture got, the latest runs and this month's spend",
+        description="Read-only. Exit code 0 when it is shown, even with lectures waiting or a"
+        " failed run; 2 if the database cannot be read as it is (other commands use 1).",
     )
     sub.add_parser("render", help="write maps, notes and the index as markdown (no LLM)")
     cheatsheet = sub.add_parser(
@@ -1619,7 +1671,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="evaluate another provider (ADR 0025): the config's [llm] settings if [llm] "
         "provider is this one, else its preset; its responses are recorded in your data folder",
     )
-    demo.add_argument("--model", help="evaluate this model for every step")
+    demo.add_argument(
+        "--model",
+        help="evaluate this model for every step: a trial, which needs the config and records"
+        " into your data folder, as --provider does",
+    )
     demo.add_argument(
         "--language",
         choices=LANGUAGES,

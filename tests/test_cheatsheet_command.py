@@ -295,3 +295,33 @@ def test_points_without_a_level_say_which_are_on_the_sheet(
 def test_the_course_code_is_matched_ignoring_case(config: Config) -> None:
     assert run_cheatsheet(config, "demo1000", (1, 1), 2) == EXIT_OK
     assert (config.output_dir / "DEMO1000" / sheet_name(1, 1)).is_file()
+
+
+def test_a_lecture_without_a_map_is_said_not_left_out_silently(
+    config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A student would not know a lecture of these weeks never made it onto the sheet."""
+    conn = sqlite3.connect(config.db_path)
+    with conn:
+        conn.execute("DELETE FROM key_point WHERE transcript_id = 2")
+        conn.execute("DELETE FROM map_row WHERE transcript_id = 2")
+        conn.execute("DELETE FROM lecture_map WHERE transcript_id = 2")
+    conn.close()
+    assert run_cheatsheet(config, "DEMO1000", (1, 9), 2) == EXIT_OK
+    err = capsys.readouterr().err
+    assert "Not on the sheet (no map yet): w1l2. `course-triage status` shows why." in err
+
+
+def test_one_week_is_titled_as_one_week() -> None:
+    point = SheetPoint(1, 1, 0, "formula", "x", 1, "content", "red")
+    assert "<title>C · Cheat sheet, week 3</title>" in render_sheet(
+        build_sheet([point], 2), "C", 3, 3
+    )
+    zh = render_sheet(build_sheet([point], 2), "C", 3, 3, "zh")
+    assert f"<title>{ZH.cheatsheet_title_week.format(course='C', week=3)}</title>" in zh
+    assert "第 3 周" in zh
+
+
+@pytest.mark.parametrize("weeks", ["1 - 5", "1 -5", " 1- 5 ", "1 \u2013 5"])
+def test_spaces_around_the_dash_are_fine(weeks: str) -> None:
+    assert cli.week_range(weeks) == (1, 5)

@@ -41,6 +41,45 @@ def add_llm_call(conn: sqlite3.Connection, call: LlmCall) -> int:
     return call_id
 
 
+@dataclass(frozen=True)
+class LiveUsage:
+    calls: int
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
+    cost_usd: float
+    models: tuple[str, ...]  # as the provider served them
+
+
+def last_call_id(conn: sqlite3.Connection) -> int:
+    """The newest call's id, 0 if none: live_usage_after it counts only what comes next."""
+    row = conn.execute("SELECT coalesce(max(id), 0) AS last FROM llm_call").fetchone()
+    last: int = row["last"]
+    return last
+
+
+def live_usage_after(conn: sqlite3.Connection, call_id: int) -> LiveUsage:
+    """Live calls recorded after ``call_id``: how many, their tokens and what they cost."""
+    row = conn.execute(
+        """
+        SELECT count(*) AS calls,
+               coalesce(sum(input_tokens), 0) AS input_tokens,
+               coalesce(sum(output_tokens), 0) AS output_tokens,
+               coalesce(sum(cache_read_tokens), 0) AS cache_read_tokens,
+               coalesce(sum(cache_write_tokens), 0) AS cache_write_tokens,
+               coalesce(sum(cost_usd), 0.0) AS cost_usd,
+               coalesce(group_concat(DISTINCT served_model), '') AS models
+        FROM llm_call
+        WHERE id > ? AND mode = 'live'
+        """,
+        (call_id,),
+    ).fetchone()
+    fields = dict(row)
+    models = tuple(sorted(m for m in fields.pop("models").split(",") if m))
+    return LiveUsage(**fields, models=models)
+
+
 def run_spend(conn: sqlite3.Connection, run_id: int) -> tuple[int, float]:
     """Number of live calls a run made, and what they cost."""
     row = conn.execute(

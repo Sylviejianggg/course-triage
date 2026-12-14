@@ -22,7 +22,10 @@ from course_triage.store.db import (
 from course_triage.store.llm_calls import live_spend
 from course_triage.store.status import (
     LectureProgress,
+    RunRecord,
     course_id_of,
+    courses_in_store,
+    latest_failure,
     lecture_progress,
     recent_runs,
 )
@@ -61,6 +64,34 @@ def table(rows: list[tuple[str, ...]]) -> list[str]:
     ]
 
 
+def short_error(error: str) -> str:
+    """One line of at most ERROR_WIDTH. A list of failed lectures says how many it leaves out."""
+    error = " ".join(error.split())
+    if len(error) <= ERROR_WIDTH:
+        return error
+    head, colon, rest = error.partition(": ")
+    prefix = f"{head}: " if colon and ", " not in head else ""
+    items = (rest if prefix else error).split(", ")
+    shown: list[str] = []
+    for item in items:
+        more = f", …(+{len(items) - len(shown) - 1} more)"
+        if len(prefix + ", ".join([*shown, item]) + more) > ERROR_WIDTH:
+            break
+        shown.append(item)
+    if len(items) > 1 and shown:
+        return f"{prefix}{', '.join(shown)}, …(+{len(items) - len(shown)} more)"
+    return error[: ERROR_WIDTH - 1] + "…"
+
+
+def run_line(run: RunRecord) -> str:
+    line = f"{local_time(run.started_at)}  {run.command:<8} {run.status}"
+    if run.error:
+        # A step's error starts with what its status already says: "failed: COMP1234 w1l1".
+        error = run.error.removeprefix(f"{run.status}: ")
+        line += ": " + short_error(error)
+    return line
+
+
 def waiting(lectures: list[LectureProgress]) -> dict[str, int]:
     """Lectures waiting for each LLM step, in the order the steps run."""
     counts = {
@@ -92,15 +123,18 @@ def show_status(
         if steps:
             any_waiting = True
             out("  waiting: " + ", ".join(f"{n} to {step}" for step, n in steps.items()))
+    configured = {(c.code, c.term) for c in config.courses}
+    for code, term in courses_in_store(conn):
+        if (code, term) not in configured:
+            out(f"The database also has {code} {term}, not in the config.")
     runs = recent_runs(conn, RUNS_SHOWN)
     out("")
     out("Latest runs (local time):" if runs else "No runs yet.")
     for run in runs:
-        line = f"  {local_time(run.started_at)}  {run.command:<8} {run.status}"
-        if run.error:
-            error = " ".join(run.error.split())
-            line += ": " + (error if len(error) <= ERROR_WIDTH else error[: ERROR_WIDTH - 1] + "…")
-        out(line)
+        out(f"  {run_line(run)}")
+    failure = latest_failure(conn)
+    if failure is not None and failure not in runs:  # older than the runs shown
+        out(f"Latest failure: {run_line(failure)}")
     spent = live_spend(conn, now.astimezone(UTC).strftime("%Y-%m"))
     out(f"API spend this month: ${spent:.2f} of the ${config.monthly_budget_usd:.2f} budget.")
     return any_waiting

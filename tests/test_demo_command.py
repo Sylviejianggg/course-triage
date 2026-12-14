@@ -105,8 +105,36 @@ def test_a_missing_cassette_fails_the_demo(
 ) -> None:
     monkeypatch.setattr("course_triage.cli.demo_cassette_dir", lambda language: tmp_path / "empty")
     assert run_demo(tmp_path / "out", {}) == EXIT_FAILED
-    assert "no cassette" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "no cassette" in err
+    # Recording into the package is for the developer: point the user at a trial instead.
+    assert "--provider and --model" in err and "your data folder" in err
     assert not (tmp_path / "out").exists()
+
+
+def test_an_eval_md_the_demo_did_not_write_is_kept(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The out folder may be an Obsidian vault with its own eval.md."""
+    out = tmp_path / "vault"
+    out.mkdir()
+    (out / "eval.md").write_text("# my own notes\n", encoding="utf-8")
+    assert run_demo(out, {}) == EXIT_FAILED
+    assert (out / "eval.md").read_text(encoding="utf-8") == "# my own notes\n"
+    # Said before any step: a trial would otherwise pay for maps it gets no scorecard for.
+    assert sorted(p.name for p in out.iterdir()) == ["eval.md"]
+    err = capsys.readouterr().err
+    assert "Kept" in err and "not written by `course-triage demo`" in err
+    (out / "eval.md").unlink()
+    assert run_demo(out, {}) == EXIT_OK
+    assert run_demo(out, {}) == EXIT_OK  # its own eval.md is rewritten
+
+
+def test_the_model_option_says_it_runs_a_trial(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["demo", "--help"])
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "needs the config" in help_text
 
 
 def test_a_broken_invariant_fails_the_demo(

@@ -87,3 +87,35 @@ def recent_runs(conn: sqlite3.Connection, limit: int) -> list[RunRecord]:
         "SELECT command, started_at, status, error FROM run ORDER BY id DESC LIMIT ?", (limit,)
     ).fetchall()
     return [RunRecord(**dict(row)) for row in rows]
+
+
+def latest_failure(conn: sqlite3.Connection) -> RunRecord | None:
+    row = conn.execute(
+        "SELECT command, started_at, status, error FROM run WHERE status <> 'succeeded'"
+        " AND status <> 'running' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    return None if row is None else RunRecord(**dict(row))
+
+
+def failed_since(conn: sqlite3.Connection) -> list[str]:
+    """Commands whose last finished run did not succeed, newest failure first. `run` records
+    each step as its own run and ends with render, so the newest row alone would hide them."""
+    rows = conn.execute(
+        """
+        SELECT f.command FROM run f
+        WHERE f.status NOT IN ('succeeded', 'running')
+          AND NOT EXISTS (
+              SELECT 1 FROM run s
+              WHERE s.command = f.command AND s.status = 'succeeded' AND s.id > f.id
+          )
+        GROUP BY f.command
+        ORDER BY max(f.id) DESC
+        """
+    ).fetchall()
+    return [row["command"] for row in rows]
+
+
+def courses_in_store(conn: sqlite3.Connection) -> list[tuple[str, str]]:
+    """(code, term) of every course the database has, configured or not."""
+    rows = conn.execute("SELECT code, term FROM course ORDER BY code, term").fetchall()
+    return [(row["code"], row["term"]) for row in rows]

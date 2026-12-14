@@ -37,7 +37,8 @@ uv run course-triage demo
 ```
 
 This runs every step on DEMO1000 from recorded responses, with no API key and no cost, and
-writes the maps, notes and index to `demo-out/`, the same files as in `examples/`.
+writes the maps, notes and index to `demo-out/`, the same files as in `examples/` when it starts
+from an empty folder. Run again on the same folder, it keeps what you edited there.
 
 ## How to use a map
 

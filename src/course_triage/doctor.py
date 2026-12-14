@@ -22,6 +22,7 @@ from course_triage.schedule import ScheduleError, agent, installed
 from course_triage.sources.materials import scan_materials
 from course_triage.sources.transcripts.folder_import import FolderImport
 from course_triage.store.db import (
+    connect_readonly,
     damaged,
     damaged_text,
     interrupted_write,
@@ -29,6 +30,7 @@ from course_triage.store.db import (
     peek_schema_version,
     version_text,
 )
+from course_triage.store.status import failed_since
 
 DEMO_CODE = "DEMO1000"  # the fake course in config.example.toml
 
@@ -199,7 +201,22 @@ def check_database(config: Config) -> list[Check]:
         return [fail(str(problem))]
     if version < latest:  # the next run upgrades it too
         return [warn(str(problem))]
-    return [ok(f"database: schema v{version}, up to date")]
+    checks = [ok(f"database: schema v{version}, up to date")]
+    conn = connect_readonly(path)
+    try:
+        failed = failed_since(conn)
+    except sqlite3.Error:
+        failed = []  # the version could be read: what else is wrong, status says
+    finally:
+        conn.close()
+    if failed:
+        checks.append(
+            warn(
+                f"{', '.join(failed)} failed in {'its' if len(failed) == 1 else 'their'}"
+                " last run: see `course-triage status`"
+            )
+        )
+    return checks
 
 
 def check_schedule(

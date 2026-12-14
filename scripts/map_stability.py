@@ -22,6 +22,8 @@ measures something only with ``--cassettes`` holding a recording per run (run-1,
 """
 
 import argparse
+import contextlib
+import io
 import os
 import sqlite3
 import sys
@@ -63,6 +65,7 @@ from course_triage.pipelines.clean import Cleaner
 from course_triage.pipelines.map import build_request, lecture_input, to_map
 from course_triage.store import connect
 from course_triage.store.courses import ensure_course
+from course_triage.store.llm_calls import last_call_id, live_usage_after
 from course_triage.store.maps import mapped_lectures, unmapped_transcripts
 from course_triage.store.sections import output_language_of, sections_of
 
@@ -123,15 +126,23 @@ def repeat(
     model: str | None = None,
     effort: Effort | None = None,
     provider: str | None = None,
+    temporary_store: bool = False,
 ) -> MapRuns | None:
     """Map the lecture ``runs`` times; None if it is not segmented.
 
     Run k reads and writes cassettes in ``cassettes/run-k`` (record keeps every response there,
     replay reads them back); without ``cassettes``, every run uses the config's folder.
+    What the live calls cost is added up at the end; ``temporary_store`` says that the
+    database they are recorded in goes away, so `status` never counts them.
     """
     transcript_id = find_transcript(config, course, week, seq)
     if transcript_id is None:
         return None
+    conn = connect(config.db_path)
+    try:
+        before = last_call_id(conn)
+    finally:
+        conn.close()
     one = replace(config, courses=(course,))
     collected: list[list[MapRow]] = []
     names = []
@@ -157,8 +168,18 @@ def repeat(
     conn = connect(config.db_path)
     try:
         spans = spans_of(sections_of(conn, transcript_id))
+        usage = live_usage_after(conn, before)
     finally:
         conn.close()
+    if usage.calls:
+        print(
+            f"Spent: {usage.calls} live calls, {usage.input_tokens} input and"
+            f" {usage.output_tokens} output tokens ({usage.cache_read_tokens} read from the"
+            f" cache, {usage.cache_write_tokens} written to it), ${usage.cost_usd:.4f},"
+            f" on {', '.join(usage.models)}."
+        )
+        if temporary_store:
+            print("--demo uses a temporary database: `course-triage status` does not count this.")
     label = f"{course.code} w{week}l{seq}"
     return MapRuns(
         label, spans, tuple(run_of(n, rows) for n, rows in zip(names, collected, strict=True))
@@ -237,9 +258,15 @@ def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory(prefix="map-stability-") as tmp:
         if args.demo:
             work = Path(tmp) / "work"
-            if run_demo(Path(tmp) / "out", {}, language=args.language, work_dir=work) != 0:
+            # Its own output is about both lectures and the demo's scorecard: one line will do.
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+                built = run_demo(Path(tmp) / "out", {}, language=args.language, work_dir=work)
+            if built != 0:
+                print(said.getvalue(), end="", file=sys.stderr)
                 print("Could not build DEMO1000 from the recordings", file=sys.stderr)
                 return EXIT_INPUT
+            print("Built DEMO1000 from the shipped recordings (no API calls).")
             demo = load_demo_course()
             course = Course(demo.code, demo.term, demo.title, timetable=DEMO_TIMETABLE)
             # Replay reads the shipped recordings; anything live goes to a folder of its own,
@@ -286,6 +313,7 @@ def main(argv: list[str] | None = None) -> int:
             model=args.model,
             effort=args.effort,
             provider=args.provider,
+            temporary_store=args.demo,
         )
     if maps is None:
         print(f"{course.code} w{week}l{seq} is not segmented: run segment first", file=sys.stderr)

@@ -226,6 +226,10 @@ def test_repeat_maps_the_demo_from_the_recordings(
     out = capsys.readouterr().out
     assert code == map_stability.EXIT_PASS
     assert "every run replays the same recording" in out  # a pass that measures nothing
+    # The demo's own build is one line, not nine about another lecture.
+    assert "Built DEMO1000 from the shipped recordings (no API calls)." in out
+    assert "Materials DEMO1000" not in out and "Layer 3:" not in out
+    assert "Spent:" not in out  # nothing live
     assert out.count("DEMO1000 w1l2: 8 rows (not stored)") == 3
     assert "Same level in every run: 8/8 §" in out
     maps = load(saved)
@@ -310,3 +314,34 @@ def test_the_report_is_printed_even_when_saving_fails(
     assert code == map_stability.EXIT_INPUT
     assert "Same level in every run" in captured.out
     assert "No space left on device" in captured.err
+
+
+def test_live_runs_add_up_their_spend_and_say_status_does_not_see_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Three runs each print their own cost; the total, and the tokens, come once at the end.
+    --demo works on a temporary database, so `status` never counts this spend."""
+    import json as json_module
+    from functools import partial
+
+    from tests.llm.fake_anthropic import FakeAnthropic, Reply
+    from tests.pipelines.test_map import full_input
+    from tests.pipelines.test_map import reference as reference_map
+
+    answer = json_module.dumps(reference_map("w1l2", full_input("w1l2")).model_dump())
+    fake = FakeAnthropic([Reply(answer, input_tokens=4000, output_tokens=1000)] * 3)
+    monkeypatch.setattr(
+        map_stability,
+        "run_llm_command",
+        partial(map_stability.run_llm_command, anthropic_client=fake.client()),
+    )
+    argv = ["repeat", "--demo", "--lecture", "w1l2", "--runs", "3", "--mode", "record"]
+    argv += ["--cassettes", str(tmp_path / "rec"), "--env", str(tmp_path / ".env")]
+    map_stability.main(argv)
+    out = capsys.readouterr().out
+    assert out.count("LLM: 1 live calls, $0.0180") == 3
+    assert (
+        "Spent: 3 live calls, 12000 input and 3000 output tokens"
+        " (0 read from the cache, 0 written to it), $0.0540, on claude-sonnet-5-5." in out
+    )
+    assert "--demo uses a temporary database: `course-triage status` does not count this." in out

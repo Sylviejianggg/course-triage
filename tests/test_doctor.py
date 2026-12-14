@@ -15,9 +15,11 @@ import pytest
 from course_triage.cli import EXIT_CONFIG, EXIT_OK, main
 from course_triage.config import load_config
 from course_triage.doctor import doctor
+from course_triage.models import RunStatus
 from course_triage.schedule import agent, agent_path
 from course_triage.store import connect
 from course_triage.store.db import latest_version
+from course_triage.store.runs import finish_run, start_run
 from tests.test_status import leave_a_write_halfway
 
 KEY = "sk-fake-never-printed"  # privacy-check: ignore
@@ -480,3 +482,23 @@ def test_a_schedule_that_reads_another_config_warns(setup: Setup) -> None:
     doctor(other, setup.env, agents_dir=setup.agents, platform="darwin", out=lines.append)
     warnings = statuses("\n".join(lines), "warn")
     assert f"warn  schedule reads another config: {setup.config.resolve()}" in warnings
+
+
+def test_a_step_that_failed_is_a_warning_until_it_succeeds(setup: Setup) -> None:
+    """`run` ends with render, which nearly always succeeds: a failed map before it must still
+    be said, until map succeeds again."""
+    db = setup.root / "data" / "triage.db"
+    conn = connect(db)
+    finish_run(conn, start_run(conn, "map"), RunStatus.FAILED, "failed: COMP1234 w1l1")
+    finish_run(conn, start_run(conn, "render"), RunStatus.SUCCEEDED)
+    conn.close()
+    _, output = setup.run()
+    assert any(
+        "map failed in its last run: see `course-triage status`" in line
+        for line in statuses(output, "warn")
+    )
+    conn = connect(db)
+    finish_run(conn, start_run(conn, "map"), RunStatus.SUCCEEDED)
+    conn.close()
+    _, output = setup.run()
+    assert not any("failed" in line for line in statuses(output, "warn"))

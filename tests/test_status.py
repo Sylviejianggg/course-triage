@@ -16,6 +16,7 @@ from course_triage.config import Config, Course
 from course_triage.models import Label, RunStatus
 from course_triage.status import local_time, status
 from course_triage.store import connect, transaction
+from course_triage.store.courses import ensure_course
 from course_triage.store.labels import replace_labels
 from course_triage.store.runs import finish_run, start_run
 from course_triage.store.sections import sections_of
@@ -217,3 +218,49 @@ def test_the_command_exit_codes(tmp_path: Path, capsys: pytest.CaptureFixture[st
     (tmp_path / "data").mkdir()
     (tmp_path / "data" / "triage.db").write_text("not sqlite " * 20)
     assert main(args) == EXIT_CONFIG
+
+
+def test_a_long_list_of_failed_lectures_says_how_many_are_left_out(demo_config: Config) -> None:
+    conn = connect(demo_config.db_path)
+    run_id = start_run(conn, "map")
+    lectures = ", ".join(f"DEMO1000 w{w}l1" for w in range(1, 13))
+    finish_run(conn, run_id, RunStatus.FAILED, f"failed: {lectures}")
+    conn.close()
+    _, lines = show(demo_config)
+    failed = next(line for line in lines if " failed: " in line)
+    assert "failed: DEMO1000 w1l1, DEMO1000 w2l1," in failed
+    assert failed.endswith(" more)")
+    shown = failed.count("DEMO1000 w")
+    assert f"(+{12 - shown} more)" in failed
+    assert len(failed) < 120
+
+
+def test_the_latest_failure_is_shown_even_after_five_good_runs(demo_config: Config) -> None:
+    conn = connect(demo_config.db_path)
+    finish_run(conn, start_run(conn, "notes"), RunStatus.FAILED, "failed: DEMO1000 w1l2")
+    for _ in range(5):
+        finish_run(conn, start_run(conn, "render"), RunStatus.SUCCEEDED)
+    conn.close()
+    _, lines = show(demo_config)
+    latest = lines.index("Latest runs (local time):")
+    assert not any("notes" in line for line in lines[latest : latest + 6])
+    assert any(
+        line.startswith("Latest failure:") and "notes    failed: DEMO1000 w1l2" in line
+        for line in lines
+    )
+
+
+def test_courses_in_the_database_but_not_in_the_config_are_named(demo_config: Config) -> None:
+    conn = connect(demo_config.db_path)
+    with transaction(conn):
+        ensure_course(conn, "OLD1000", "T3")
+    conn.close()
+    _, lines = show(demo_config)
+    assert "The database also has OLD1000 T3, not in the config." in lines
+
+
+def test_status_help_gives_its_exit_codes(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["status", "--help"])
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "Exit code 0" in help_text and "2 if the database cannot be read" in help_text

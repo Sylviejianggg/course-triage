@@ -31,7 +31,7 @@ from course_triage.config import (
     LlmSettings,
     parse_llm,
 )
-from course_triage.demo.build import write_course
+from course_triage.demo.build import cassette_dir, write_course, write_inbox
 from course_triage.pipelines.index import knowledge_index
 from course_triage.sources.ed import api as ed_api
 from course_triage.store import connect
@@ -751,3 +751,33 @@ def test_claude_out_of_credit_stops_the_step_after_one_request(
     )
     assert len(fake.requests) == 1
     assert "out of credit" in capsys.readouterr().err
+
+
+def test_render_says_which_lectures_are_not_in_the_index_yet(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The index says nothing about a lecture it leaves out: render does."""
+    config = Config(
+        data_dir=tmp_path / "data",
+        courses=(Course("DEMO1000", "T1"),),
+        output=tmp_path / "out",
+        cassettes=cassette_dir(),
+    )
+    write_inbox(config.inbox_dir / "DEMO1000")
+    assert run_sync(config, {}) == EXIT_OK
+    assert run_segment(config, {}, mode="replay") == EXIT_OK
+    capsys.readouterr()
+    assert run_render(config) == EXIT_OK
+    said = (
+        "DEMO1000: not in the index yet: w1l1 (no map), w1l2 (no map). See `course-triage status`."
+    )
+    assert said in capsys.readouterr().out
+    assert run_map(config, {}, mode="replay") == EXIT_OK
+    capsys.readouterr()
+    assert run_render(config) == EXIT_OK
+    out = capsys.readouterr().out
+    assert "DEMO1000: not in the index yet: w1l1 (no notes), w1l2 (no notes)." in out
+    assert run_notes(config, {}, mode="replay") == EXIT_OK
+    capsys.readouterr()
+    assert run_render(config) == EXIT_OK
+    assert "not in the index yet" not in capsys.readouterr().out

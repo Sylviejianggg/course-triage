@@ -223,6 +223,10 @@ def cell(wanted: str, got: str, ok: bool) -> str:
     return got if ok else f"{got} ✗ (key: {wanted})"
 
 
+# Marks an eval.md as the demo's own: one without it is the user's, and is kept.
+WRITTEN_BY = "Written by `course-triage demo`"
+
+
 def render_scorecard(
     card: Scorecard, checked: Sequence[LectureChecks], language: str = DEFAULT_LANGUAGE
 ) -> str:
@@ -237,7 +241,7 @@ def render_scorecard(
     out = [
         heading,
         "",
-        "Written by `course-triage demo` (ADR 0005). No LLM is called to evaluate.",
+        f"{WRITTEN_BY} (ADR 0005). No LLM is called to evaluate.",
         "",
         "## Layer 1: deterministic checks",
         "",
