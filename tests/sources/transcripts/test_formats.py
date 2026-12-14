@@ -65,6 +65,13 @@ def test_plain_vtt_from_elsewhere() -> None:
     ]
 
 
+def test_a_blank_line_with_spaces_still_ends_a_cue() -> None:
+    """Some editors leave spaces on the empty line: the next cue's timing must not become
+    text of this one."""
+    text = "WEBVTT\n \n00:01.000 --> 00:02.000\nfirst\n \t\n00:02.000 --> 00:03.000\nsecond\n"
+    assert [s.text for s in parse_vtt(text)] == ["first", "second"]
+
+
 @pytest.mark.parametrize(
     "text",
     [

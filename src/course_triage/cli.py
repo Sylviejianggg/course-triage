@@ -1311,7 +1311,7 @@ def run_add(
         return EXIT_FAILED
     for message in scan.skipped:
         print(f"  skipped {message}", file=sys.stderr)
-    added, already = 0, 0
+    added, already, stopped = 0, 0, False
     try:
         for course in config.courses:
             folder = config.inbox_dir / course.code
@@ -1330,15 +1330,32 @@ def run_add(
                 lecture = ask_lecture(ask, download, proposed, inbox.taken)
                 if lecture is None:
                     continue
-                dest = save_to_inbox(download, folder, lecture)
+                try:
+                    dest = save_to_inbox(download, folder, lecture)
+                except OSError as exc:
+                    if exc.filename is not None and Path(exc.filename) == download.path:
+                        # moved or deleted since the scan: the inbox is fine, go on
+                        print(
+                            f"  Cannot read {download.path.name}: {exc.strerror}", file=sys.stderr
+                        )
+                        continue
+                    # the inbox: the next one would fail the same way
+                    name = f"{course.code}/{lecture_name(lecture)}.{download.file_format}"
+                    print(f"Cannot save {name}: {exc.strerror or exc}", file=sys.stderr)
+                    print(f"{added} added to the inbox, {already} already there.")
+                    return EXIT_FAILED
                 inbox.taken.add(lecture)
                 inbox.cues[download.cues] = lecture
                 added += 1
                 print(f"  Saved {course.code}/{dest.name}")
     except (EOFError, KeyboardInterrupt):
         print("\nStopped. What was saved stays saved.")
+        stopped = True
     print(f"{added} added to the inbox, {already} already there.")
     if not added:
+        return EXIT_OK
+    if stopped:  # stop means stop: generating would sync, and may reach Ed
+        print("Run `course-triage sync` when ready.")
         return EXIT_OK
     return offer_to_generate(config, env or {}, ask, anthropic_client)
 

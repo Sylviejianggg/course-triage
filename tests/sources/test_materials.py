@@ -242,3 +242,25 @@ def test_a_course_without_an_inbox(conn: sqlite3.Connection, tmp_path: Path) -> 
 def test_material_checks_itself(kind: str, week: int | None, seq: int | None, problem: str) -> None:
     with pytest.raises(ValueError, match=problem):
         Material(kind, "x", week, seq, "md", "0" * 64, ("text",))
+
+
+def test_two_files_that_differ_only_in_format_are_pointed_out(tmp_path: Path) -> None:
+    """Materials go by name: w4-x.md and w4-x.ipynb would hide one another."""
+    slides = tmp_path / "DEMO1000" / "slides"
+    write(slides / "w4-x.md", "markdown slides")
+    write(slides / "w4-x.ipynb", notebook({"cell_type": "markdown", "source": "notebook"}))
+    scan = scan_materials(tmp_path / "DEMO1000")
+    assert [(m.name, m.format) for m in scan.materials] == [("w4-x", "ipynb")]
+    assert scan.skipped == [
+        "DEMO1000/slides/w4-x.md: same name as w4-x.ipynb, which is read instead;"
+        " rename one to keep both"
+    ]
+
+
+def test_a_file_that_cannot_be_read_does_not_hold_its_name(tmp_path: Path) -> None:
+    slides = tmp_path / "DEMO1000" / "slides"
+    write(slides / "w4-x.ipynb", "{not json")  # first by name, and broken
+    write(slides / "w4-x.md", "markdown slides")
+    scan = scan_materials(tmp_path / "DEMO1000")
+    assert [(m.name, m.format) for m in scan.materials] == [("w4-x", "md")]
+    assert len(scan.skipped) == 1 and scan.skipped[0].startswith("DEMO1000/slides/w4-x.ipynb: ")

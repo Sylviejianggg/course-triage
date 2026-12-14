@@ -58,7 +58,8 @@ def _vtt_ms(timestamp: str) -> int:
 
 def parse_vtt(text: str) -> list[Segment]:
     text = text.removeprefix("\ufeff").replace("\r\n", "\n")
-    blocks = [b for b in re.split(r"\n{2,}", text.strip()) if b.strip()]
+    # A blank line may hold spaces or tabs: it still ends the block.
+    blocks = [b for b in re.split(r"\n(?:[ \t]*\n)+", text.strip()) if b.strip()]
     if not blocks or not blocks[0].startswith("WEBVTT"):
         raise ValueError("not a WebVTT file (no WEBVTT header)")
 

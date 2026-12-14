@@ -137,6 +137,7 @@ def scan_materials(course_dir: Path, *, read: bool = True) -> MaterialScan:
     """
     scan = MaterialScan()
     code = course_dir.name
+    named: dict[tuple[str, str], str] = {}  # (kind, name) → the file read under that name
 
     def add(path: Path, kind: str, week: int | None = None, seq: int | None = None) -> None:
         rel = path.relative_to(course_dir.parent)
@@ -144,11 +145,20 @@ def scan_materials(course_dir: Path, *, read: bool = True) -> MaterialScan:
             scan.skipped.append(f"{rel}: not a file")
         elif path.suffix.lower().removeprefix(".") not in FORMATS:
             scan.skipped.append(f"{rel}: only .pdf, .md and .ipynb are read; save it as a PDF")
-        elif read:
+        elif (first := named.get((kind, path.stem))) is not None:
+            # A material is known by its name: two formats of one name would hide one another.
+            scan.skipped.append(
+                f"{rel}: same name as {first}, which is read instead; rename one to keep both"
+            )
+        elif not read:
+            named[(kind, path.stem)] = path.name
+        else:
             try:
                 scan.materials.append(read_material(path, kind, week, seq))
             except (OSError, UnicodeDecodeError, ValueError, PyPdfError) as exc:
-                scan.skipped.append(f"{rel}: {exc}")
+                scan.skipped.append(f"{rel}: {exc}")  # a file not read does not take the name
+            else:
+                named[(kind, path.stem)] = path.name
 
     slides = course_dir / "slides"
     if slides.is_dir():

@@ -7,8 +7,10 @@ the lecture too, and then that is what is proposed. Nothing here reads the platf
 the folder it looks in.
 """
 
+import os
 import re
 import shutil
+import tempfile
 import textwrap
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
@@ -69,16 +71,19 @@ def scan_downloads(folder: Path, courses: Sequence[Course], course: Course | Non
     by download time.
     """
     scan = Scan()
-    paths = [
-        p
-        for p in folder.iterdir()
-        # not dotfiles: macOS leaves ._name copies of every file on some drives
-        if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in SUFFIXES
-    ]
+    paths = []
+    # not dotfiles: macOS leaves ._name copies of every file on some drives
+    for p in folder.iterdir():
+        if not p.is_file() or p.name.startswith("."):
+            continue
+        if p.suffix.lower() in SUFFIXES:
+            paths.append(p)
+        elif p.suffix.lower() in OTHER_CAPTIONS and course_in_name(p.name, courses):
+            scan.skipped.append(f"{p.name}: only .vtt and Echo360 .json transcripts are read")
     found: list[Download] = []
     for path in paths:
         fmt = SUFFIXES[path.suffix.lower()]
-        named_course = next((c for c in courses if c.code.casefold() in path.name.casefold()), None)
+        named_course = course_in_name(path.name, courses)
         if course is not None and named_course not in (None, course):
             scan.skipped.append(f"{path.name}: its name is another course's ({named_course.code})")
             continue
@@ -121,6 +126,15 @@ def scan_downloads(folder: Path, courses: Sequence[Course], course: Course | Non
 
 
 SUFFIXES = {".vtt": "vtt", ".json": "json"}
+# Caption and transcript formats `add` does not read: said when the name has a course code.
+OTHER_CAPTIONS = frozenset({".srt", ".txt", ".sbv", ".ttml", ".dfxp", ".docx"})
+
+
+def course_in_name(name: str, courses: Sequence[Course]) -> Course | None:
+    """The configured course whose code the name holds; the longest code wins, so COMP12345
+    is not taken for COMP1234."""
+    holding = [c for c in courses if c.code.casefold() in name.casefold()]
+    return max(holding, key=lambda c: len(c.code), default=None)
 
 
 def lecture_in_name(name: str) -> LectureId | None:
@@ -178,10 +192,23 @@ def parse_lecture(text: str) -> LectureId | None:
 
 def save_to_inbox(download: Download, folder: Path, lecture: LectureId) -> Path:
     """Copy, so the user's file stays where it was. The caller has checked that the lecture is
-    free."""
+    free.
+
+    The copy goes to a hidden file first, then takes the lecture's name in one step: an
+    interrupted copy leaves no half lecture for sync to import, and a link left at the name
+    is replaced, not written through to wherever it points.
+    """
     folder.mkdir(parents=True, exist_ok=True)
     dest = folder / f"{lecture_name(lecture)}.{download.file_format}"
-    shutil.copyfile(download.path, dest)
+    fd, name = tempfile.mkstemp(dir=folder, prefix=f".{dest.name}.", suffix=".part")
+    os.close(fd)
+    part = Path(name)
+    try:
+        shutil.copyfile(download.path, part)
+        part.replace(dest)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
     return dest
 
 

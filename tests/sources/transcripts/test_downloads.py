@@ -10,6 +10,7 @@ import pytest
 from course_triage import cli
 from course_triage.cli import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, run_add
 from course_triage.config import Config, Course, LectureTime
+from course_triage.sources.transcripts import downloads
 from course_triage.sources.transcripts.downloads import (
     lecture_in_name,
     next_lecture,
@@ -137,12 +138,12 @@ def test_scan_reports_what_it_cannot_use(source: Path) -> None:
     download(source, "subtitles.vtt", vtt("a film"))
     download(source, f"{NAME}.vtt", "not a caption file")
     (source / f"{NAME} (1).vtt").write_bytes(b"\xff\xfe")
-    (source / f"{NAME}.txt").write_text("the text version")
+    (source / "notes.txt").write_text("a file of the user's, no course in its name")
     scan = scan_downloads(source, (COURSE,))
     assert scan.downloads == []
     assert len(scan.skipped) == 3
     assert any("subtitles.vtt" in message for message in scan.skipped)
-    assert not any(".txt" in message for message in scan.skipped)
+    assert not any("notes.txt" in message for message in scan.skipped)
 
 
 def test_scan_does_not_look_inside_folders(source: Path) -> None:
@@ -482,3 +483,106 @@ def test_nothing_saved_means_no_sync_and_no_question(
     assert run_add(config, source, ask=ask) == EXIT_OK
     assert lecture_prompts(ask) == ask.prompts
     assert not config.db_path.exists()
+
+
+# ------------------------------------------------------------------ edge cases of add
+
+
+def test_the_longest_course_code_in_a_name_wins(tmp_path: Path, source: Path) -> None:
+    short, long = Course("COMP1234", "T1", timetable=(TUE,)), Course("COMP12345", "T1")
+    download(source, "COMP12345 Lecture-transcript.vtt", vtt("the longer code's lecture"))
+    assert scan_downloads(source, (short, long)).downloads[0].course == long
+    assert scan_downloads(source, (long, short)).downloads[0].course == long
+
+
+def test_an_inbox_that_cannot_be_written_is_said_not_a_traceback(
+    config: Config, source: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    download(source, f"{NAME}.vtt", vtt("first"), at=1_000)
+    download(source, f"{NAME} (1).vtt", vtt("second"), at=2_000)
+    inbox(config).mkdir(parents=True)
+    inbox(config).chmod(0o500)
+    ask = Asker(["", ""])
+    try:
+        assert run_add(config, source, ask=ask) == EXIT_FAILED
+    finally:
+        inbox(config).chmod(0o700)
+    assert len(ask.prompts) == 1  # the next save would fail the same way
+    captured = capsys.readouterr()
+    assert f"Cannot save {COURSE.code}/w1l1.vtt" in captured.err
+    assert "0 added to the inbox" in captured.out
+
+
+def test_an_interrupted_copy_leaves_no_half_lecture(
+    config: Config, source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A half-copied file would import as a shorter lecture, without a word."""
+    download(source, f"{NAME}.vtt", vtt("one", "two", "three", "four"))
+
+    def half_copy(src: Path, dst: Path) -> None:
+        Path(dst).write_text(Path(src).read_text(encoding="utf-8")[:60], encoding="utf-8")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(downloads.shutil, "copyfile", half_copy)
+    assert run_add(config, source, ask=Asker([""])) == EXIT_OK
+    assert list(inbox(config).iterdir()) == []
+
+
+def test_a_dangling_link_in_the_inbox_is_replaced_not_written_through(
+    tmp_path: Path, config: Config, source: Path
+) -> None:
+    outside = tmp_path / "elsewhere" / "target.vtt"
+    outside.parent.mkdir()
+    inbox(config).mkdir(parents=True)
+    (inbox(config) / "w1l1.vtt").symlink_to(outside)
+    download(source, f"{NAME}.vtt", vtt("lecture words"))
+    run_add(config, source, ask=Asker([""]))
+    assert not outside.exists()
+    saved = inbox(config) / "w1l1.vtt"
+    assert not saved.is_symlink() and "lecture words" in saved.read_text(encoding="utf-8")
+
+
+def test_stopping_does_not_offer_to_generate(
+    config: Config, source: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Ctrl-C or Ctrl-D means stop: not a sync that may go on to Ed."""
+    download(source, f"{NAME}.vtt", vtt("first"), at=1_000)
+    download(source, f"{NAME} (1).vtt", vtt("second"), at=2_000)
+    ask = Asker([""])  # EOF at the second question
+    assert run_add(config, source, ask=ask) == EXIT_OK
+    assert lecture_prompts(ask) == ask.prompts
+    assert "Run `course-triage sync` when ready" in capsys.readouterr().out
+
+
+def test_other_caption_formats_with_a_course_code_are_pointed_out(source: Path) -> None:
+    """0 added and not a word would leave the user guessing. Only names with a
+    course code: a downloads folder is full of other files."""
+    download(source, f"{NAME}.srt", "1\n00:00:00,000 --> 00:00:01,000\nhello\n")
+    download(source, f"{NAME}.txt", "hello")
+    download(source, f"{COURSE.code} slides.pdf", "not a caption file")
+    download(source, "film.srt", "1\n00:00:00,000 --> 00:00:01,000\nhello\n")
+    skipped = scan_downloads(source, (COURSE,)).skipped
+    assert sorted(skipped) == [
+        f"{NAME}.srt: only .vtt and Echo360 .json transcripts are read",
+        f"{NAME}.txt: only .vtt and Echo360 .json transcripts are read",
+    ]
+
+
+def test_a_download_gone_before_its_copy_is_skipped_and_the_rest_go_on(
+    config: Config, source: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Moved or deleted while add was asking: the inbox is fine, so the others are still
+    offered."""
+    first = download(source, f"{NAME}.vtt", vtt("first"), at=1_000)
+    download(source, f"{NAME} (1).vtt", vtt("second"), at=2_000)
+
+    def answer(prompt: str) -> str:
+        if "w1l1" in prompt:
+            first.unlink(missing_ok=True)
+        return "" if "Generate them now?" not in prompt else "n"
+
+    assert run_add(config, source, ask=answer) == EXIT_OK
+    assert [p.name for p in inbox(config).iterdir()] == ["w1l1.vtt"]  # the second download
+    err = capsys.readouterr().err
+    assert f"Cannot read {NAME}.vtt" in err
+    assert "Cannot save" not in err
