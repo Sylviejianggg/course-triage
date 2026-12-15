@@ -40,10 +40,12 @@
 ## 改代码走分支 + PR
 
 - **走 PR**（从最新的 main 开分支）：`src/`、`tests/`、`migrations/`、`scripts/`、`examples/`、依赖文件、
-  `.pre-commit-config.yaml`、`.github/`、README。现有本地分支进 main 也走 PR，按依赖顺序开
+  `.pre-commit-config.yaml`、`.github/`、README（下面的小改除外）。现有本地分支进 main 也走 PR，按依赖顺序开
 - **标「敏感」，再小也走 PR**：隐私检查和 gitleaks 配置、`.github/workflows/`、`sources/http.py` 的白名单、
   会花钱的 LLM 路径、数据库迁移、碰到红线的改动
-- **直接进 main**：只改 CLAUDE.md 和 `docs/`。拿不准就走 PR
+- **直接进 main**：只改 CLAUDE.md 和 `docs/`；或者是**小改**，三条都满足：一句话说得清、改动集中、代码几十行以内；
+  不改地图、笔记、索引、eval 的输出（`examples/` 逐字不变）；不敏感，也不用作者定措辞或手动测。
+  小改照样先写会失败的测试、做完「开 PR 前」的全部检查和 `/code-review`，commit 信息写清为什么；作者说「推」才推，推后在后台等 CI。拿不准就走 PR
 - **开 PR 前**：常用命令里的测试、类型、lint、pre-commit 全过；改了命令行行为就实际跑一次（优先不花钱的 replay / demo），
   贴命令和输出；改了地图或笔记输出就贴改前改后；跑 `/code-review`，修不了的写进描述；一个 PR 只做一件事
 - **描述**照 `.github/pull_request_template.md` 填，标题用英文
