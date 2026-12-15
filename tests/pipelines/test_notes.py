@@ -129,6 +129,8 @@ def test_notes_without_points_are_rejected() -> None:
     [
         ({"title": " "}, "has no title"),
         ({"body": "　\n"}, "has no body"),  # a full-width space, as a Chinese answer may use
+        ({"title": "\u200b\u2060"}, "has no title"),  # only zero-width characters
+        ({"body": "\u200b\n\u2060"}, "has no body"),
     ],
 )
 def test_a_point_without_a_title_or_body_is_rejected(changes: dict[str, str], problem: str) -> None:
@@ -138,11 +140,20 @@ def test_a_point_without_a_title_or_body_is_rejected(changes: dict[str, str], pr
         to_notes(edit_point(reference("w1l1", inp), 1, **changes), inp)
 
 
-def test_a_topic_without_a_title_is_rejected() -> None:
+def test_a_logistics_line_of_invisible_characters_is_dropped() -> None:
+    inp = full_input("w1l1")
+    out = reference("w1l1", inp)
+    blank = LogisticsOut(text="\ufeff\u200b", section=out.logistics[0].section)
+    logistics, _ = to_notes(out.model_copy(update={"logistics": [*out.logistics, blank]}), inp)
+    assert logistics == to_notes(out, inp)[0]
+
+
+@pytest.mark.parametrize("title", [" \t", "\ufeff"])
+def test_a_topic_without_a_title_is_rejected(title: str) -> None:
     inp = full_input("w1l1")
     out = reference("w1l1", inp)
     topics = list(out.topics)
-    topics[1] = topics[1].model_copy(update={"title": " \t"})
+    topics[1] = topics[1].model_copy(update={"title": title})
     with pytest.raises(NotesError, match="topic 2 has no title"):
         to_notes(out.model_copy(update={"topics": topics}), inp)
 

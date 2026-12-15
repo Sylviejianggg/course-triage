@@ -1,7 +1,15 @@
 """Domain models shared by sources, store and pipelines."""
 
+import unicodedata
 from dataclasses import dataclass
 from enum import StrEnum
+
+
+def is_blank(text: str) -> bool:
+    """True when nothing in the text can be seen: spaces of any kind (category Zs, tabs,
+    newlines) and format characters such as the zero-width space (category Cf). The pipelines
+    refuse model text that is blank this way, as they refuse empty text."""
+    return all(c.isspace() or unicodedata.category(c) in ("Zs", "Cf") for c in text)
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +100,8 @@ class Section:
             raise ValueError(f"invalid section time range {self.start_ms}..{self.end_ms}")
         if self.kind not in SECTION_KINDS:
             raise ValueError(f"section kind {self.kind!r} not in {SECTION_KINDS}")
+        # Only what the database also refuses: a title saved before segmenting refused
+        # invisible ones must still load. Segmenting checks with is_blank.
         if not self.title.strip():
             raise ValueError("a section needs a title")
         if self.kind == "graded" and self.title != GRADED_TITLE:
@@ -210,6 +220,7 @@ class KnowledgePoint:
     def __post_init__(self) -> None:
         if not 1 <= self.first_section <= self.last_section:
             raise ValueError(f"invalid § range {self.first_section}..{self.last_section}")
+        # As for Section: notes check with is_blank, rows saved before must still load.
         if not self.title.strip() or not self.body.strip():
             raise ValueError("a knowledge point needs a title and a body")
 

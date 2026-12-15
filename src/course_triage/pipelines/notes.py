@@ -32,6 +32,7 @@ from course_triage.models import (
     MapRow,
     Material,
     Section,
+    is_blank,
 )
 from course_triage.pipelines.clean import Cleaner
 from course_triage.pipelines.language import CHINESE, CHINESE_TITLES
@@ -246,14 +247,14 @@ def to_notes(out: NotesOut, inp: LectureInput) -> tuple[list[LogisticsNote], lis
         elif p.first_section > p.last_section:
             problems.append(f"{span} runs backwards")
         # the database refuses an empty one
-        if not p.title.split():
+        if is_blank(p.title):
             problems.append(f"{span} has no title")
-        if not p.body.split():
+        if is_blank(p.body):
             problems.append(f"{span} has no body")
     problems += [
         f"topic {i} has no title"
         for i, t in enumerate(out.topics, 1)
-        if t.points and not t.title.split()
+        if t.points and is_blank(t.title)
     ]
     if problems:
         raise NotesError(
@@ -267,7 +268,7 @@ def to_notes(out: NotesOut, inp: LectureInput) -> tuple[list[LogisticsNote], lis
             continue  # red line: nothing may be attributed to assessed work
         flags = [] if item.section in sections else [f"§{item.section} does not exist"]
         flags += meta_problems(item.text, "text")
-        if item.text.strip():
+        if not is_blank(item.text):
             logistics.append(LogisticsNote(" ".join(item.text.split()), item.section, tuple(flags)))
 
     visible = inp.visible_lines()

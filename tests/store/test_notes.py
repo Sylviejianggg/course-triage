@@ -99,3 +99,14 @@ def test_unnoted_transcripts(conn: sqlite3.Connection, transcript_id: int) -> No
     with transaction(conn):
         add_notes(conn, transcript_id, "m", [], [point(1, 1)])
     assert unnoted_transcripts(conn, 1) == []
+
+
+def test_a_point_saved_with_an_invisible_title_still_reads_back(
+    conn: sqlite3.Connection, transcript_id: int
+) -> None:
+    """Notes now refuse such a title, but one saved before that must still load: a stricter
+    check on reading would make the lecture fail every step after."""
+    points = [point(1, 1, title="\u200b")]
+    with transaction(conn):
+        add_notes(conn, transcript_id, "m", [], points)
+    assert notes_of(conn, transcript_id) == ([], points)

@@ -106,6 +106,9 @@ def test_titles_are_tidied() -> None:
         ),
         (((0, "content", "a"), (999, "content", "b")), "line 999 does not exist"),
         (((0, "content", "a"), (5, "chatter", "  ")), "at line 5 has no title"),
+        # only invisible characters: a zero-width space, word joiner, byte order mark
+        (((0, "content", "a"), (5, "chatter", "\u200b")), "at line 5 has no title"),
+        (((0, "content", "a"), (5, "chatter", "\u2060 \ufeff\u200d")), "at line 5 has no title"),
     ],
 )
 def test_invalid_segmentations_are_rejected_not_repaired(

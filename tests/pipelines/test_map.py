@@ -147,12 +147,23 @@ def test_a_key_point_about_a_graded_section_is_dropped() -> None:
         # stopped every lecture after this one.
         (lambda o: edit(o, 9, summary="  \n "), "§9 has no summary"),
         (lambda o: edit(o, 9, summary="　"), "§9 has no summary"),  # full-width space
+        (lambda o: edit(o, 9, summary="\u200b\u2060"), "§9 has no summary"),  # zero-width only
     ],
 )
 def test_a_broken_structure_is_rejected(change: Any, problem: str) -> None:
     inp = full_input("w1l1")
     with pytest.raises(MapError, match=problem):
         to_map(change(reference("w1l1", inp)), inp)
+
+
+def test_a_key_point_of_invisible_characters_is_dropped() -> None:
+    """Like an empty one: it would be a bullet nobody can see."""
+    inp = full_input("w1l1")
+    out = reference("w1l1", inp)
+    blank = KeyPointOut(kind="formula", text="\u200b\ufeff", section=None, material=None, page=None)
+    _, kept = to_map(out.model_copy(update={"key_points": [*out.key_points, blank]}), inp)
+    _, before = to_map(out, inp)
+    assert kept == before
 
 
 def problems_of(key: str, section: int, **changes: Any) -> tuple[str, ...]:

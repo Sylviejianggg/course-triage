@@ -32,6 +32,7 @@ from course_triage.models import (
     MapRow,
     Material,
     Section,
+    is_blank,
 )
 from course_triage.pipelines.clean import Cleaner
 from course_triage.pipelines.language import CHINESE
@@ -239,7 +240,7 @@ def to_map(out: MapOut, inp: LectureInput) -> tuple[list[MapRow], list[KeyPoint]
             problems.append(f"two rows for §{r.section}")
         else:
             rows_by_section[r.section] = r
-            if not r.summary.split():  # the database refuses an empty one
+            if is_blank(r.summary):  # the database refuses an empty one
                 problems.append(f"§{r.section} has no summary")
     if missing := [n for n in expected if n not in rows_by_section]:
         problems.append("no row for " + ", ".join(f"§{n}" for n in missing))
@@ -320,7 +321,7 @@ def to_map(out: MapOut, inp: LectureInput) -> tuple[list[MapRow], list[KeyPoint]
             found.append(f"source: no page {k.page}")
         # No page is below 1 and the database refuses one; the flag above says what was cited.
         page = k.page if k.page is None or k.page >= 1 else None
-        if not k.text.strip():
+        if is_blank(k.text):
             continue
         key_points.append(
             KeyPoint(

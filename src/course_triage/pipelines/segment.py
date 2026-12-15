@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field, create_model
 
 from course_triage.llm import LlmClient, LlmError, LlmRequest
 from course_triage.llm.models import Effort
-from course_triage.models import DEFAULT_LANGUAGE, GRADED_TITLE, Section
+from course_triage.models import DEFAULT_LANGUAGE, GRADED_TITLE, Section, is_blank
 from course_triage.pipelines.clean import Cleaner
 from course_triage.pipelines.lines import Line, render, to_lines
 from course_triage.store import transaction
@@ -157,7 +157,7 @@ def to_sections(out: SegmentationOut, lines: Sequence[Line]) -> list[Section]:
     for s in proposed:
         if not 0 <= s.start_line < len(lines):
             problems.append(f"line {s.start_line} does not exist (0..{len(lines) - 1})")
-        if s.kind != "graded" and not s.title.strip():
+        if s.kind != "graded" and is_blank(s.title):
             problems.append(f"the section at line {s.start_line} has no title")
     if problems:
         raise SegmentationError(

@@ -109,3 +109,14 @@ def test_unsegmented_transcripts_uses_the_newest_transcript(
     with transaction(conn):
         newer = add_transcript(conn, 1, "folder_import", "json", "c" * 64, [Segment(0, 9000, "y")])
     assert unsegmented_transcripts(conn, 1) == [(newer, 1, 1)]
+
+
+def test_a_section_saved_with_an_invisible_title_still_reads_back(
+    conn: sqlite3.Connection, transcript_id: int
+) -> None:
+    """Segmenting now refuses such a title, but one saved before that must still load: a
+    stricter check on reading would make the lecture fail every step after."""
+    sections = [Section(1, 0, 12000, "content", "\u200b")]
+    with transaction(conn):
+        add_sections(conn, transcript_id, sections, "en")
+    assert sections_of(conn, transcript_id) == sections
