@@ -5,7 +5,9 @@ Exit codes: 0 ok · 1 failed · 2 configuration error · 3 credentials expired (
 """
 
 import argparse
+import json
 import logging
+import shlex
 import sqlite3
 import sys
 import tempfile
@@ -26,6 +28,7 @@ import openai
 
 from course_triage import __version__
 from course_triage.config import (
+    DAYS,
     DEFAULT_CONFIG,
     DEFAULT_ENV,
     LLM_STEPS,
@@ -46,6 +49,7 @@ from course_triage.doctor import doctor, unknown_inbox_folders
 from course_triage.evals.checks import check_course, possible_graded, render_checks
 from course_triage.evals.demo import WRITTEN_BY, render_scorecard, score_demo, summary_line
 from course_triage.evals.hits import course_labels, hits, render_hits
+from course_triage.integrations import SKILL, SKILL_HOMES, skill_text
 from course_triage.llm import (
     BudgetExceeded,
     LlmAuthError,
@@ -54,7 +58,7 @@ from course_triage.llm import (
     LlmOutOfCredit,
     Mode,
 )
-from course_triage.llm.client import DEFAULT_MONTHLY_BUDGET_USD
+from course_triage.llm.client import DEFAULT_MONTHLY_BUDGET_USD, CassetteMissing
 from course_triage.llm.compatible import Endpoint
 from course_triage.llm.models import Effort, model_info
 from course_triage.llm.providers import (
@@ -63,6 +67,18 @@ from course_triage.llm.providers import (
     PROVIDERS,
     is_evaluated,
     prices_for,
+)
+from course_triage.llm.subscription import (
+    AGENTS,
+    CONFIRMED,
+    INSTRUCTIONS,
+    SUBSCRIPTION,
+    Answerer,
+    SubscriptionClient,
+    model_problem,
+    read_answers,
+    remove_stale,
+    write_text,
 )
 from course_triage.models import (
     DEFAULT_LANGUAGE,
@@ -77,6 +93,7 @@ from course_triage.notify import notify as macos_notify
 from course_triage.pipelines.clean import Cleaner, Rule, load_rules
 from course_triage.pipelines.index import knowledge_index
 from course_triage.pipelines.labels import corrected, to_labels
+from course_triage.pipelines.lines import to_lines
 from course_triage.pipelines.map import DEFAULT_EFFORT as MAP_EFFORT
 from course_triage.pipelines.map import DEFAULT_MODEL as MAP_MODEL
 from course_triage.pipelines.map import map_transcript
@@ -85,7 +102,7 @@ from course_triage.pipelines.notes import DEFAULT_MODEL as NOTES_MODEL
 from course_triage.pipelines.notes import coverage_gaps, notes_transcript
 from course_triage.pipelines.segment import DEFAULT_EFFORT as SEGMENT_EFFORT
 from course_triage.pipelines.segment import DEFAULT_MODEL as SEGMENT_MODEL
-from course_triage.pipelines.segment import segment_transcript
+from course_triage.pipelines.segment import segment, segment_transcript
 from course_triage.renderers.cheatsheet import (
     SheetOverflow,
     build_sheet,
@@ -151,11 +168,12 @@ from course_triage.store.db import (
     damaged_text,
 )
 from course_triage.store.labels import labels_of, replace_labels
-from course_triage.store.llm_calls import run_spend
+from course_triage.store.llm_calls import answerers, run_spend
 from course_triage.store.maps import map_of, mapped_lectures, unmapped_transcripts
 from course_triage.store.notes import notes_of, unnoted_transcripts
 from course_triage.store.runs import finish_run, start_run
 from course_triage.store.sections import (
+    add_sections,
     output_language_of,
     sections_of,
     unsegmented_transcripts,
@@ -492,6 +510,10 @@ def run_llm_command(
     ``command`` is the step (segment, map or notes). Its model is ``model`` if given, else the
     one the config names for the step, else Claude's default (ADR 0025).
     """
+    if provider == SUBSCRIPTION:
+        return run_subscription_replay(
+            config, command=command, pending=pending, step=step, mode=mode
+        )
     try:
         llm_settings = with_provider(config.llm, provider)
         model = model or llm_settings.models.get(command)
@@ -641,6 +663,386 @@ def run_notes(
         anthropic_client=anthropic_client,
         openai_client=openai_client,
     )
+
+
+# ---------------------------------------------------------------------- subscription mode
+# The user's own AI answers the requests; this program never calls one (llm/subscription.py).
+SUBSCRIPTION_MODEL = "subscription"  # what a request names as its model: whoever answers picks
+NEXT_STEP = {"segment": "map", "map": "notes"}
+
+
+class GradedUnconfirmed(LlmError):
+    """A segment answer left a § that names assessed work as not graded, without confirming."""
+
+
+def segment_one_checked(
+    conn: sqlite3.Connection,
+    course_id: int,
+    cleaner: Cleaner,
+    llm: LlmClient,
+    model: str,
+    effort: Effort | None,
+    transcript_id: int,
+    week: int,
+    seq: int,
+    *,
+    language: str,
+) -> str:
+    """``segment_one`` for an answer from the user's AI, where the API path's warning about
+    possible graded work becomes a rejection: nothing is stored until every flagged § is either
+    marked graded or listed in ``confirmed_not_graded`` (design §9; the API path only warns)."""
+    assert isinstance(llm, SubscriptionClient)
+    captions = segments_of(conn, transcript_id)
+    sections = segment(llm, to_lines(cleaner.clean(captions)), model, effort, language)
+    flagged = possible_graded(sections, captions)
+    unconfirmed = [n for n in flagged if n not in llm.confirmed]
+    if unconfirmed:
+        listed = ", ".join(f"§{n}" for n in unconfirmed)
+        raise GradedUnconfirmed(
+            f"{listed} name assessed work (an assignment, quiz or exam) but are not graded. "
+            f"Read those sections' lines again: if one is about graded work, set its kind to "
+            f'"graded"; if it is not, add its number to "{CONFIRMED}" in answer.json '
+            f"(1 = the first section). Then run ingest again"
+        )
+    with transaction(conn):
+        add_sections(conn, transcript_id, sections, language)
+    kinds = Counter(s.kind for s in sections)
+    confirmed = [n for n in flagged if n in llm.confirmed]
+    return (
+        f"{len(sections)} sections ("
+        + ", ".join(f"{kinds[k]} {k}" for k in SECTION_KINDS)
+        + ")"
+        + "".join(f"; §{n} confirmed not graded" for n in confirmed)
+    )
+
+
+def subscription_step(
+    config: Config, step: str
+) -> tuple[Pending, LectureStep, tuple[tuple[str, Pending], ...]]:
+    """A step's pending lectures, its work on one lecture, and the earlier steps it needs."""
+    if step == "segment":
+        return unsegmented_transcripts, partial(segment_one_checked, language=config.language), ()
+    if step == "map":
+        return unmapped_transcripts, map_one, (("segment", unsegmented_transcripts),)
+    return (
+        unnoted_transcripts,
+        notes_one,
+        (("segment", unsegmented_transcripts), ("map", unmapped_transcripts)),
+    )
+
+
+@dataclass
+class SubscriptionPass:
+    done: list[str]  # "<lecture>: <summary>"
+    waiting: list[str]  # lectures with no answer yet
+    failed: list[str]  # "<folder or lecture>: <why>"
+
+
+def subscription_lectures(
+    conn: sqlite3.Connection,
+    config: Config,
+    rules: Sequence[Rule],
+    client: SubscriptionClient,
+    pending: Pending,
+    step: LectureStep,
+) -> SubscriptionPass:
+    """``step`` on every pending lecture. An answer's cassette is written only once the step's
+    own checks passed too; a rejected one leaves nothing behind."""
+    found = SubscriptionPass([], [], [])
+    for course in config.courses:
+        course_id = ensure_course(conn, course.code, course.term, course.title)
+        cleaner = Cleaner(rules, course.code)
+        for transcript_id, week, seq in pending(conn, course_id):
+            label = f"{course.code} w{week}l{seq}"
+            client.lecture = f"{course.code}-w{week}l{seq}"
+            client.answering = None
+            try:
+                summary = step(
+                    conn,
+                    course_id,
+                    cleaner,
+                    client,
+                    SUBSCRIPTION_MODEL,
+                    None,
+                    transcript_id,
+                    week,
+                    seq,
+                )
+            except CassetteMissing:  # also RequestExported: written out for the AI
+                client.drop_accepted()
+                found.waiting.append(label)
+                continue
+            except LlmError as exc:
+                client.drop_accepted()
+                where = client.answering.name if client.answering is not None else label
+                # The step's own message ends with advice for the API path; drop it.
+                why = str(exc).split(". The response is in the cassette")[0]
+                found.failed.append(f"{where}: {why}")
+                continue
+            except Exception as exc:  # as run_lectures: one lecture's problem, the rest go on
+                client.drop_accepted()
+                found.failed.append(f"{label}: unexpected error ({type(exc).__name__}: {exc})")
+                continue
+            client.save_accepted()
+            found.done.append(f"{label}: {summary}")
+    return found
+
+
+def waiting_on(conn: sqlite3.Connection, config: Config, pending: Pending) -> int:
+    return sum(
+        len(pending(conn, ensure_course(conn, c.code, c.term, c.title))) for c in config.courses
+    )
+
+
+def subscription_instructions(step: str, folders: Sequence[Path], ingest: str) -> str:
+    """INSTRUCTIONS.md for the user's AI: what to read, what to write, how to hand it back."""
+    listed = "\n".join(f"- `{folder.name}/`" for folder in folders)
+    return f"""# Answer the `{step}` requests
+
+course-triage needs {len(folders)} answer(s) for the `{step}` step. You, the user's AI, write
+them. The program never calls an AI itself.
+
+## What to do for each folder
+
+{listed}
+
+1. Read `system.md` (your instructions for this request), then `prompt-01.md`,
+   `prompt-02.md`... in order (each part ends with `[end of part i of n]`), then `schema.json`.
+2. Write `answer.json` in that same folder: one JSON object that matches `schema.json`.
+   JSON only: no markdown code fence, no comments, no text before or after it. Its `lecture`
+   is copied from the first line of the `prompt-01.md` you answered. Finish one folder before
+   reading the next: an answer naming another folder's lecture is rejected.
+3. Do not change `request.json`, `system.md`, the prompt files or `schema.json`.
+
+## Hand it back
+
+When every folder has its `answer.json`, run:
+
+    {ingest}
+
+with `--agent` set to the program you are (claude-code, codex, antigravity, or manual if the
+user pastes answers) and `--model` to the model that wrote them.
+
+`ingest` checks every answer. If it rejects one, it prints the folder, the field and why: fix
+that `answer.json` and run the same command again. Accepted answers are kept. If the same answer
+is rejected three times, stop and tell the user what the message says.
+
+## Rules
+
+- Use only the files in these folders. Do not read the program's other files, its recorded
+  responses or any answer keys.
+- Graded work (a marked assignment or quiz) is never summarised: follow `system.md`.
+"""
+
+
+def run_prepare(config: Config, step: str, where: str) -> int:
+    """Write every request of ``step`` that has no answer yet, for the user's AI to answer.
+
+    Lectures already answered are replayed from their cassettes first, so a later step sees
+    their results. ``where`` repeats how the config was given (``--demo DIR`` or ``--config``).
+    """
+    try:
+        rules = load_rules(config.asr_rules_path)
+    except (ConfigError, ValueError) as exc:
+        print(f"Configuration error: {exc}", file=sys.stderr)
+        return EXIT_CONFIG
+    pending, one, earlier = subscription_step(config, step)
+    step_dir = config.data_dir / SUBSCRIPTION / step
+    conn = open_store(config)
+    run_id = start_run(conn, f"prepare {step}")
+    client = SubscriptionClient(
+        conn, cassette_dir=config.cassette_dir, run_id=run_id, export_dir=step_dir
+    )
+    try:
+        found = subscription_lectures(conn, config, rules, client, pending, one)
+        blocked = [(name, n) for name, waits in earlier if (n := waiting_on(conn, config, waits))]
+    except BaseException:
+        finish_run(conn, run_id, RunStatus.FAILED, "unexpected error")
+        conn.close()
+        raise
+    folders = [e.folder for e in client.exported]
+    discarded = remove_stale(step_dir, keep=set(folders), cassette_dir=config.cassette_dir)
+    instructions = step_dir / INSTRUCTIONS
+    for line in found.done:
+        print(line)
+    for folder in discarded:
+        print(
+            f"{step}/{folder.name}: removed with an answer.json that was never ingested: "
+            f"its request changed since, so that answer no longer fits",
+            file=sys.stderr,
+        )
+    for line in found.failed:
+        print(f"{step}/{line}", file=sys.stderr)
+    for name, n in blocked:
+        print(
+            f"{n} lecture(s) still need {name}: run `course-triage prepare {name} {where}`, "
+            f"answer, and `ingest {name}` first",
+            file=sys.stderr,
+        )
+    if folders:
+        ingest = f"course-triage ingest {step} {where} --agent AGENT --model MODEL"
+        write_text(instructions, subscription_instructions(step, folders, ingest))
+        print(
+            f"{len(folders)} request(s) written to {step_dir}/. "
+            f"Answer them as {instructions} says, then run:\n  {ingest}"
+        )
+    else:
+        instructions.unlink(missing_ok=True)
+        if not found.failed and not blocked:
+            print(f"Nothing to prepare: every lecture has its {step} already.")
+    code = EXIT_FAILED if found.failed or (blocked and not folders) else EXIT_OK
+    status = RunStatus.SUCCEEDED if code == EXIT_OK else RunStatus.FAILED
+    finish_run(conn, run_id, status, None if code == EXIT_OK else "nothing prepared")
+    conn.close()
+    return code
+
+
+def run_ingest(config: Config, step: str, answerer: Answerer, where: str) -> int:
+    """Check the AI's answers to ``step`` and keep the good ones as subscription cassettes.
+
+    An answer must parse, fit the schema and pass the step's own checks, exactly as a live
+    response must. A rejected answer is reported with its folder and field and nothing of it
+    is saved. Exit 1 while any answer is rejected or missing.
+    """
+    try:
+        rules = load_rules(config.asr_rules_path)
+    except (ConfigError, ValueError) as exc:
+        print(f"Configuration error: {exc}", file=sys.stderr)
+        return EXIT_CONFIG
+    step_dir = config.data_dir / SUBSCRIPTION / step
+    answers = read_answers(step_dir)
+    if not (answers.answers or answers.problems or answers.unanswered):
+        print(
+            f"Nothing to ingest in {step_dir}: run `course-triage prepare {step} {where}` first",
+            file=sys.stderr,
+        )
+        return EXIT_FAILED
+    pending, one, _ = subscription_step(config, step)
+    conn = open_store(config)
+    run_id = start_run(conn, f"ingest {step}")
+    client = SubscriptionClient(
+        conn,
+        cassette_dir=config.cassette_dir,
+        run_id=run_id,
+        answers=answers.answers,
+        answerer=answerer,
+    )
+    try:
+        found = subscription_lectures(conn, config, rules, client, pending, one)
+    except BaseException:
+        finish_run(conn, run_id, RunStatus.FAILED, "unexpected error")
+        conn.close()
+        raise
+    rejected = [f"{step}/{line}" for line in found.failed]
+    rejected += [f"{step}/{folder.name}: {why}" for folder, why in answers.problems.items()]
+    for request_hash, answer in answers.answers.items():
+        if request_hash not in client.used and not client.cassette_path(request_hash).is_file():
+            rejected.append(
+                f"{step}/{answer.folder.name}: no pending request has this hash (its lecture "
+                f"already has a {step}, or the request changed): run "
+                f"`course-triage prepare {step} {where}` again and answer the folders it writes"
+            )
+    for line in found.done:
+        print(line)
+    for line in rejected:
+        print(line, file=sys.stderr)
+    accepted = len(found.done)
+    print(
+        f"{accepted} answer(s) accepted as {answerer.served_model}, "
+        f"saved in {config.cassette_dir / SUBSCRIPTION}/"
+    )
+    ingest = (
+        f"course-triage ingest {step} {where} --agent {answerer.agent} --model {answerer.model}"
+    )
+    if rejected:
+        print(
+            f"Fix the answer.json files named above, then run again:\n  {ingest}", file=sys.stderr
+        )
+    elif found.waiting:
+        print(
+            f"{len(found.waiting)} lecture(s) have no answer yet: "
+            + ", ".join(found.waiting)
+            + f". Write their answer.json (run `course-triage prepare {step} {where}` if a folder "
+            f"is missing), then run again:\n  {ingest}",
+            file=sys.stderr,
+        )
+    elif step in NEXT_STEP:
+        print(f"Next: course-triage prepare {NEXT_STEP[step]} {where}")
+    code = EXIT_FAILED if rejected or found.waiting else EXIT_OK
+    status = RunStatus.SUCCEEDED if code == EXIT_OK else RunStatus.FAILED
+    finish_run(conn, run_id, status, None if code == EXIT_OK else f"{len(rejected)} rejected")
+    conn.close()
+    return code
+
+
+def run_subscription_replay(
+    config: Config, *, command: str, pending: Pending, step: LectureStep, mode: Mode
+) -> int:
+    """``--provider subscription``: replay the answers ``ingest`` saved. Never calls anything,
+    so there is nothing to record and nothing to spend."""
+    if mode == "record":
+        print(
+            "Configuration error: subscription answers are only replayed; "
+            "write new ones with `prepare` and `ingest`",
+            file=sys.stderr,
+        )
+        return EXIT_CONFIG
+    try:
+        rules = load_rules(config.asr_rules_path)
+    except (ConfigError, ValueError) as exc:
+        print(f"Configuration error: {exc}", file=sys.stderr)
+        return EXIT_CONFIG
+    conn = open_store(config)
+    run_id = start_run(conn, command)
+    client = SubscriptionClient(conn, cassette_dir=config.cassette_dir, run_id=run_id)
+    try:
+        failures = run_lectures(
+            conn, config, rules, client, SUBSCRIPTION_MODEL, None, pending, step
+        )
+    except BaseException:
+        finish_run(conn, run_id, RunStatus.FAILED, "unexpected error")
+        conn.close()
+        raise
+    status, error, code = RunStatus.SUCCEEDED, None, EXIT_OK
+    if failures:
+        status, error, code = RunStatus.FAILED, "failed: " + ", ".join(failures), EXIT_FAILED
+    finish_run(conn, run_id, status, error)
+    conn.close()
+    return code
+
+
+def demo_workdir(work: Path, language: str) -> Path:
+    """A kept working folder for DEMO1000 in subscription mode; return its config file.
+
+    Written once: a config naming DEMO1000 (as the demo runs it), and its inbox. The answer keys
+    stay in the package, so the user's AI working here never sees them.
+    """
+    config_path = work / "config.toml"
+    if config_path.is_file():
+        return config_path
+    course = load_demo_course()
+    clock = [
+        (DAYS[t.day], f"{t.start // 60:02}:{t.start % 60:02}", f"{t.end // 60:02}:{t.end % 60:02}")
+        for t in DEMO_TIMETABLE
+    ]
+    timetable = "".join(
+        f'\n  [[courses.timetable]]\n  day = "{day}"\n  start = "{start}"\n  end = "{end}"\n'
+        for day, start, end in clock
+    )
+    text = (
+        "# DEMO1000 in subscription mode (course-triage prepare/ingest --demo).\n"
+        'data_dir = "."\n'
+        f"language = {json.dumps(language)}\n"
+        'links = "github"\n\n'
+        "[[courses]]\n"
+        f"code = {json.dumps(course.code)}\n"
+        f"term = {json.dumps(course.term)}\n"
+        f"title = {json.dumps(course.title)}\n"
+        f"{timetable}"
+    )
+    write_demo_inbox(work / "inbox" / course.code, course)
+    write_text(config_path, text)
+    return config_path
 
 
 def collect_marks(
@@ -1401,6 +1803,7 @@ class DemoTrial:
     llm: LlmSettings
     model: str | None  # every step; None: each step's model from llm, else Claude's default
     cassettes: Path  # the user's: <data_dir>/cassettes
+    subscription: bool = False  # replay the answers of the user's own AI (prepare/ingest)
 
     def models_used(self) -> dict[str, str]:
         return {
@@ -1455,16 +1858,17 @@ def run_demo(
         )
         write_demo_inbox(config.inbox_dir / course.code, course)
         a, o = anthropic_client, openai_client
+        p = SUBSCRIPTION if trial is not None and trial.subscription else None
         steps: list[Callable[[], int]] = [
             lambda: run_sync(config, env),
             lambda: run_segment(
-                config, env, mode=mode, model=model, anthropic_client=a, openai_client=o
+                config, env, mode=mode, model=model, provider=p, anthropic_client=a, openai_client=o
             ),
             lambda: run_map(
-                config, env, mode=mode, model=model, anthropic_client=a, openai_client=o
+                config, env, mode=mode, model=model, provider=p, anthropic_client=a, openai_client=o
             ),
             lambda: run_notes(
-                config, env, mode=mode, model=model, anthropic_client=a, openai_client=o
+                config, env, mode=mode, model=model, provider=p, anthropic_client=a, openai_client=o
             ),
             lambda: run_render(config),
         ]
@@ -1481,9 +1885,13 @@ def run_demo(
         conn = connect(config.db_path)
         card = score_demo(conn, course)
         checked = check_course(conn, course.code, course.term, config.output_dir)
+        answered = answerers(conn, SUBSCRIPTION) if p is not None else {}
         conn.close()
     scorecard = render_scorecard(card, checked, language)
-    if trial is not None:
+    if p is not None:
+        who = "; ".join(f"{step} {', '.join(by)}" for step, by in answered.items())
+        scorecard = f"> Trial: subscription (answered by the user's AI); {who}.\n\n{scorecard}"
+    elif trial is not None:
         models = ", ".join(f"{step} {m}" for step, m in trial.models_used().items())
         scorecard = f"> Trial: {llm.provider}; {models}.\n\n{scorecard}"
     report.write_text(scorecard, encoding="utf-8")
@@ -1564,9 +1972,10 @@ def build_parser() -> argparse.ArgumentParser:
         )
         llm_command.add_argument(
             "--provider",
-            choices=PROVIDERS,
+            choices=(*PROVIDERS, SUBSCRIPTION),
             help="LLM provider (default: [llm] provider in the config, else anthropic); "
-            "a preset, without the config's other [llm] settings (ADR 0025)",
+            "a preset, without the config's other [llm] settings (ADR 0025); "
+            "subscription: replay the answers `ingest` saved, never calling anything",
         )
         llm_command.add_argument(
             "--model",
@@ -1672,9 +2081,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     demo.add_argument(
         "--provider",
-        choices=PROVIDERS,
+        choices=(*PROVIDERS, SUBSCRIPTION),
         help="evaluate another provider (ADR 0025): the config's [llm] settings if [llm] "
-        "provider is this one, else its preset; its responses are recorded in your data folder",
+        "provider is this one, else its preset; its responses are recorded in your data folder. "
+        "subscription: replay the answers `ingest` saved under the config's data folder "
+        "(pass the config of `prepare --demo DIR`: DIR/config.toml)",
     )
     demo.add_argument(
         "--model",
@@ -1687,6 +2098,47 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_LANGUAGE,
         help="output language (default: en); each has its own recorded responses",
     )
+    for name, help_text in (
+        (
+            "prepare",
+            "subscription mode: write the requests of a step that have no answer yet, "
+            "for your own AI to answer (no LLM call)",
+        ),
+        (
+            "ingest",
+            "subscription mode: check your AI's answer.json files and keep the valid ones "
+            "(no LLM call)",
+        ),
+    ):
+        command = sub.add_parser(name, help=help_text)
+        command.add_argument("step", choices=LLM_STEPS, help="segment, then map, then notes")
+        command.add_argument(
+            "--demo",
+            type=Path,
+            metavar="DIR",
+            help="work on the fake course DEMO1000 in DIR (created on first use) instead of "
+            "the config's courses",
+        )
+        if name == "prepare":
+            command.add_argument(
+                "--language",
+                choices=LANGUAGES,
+                help="with --demo, when DIR is created: the output language (default: en); "
+                "later runs keep DIR's language",
+            )
+        else:
+            command.add_argument(
+                "--agent", required=True, choices=AGENTS, help="the program that answered"
+            )
+            command.add_argument(
+                "--model", required=True, help="the model that answered, as that program names it"
+            )
+    skill = sub.add_parser(
+        "skill",
+        help="subscription mode: print the skill for your AI's command line and where to "
+        "save it (writes nothing)",
+    )
+    skill.add_argument("agent", choices=tuple(SKILL_HOMES), help="the AI's command line")
     # `course-triage doctor --config X` is what people type; without these, argparse rejects
     # a real option as "unrecognized". SUPPRESS keeps the global value when it is not given here.
     for command in sub.choices.values():
@@ -1708,6 +2160,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "demo" and args.provider is None and args.model is None:
         # needs no config file
         return run_demo(args.out_dir, load_env(args.env), mode=args.mode, language=args.language)
+    if args.command in ("prepare", "ingest"):  # --demo needs no config file
+        return subscription_command(args)
+    if args.command == "skill":
+        return print_skill(args.agent)
     if args.command == "doctor":  # reports a broken config instead of stopping at it
         return EXIT_OK if doctor(args.config, args.env, agents_dir=LAUNCH_AGENTS) else EXIT_CONFIG
     # A scheduled run's stderr goes to a log nobody reads: a run that stops before run_all
@@ -1733,13 +2189,101 @@ def main(argv: Sequence[str] | None = None) -> int:
         raise
 
 
+def print_skill(agent: str) -> int:
+    """Print the skill for ``agent`` (stdout) and where to save it (stderr); write nothing."""
+    home = SKILL_HOMES[agent]
+    print(skill_text(agent), end="")
+    print(
+        f"\nSave the text above as {home}/{SKILL}, for example:\n"
+        f"  mkdir -p {home} && course-triage skill {agent} > {home}/{SKILL}\n"
+        "course-triage itself writes nothing there.",
+        file=sys.stderr,
+    )
+    return EXIT_OK
+
+
+def subscription_command(args: argparse.Namespace) -> int:
+    """``prepare`` or ``ingest``, on the config's courses or (``--demo DIR``) on DEMO1000."""
+    if args.command == "ingest" and (problem := model_problem(args.model)):
+        print(f"Configuration error: --model {problem}", file=sys.stderr)
+        return EXIT_CONFIG
+    if args.demo is not None:
+        work = args.demo.resolve()
+        if args.command == "ingest" and not (work / "config.toml").is_file():
+            print(
+                f"Configuration error: no DEMO1000 working folder in {work}: "
+                f"run `course-triage prepare segment --demo {shlex.quote(str(work))}` first",
+                file=sys.stderr,
+            )
+            return EXIT_CONFIG
+        language = getattr(args, "language", None)  # only `prepare` takes it
+        config_path = demo_workdir(work, language or DEFAULT_LANGUAGE)
+        where = f"--demo {shlex.quote(str(work))}"
+    else:
+        config_path = args.config
+        where = f"--config {shlex.quote(str(args.config.resolve()))}"
+    try:
+        config = load_config(config_path)
+    except ConfigError as exc:
+        print(f"Configuration error: {exc}", file=sys.stderr)
+        return EXIT_CONFIG
+    # A working folder keeps the language it was made with: its requests are in it.
+    if args.demo is not None and language is not None and language != config.language:
+        print(
+            f"Configuration error: {work} was made for language {config.language!r}, "
+            f"not {language!r}: leave out --language, or use another folder "
+            f"(or delete {work} and start again)",
+            file=sys.stderr,
+        )
+        return EXIT_CONFIG
+    try:
+        if args.command == "prepare":
+            fresh = args.demo is not None and not config.db_path.is_file()
+            if fresh and (code := run_sync(config, {})) != EXIT_OK:
+                return code
+            return run_prepare(config, args.step, where)
+        return run_ingest(config, args.step, Answerer(args.agent, args.model), where)
+    except StoreError as exc:
+        print(f"{exc}.", file=sys.stderr)
+        return EXIT_FAILED
+
+
 def dispatch(args: argparse.Namespace, config: Config) -> int:
     """Run a command that needs the config."""
+    if args.command == "demo" and args.provider == SUBSCRIPTION:
+        if args.model is not None:
+            print(
+                "Configuration error: --model does not apply to subscription answers: "
+                "the model that answered is recorded with each one",
+                file=sys.stderr,
+            )
+            return EXIT_CONFIG
+        # The answers were written in the language the working folder was made with.
+        if args.language not in (DEFAULT_LANGUAGE, config.language):
+            print(
+                f"Configuration error: the answers in this folder are in {config.language!r} "
+                f"(its config.toml), not {args.language!r}",
+                file=sys.stderr,
+            )
+            return EXIT_CONFIG
+        trial = DemoTrial(config.llm, None, config.cassette_dir, subscription=True)
+        return run_demo(args.out_dir, {}, mode=args.mode, language=config.language, trial=trial)
     if args.command == "demo":
         llm = with_provider(config.llm, args.provider)
         trial = DemoTrial(llm, args.model, config.cassette_dir)
         env = load_env(args.env, extra=[llm.key_env] if llm.key_env else [])
         return run_demo(args.out_dir, env, mode=args.mode, language=args.language, trial=trial)
+    if args.command in DEFAULT_MODELS and args.provider == SUBSCRIPTION:
+        # As `demo` does: who answered is recorded with each answer, nothing is called here.
+        ignored = [f"--{name}" for name in ("model", "effort") if getattr(args, name) is not None]
+        if ignored:
+            print(
+                f"Configuration error: {' and '.join(ignored)} "
+                f"{'does' if len(ignored) == 1 else 'do'} not apply to subscription answers: "
+                "the model that answered is recorded with each one",
+                file=sys.stderr,
+            )
+            return EXIT_CONFIG
     env = load_env(args.env, extra=[config.llm.key_env] if config.llm.key_env else [])
     if args.command in DEFAULT_MODELS:
         run_step = {"segment": run_segment, "map": run_map, "notes": run_notes}[args.command]

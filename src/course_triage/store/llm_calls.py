@@ -107,6 +107,27 @@ def live_spend(conn: sqlite3.Connection, month: str) -> float:
     return spent
 
 
+def answerers(conn: sqlite3.Connection, provider: str) -> dict[str, list[str]]:
+    """Per purpose, every ``served_model`` recorded for ``provider``, in first-seen order.
+
+    For subscription mode it reads ``<agent>/<model>``: who answered each step.
+    """
+    rows = conn.execute(
+        """
+        SELECT purpose, served_model
+        FROM llm_call
+        WHERE provider = ?
+        GROUP BY purpose, served_model
+        ORDER BY min(id)
+        """,
+        (provider,),
+    ).fetchall()
+    found: dict[str, list[str]] = {}
+    for row in rows:
+        found.setdefault(row["purpose"], []).append(row["served_model"])
+    return found
+
+
 @dataclass(frozen=True)
 class Spend:
     purpose: str
