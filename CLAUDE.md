@@ -60,7 +60,7 @@ uv run course-triage doctor               # 检查配置、key、inbox、数据�
 uv run course-triage status               # 每节课做到哪一步、最近的运行、本月花费（只读）
 uv run course-triage sync [--full]        # 同步（需要 config.local.toml 和 .env）
 uv run course-triage add [--from DIR] [--course CODE]   # 把下载的 VTT 或 JSON 放进 inbox，逐个确认讲次（要在终端里运行）
-uv run course-triage segment|map|notes [--mode replay|record|auto] [--model ID] [--effort E]   # auto/record 会花钱
+uv run course-triage segment|map|notes [--mode replay|record|auto] [--provider P] [--model ID] [--effort E]   # auto/record 会花钱
 uv run course-triage render               # 先读地图上的标记，再渲染成 markdown（不调 LLM）
 uv run course-triage eval                 # 第 1、2 层评测（先 render；只在本地终端输出）
 uv run course-triage cheatsheet COURSE --weeks 1-5 [--pages 2]   # 考前 cheat sheet（先读地图标记；不调 LLM）
