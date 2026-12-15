@@ -169,7 +169,8 @@ lectures it cost $0.52 and $0.64, about the same as English. The fake course in 
 ## Where your data goes
 
 The three LLM steps send each lecture's transcript, the text of its slides, notebooks and course
-documents, and (with Ed) anonymised staff posts to the provider you configured. Before the
+documents, and (with Ed) anonymised staff posts, with the titles of the threads they answer
+(usually written by students, anonymised too), to the provider you configured. Before the
 scheduled job or `add` spends anything, it names that provider and its address. Nothing else
 leaves your Mac.
 
