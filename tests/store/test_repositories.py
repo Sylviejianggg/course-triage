@@ -50,6 +50,39 @@ def test_add_transcript_round_trips_segments(conn: sqlite3.Connection, lecture_i
     assert segments_of(conn, transcript_id) == SEGMENTS
 
 
+def test_overlapping_cues_are_read_ending_where_the_next_one_starts(
+    conn: sqlite3.Connection, lecture_id: int
+) -> None:
+    """Rolling captions end a second after the next one starts. Read back, each ends where the
+    next begins, so sections built from them meet end to end; the words and the stored times
+    stay as the platform gave them, so transcripts imported earlier are covered too."""
+    cues = [Segment(0, 3000, "a"), Segment(2000, 5000, "b"), Segment(4000, 6000, "c")]
+    cues += [Segment(6000, 7000, "d")]
+    with transaction(conn):
+        transcript_id = add_transcript(conn, lecture_id, "folder_import", "vtt", HASH_A, cues)
+    assert transcript_id is not None
+    assert segments_of(conn, transcript_id) == [
+        Segment(0, 2000, "a"),
+        Segment(2000, 4000, "b"),
+        Segment(4000, 6000, "c"),
+        Segment(6000, 7000, "d"),
+    ]
+    stored = conn.execute("SELECT end_ms FROM segment ORDER BY idx").fetchall()
+    assert [row[0] for row in stored] == [3000, 5000, 6000, 7000]
+
+
+def test_cues_out_of_order_are_left_for_segment_to_report(
+    conn: sqlite3.Connection, lecture_id: int
+) -> None:
+    """Cutting cannot fix cues that start before the previous one (it would leave a cue that
+    ends before it starts): they stay as they are, and segmenting blames the transcript."""
+    cues = [Segment(10000, 12000, "a"), Segment(0, 2000, "b"), Segment(0, 1000, "c")]
+    with transaction(conn):
+        transcript_id = add_transcript(conn, lecture_id, "folder_import", "vtt", HASH_A, cues)
+    assert transcript_id is not None
+    assert segments_of(conn, transcript_id) == cues
+
+
 def test_reimporting_same_content_is_a_no_op(conn: sqlite3.Connection, lecture_id: int) -> None:
     assert import_(conn, lecture_id, HASH_A) is not None
     assert import_(conn, lecture_id, HASH_A) is None

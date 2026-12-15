@@ -2,6 +2,7 @@
 
 import sqlite3
 from collections.abc import Sequence
+from itertools import pairwise
 
 from course_triage.models import Segment, Transcript
 from course_triage.store.db import utc_now
@@ -66,6 +67,14 @@ def latest_transcript(conn: sqlite3.Connection, lecture_id: int) -> Transcript |
 
 
 def segments_of(conn: sqlite3.Connection, transcript_id: int) -> list[Segment]:
+    """The transcript's caption cues, each ending no later than the next one starts.
+
+    Rolling captions end a second or so after the next cue begins; read as stored, sections
+    built from them would overlap in time. So a cue that runs past the next one's start is
+    read as ending there: only the time changes, never the words, and the stored times stay as
+    the platform gave them. Cues that start before the previous one are left as they are:
+    segmenting reports them.
+    """
     rows = conn.execute(
         """
         SELECT start_ms, end_ms, text, confidence
@@ -75,4 +84,10 @@ def segments_of(conn: sqlite3.Connection, transcript_id: int) -> list[Segment]:
         """,
         (transcript_id,),
     ).fetchall()
-    return [Segment(**dict(row)) for row in rows]
+    stored = [Segment(**dict(row)) for row in rows]
+    return [
+        Segment(cur.start_ms, nxt.start_ms, cur.text, cur.confidence)
+        if cur.start_ms < nxt.start_ms < cur.end_ms
+        else cur
+        for cur, nxt in pairwise(stored)
+    ] + stored[-1:]

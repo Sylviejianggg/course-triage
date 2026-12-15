@@ -22,11 +22,11 @@ from course_triage.pipelines.segment import (
     system_prompt,
     to_sections,
 )
-from course_triage.sources.transcripts.formats import parse_echo360_json
+from course_triage.sources.transcripts.formats import parse_echo360_json, parse_vtt
 from course_triage.store import connect, transaction
 from course_triage.store.courses import ensure_course, ensure_lecture
 from course_triage.store.sections import output_language_of, sections_of
-from course_triage.store.transcripts import add_transcript
+from course_triage.store.transcripts import add_transcript, segments_of
 from tests.llm.fake_anthropic import FakeAnthropic, Reply
 
 BUILT = {lec.key: build_lecture(lec) for lec in load_course().lectures}
@@ -182,6 +182,23 @@ def store_demo(conn: sqlite3.Connection, key: str) -> int:
         )
     assert transcript_id is not None
     return transcript_id
+
+
+def test_rolling_captions_stored_earlier_now_segment_cleanly(conn: sqlite3.Connection) -> None:
+    """Each cue ends a second after the next starts, and the lecture failed every run when a
+    section boundary fell between two of them. Read back, each cue ends where the next
+    begins, so the same stored transcript now segments; nothing needs importing again."""
+    stamp = "00:{:02}.000 --> 00:{:02}.000\nSentence {}."
+    vtt = "WEBVTT\n\n" + "\n\n".join(stamp.format(i * 2, i * 2 + 3, i) for i in range(10))
+    with transaction(conn):
+        lecture_id = ensure_lecture(conn, ensure_course(conn, "DEMO1000", "T1"), 1, 1)
+        transcript_id = add_transcript(
+            conn, lecture_id, "folder_import", "vtt", "0" * 64, parse_vtt(vtt)
+        )
+    assert transcript_id is not None
+    lines = to_lines(CLEANER.clean(segments_of(conn, transcript_id)))
+    sections = to_sections(out((0, "content", "a"), (5, "content", "b")), lines)
+    assert [(s.start_ms, s.end_ms) for s in sections] == [(0, 10000), (10000, 21000)]
 
 
 def test_segment_a_stored_transcript_once(conn: sqlite3.Connection, tmp_path: Path) -> None:

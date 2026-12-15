@@ -169,8 +169,9 @@ def to_sections(out: SegmentationOut, lines: Sequence[Line]) -> list[Section]:
     for i, s in enumerate(proposed):
         end_line = proposed[i + 1].start_line - 1 if i + 1 < len(proposed) else len(lines) - 1
         times.append((lines[s.start_line].start_ms, lines[end_line].end_ms))
-    # Sections cannot overlap by line, but they can by time when the caption cues overlap or
-    # are out of order. That is the transcript's fault, so the model is not blamed.
+    # Sections cannot overlap by line, but they can by time when the caption cues are out of
+    # order (segments_of already cuts cues that merely overlap the next one). That is the
+    # transcript's fault, so the model is not blamed.
     for n, (start, end) in enumerate(times, 1):
         if end <= start:
             problems.append(f"§{n} ends at {end} ms, before it starts at {start} ms")
