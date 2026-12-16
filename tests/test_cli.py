@@ -633,6 +633,25 @@ def test_notes_say_in_the_terminal_when_a_point_was_given_twice(
     assert "given more than once" not in out.split("DEMO1000 w1l2")[1]
 
 
+def test_notes_that_leave_sections_out_say_so_at_the_end_of_the_file(
+    demo_config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Not a failure (a new reply costs money): the lecture keeps its notes, and the file says
+    which sections have none, so the reader is not left to find out."""
+    mapped(demo_config)
+    outs = [reference_notes(k, full_input(k)) for k in ("w1l1", "w1l2")]
+    short = outs[0].model_copy(update={"topics": outs[0].topics[:1]})  # only §4
+    replies = [Reply(json.dumps(o.model_dump())) for o in (short, outs[1])]
+    fake = FakeAnthropic(replies)
+    assert run_notes(demo_config, {}, mode="auto", anthropic_client=fake.client()) == EXIT_OK
+    assert "no point for content §5, §6, §7, §8, §9 (red: §6, §7, §9)" in capsys.readouterr().out
+    assert run_render(demo_config) == EXIT_OK
+    out_dir = demo_config.output_dir / "DEMO1000"
+    line = "No notes for these sections: §5\u2013§9 (🔴 §6\u2013§7, §9)."
+    assert line in (out_dir / "w1l1-notes.md").read_text()
+    assert "No notes for" not in (out_dir / "w1l2-notes.md").read_text()
+
+
 def test_notes_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[str]) -> None:
     mapped(demo_config)
     capsys.readouterr()

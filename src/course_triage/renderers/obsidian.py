@@ -29,7 +29,7 @@ from course_triage.models import (
     Section,
 )
 from course_triage.pipelines.index import IndexEntry
-from course_triage.pipelines.notes import level_of
+from course_triage.pipelines.notes import coverage_gaps, level_of
 from course_triage.renderers.strings import Strings, strings_for
 
 LEVEL_MARK = {"red": "🔴", "yellow": "🟡", "white": "⚪"}
@@ -117,6 +117,17 @@ class Slugs:
 
 def section_span(first: int, last: int) -> str:
     return f"§{first}" if first == last else f"§{first}\u2013§{last}"  # en dash
+
+
+def section_list(numbers: Sequence[int], separator: str) -> str:
+    """§ numbers as runs, each a ``section_span``: [5, 6, 7, 9] is §5 to §7, then §9."""
+    runs: list[list[int]] = []
+    for n in sorted(set(numbers)):
+        if runs and n == runs[-1][1] + 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    return separator.join(section_span(first, last) for first, last in runs)
 
 
 def cell(text: str) -> str:
@@ -386,10 +397,16 @@ def render_notes(
             p.body,
         ]
         unverified += [f"{p.title}: {x}" for x in p.problems]
+    out += ["", "---", ""]
+    # Worked out here, not stored: the red ones follow the map as the reader corrected it, as
+    # the levels above do (ADR 0015).
+    content, red = coverage_gaps(sections, rows, points)
+    if missing := sorted(set(content) | set(red)):
+        listed = section_list(missing, S.list_separator)
+        if red:
+            listed += S.uncovered_red.format(sections=section_list(red, S.list_separator))
+        out += [S.uncovered.format(sections=listed), ""]
     out += [
-        "",
-        "---",
-        "",
         S.review_key_points.format(
             href=f"{lecture.key}-map.md#{_anchor(S.key_points, lecture.links)}"
         ),

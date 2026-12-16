@@ -137,6 +137,31 @@ def test_a_key_point_page_without_a_material_is_marked() -> None:
     assert md.rstrip().endswith("source: page 99 given without a material")
 
 
+def test_the_notes_say_which_sections_have_no_notes() -> None:
+    """Sections that should have notes and have none (``coverage_gaps``) are named at the end,
+    runs of § as a range; the red ones again in brackets."""
+    lecture, inp, rows, _, logistics, points = demo("w1l1")
+    md = render_notes(lecture, inp.sections, rows, logistics, points[:1])  # only §4
+    line = (
+        "No notes for these sections: §5\u2013§9 (🔴 §6\u2013§7, §9). Watch the recording for them."
+    )
+    assert md.count(line) == 1
+    assert md.index("\n---\n") < md.index(line) < md.index("Before an exam, review")
+
+
+def test_the_sections_without_notes_follow_the_corrected_map() -> None:
+    # Levels are worked out when rendering (ADR 0015): a § the reader marks red shows as red.
+    lecture, inp, rows, _, logistics, points = demo("w1l1")
+    rows[7] = replace(rows[7], level="red")  # §8, content, white on the map
+    md = render_notes(lecture, inp.sections, rows, logistics, points[:1])
+    assert "No notes for these sections: §5\u2013§9 (🔴 §6\u2013§9). Watch" in md
+
+
+def test_notes_covering_every_section_say_nothing_more() -> None:
+    lecture, inp, rows, _, logistics, points = demo("w1l1")
+    assert "No notes for" not in render_notes(lecture, inp.sections, rows, logistics, points)
+
+
 def test_the_notes_page() -> None:
     lecture, inp, rows, _, logistics, points = demo("w1l2")
     md = render_notes(lecture, inp.sections, rows, logistics, points)

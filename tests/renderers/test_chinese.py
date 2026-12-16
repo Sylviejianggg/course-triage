@@ -229,3 +229,10 @@ def test_english_pages_keep_their_style() -> None:
 def test_an_encoded_chinese_anchor_is_decoded() -> None:
     # markdown-it percent-encodes link targets; heading ids keep the characters
     assert page_href("w1l2-notes.md#x%E4%B8%AD%E6%96%87", "w1l1") == "w1l2.html#notes-x中文"
+
+
+def test_the_notes_say_in_chinese_which_sections_have_no_notes() -> None:
+    lecture, inp, rows, _, logistics, points = zh_demo("w1l1")
+    md = render_notes(lecture, inp.sections, rows, logistics, points[:1])  # only §4
+    assert md.count("这几节没有笔记：§5–§9（🔴 §6–§7、§9）。请看录播。") == 1
+    assert "No notes for" not in md

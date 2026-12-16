@@ -27,6 +27,8 @@ TEMPLATES = {
     "index_lecture": {"week", "seq"},
     "index_lecture_number": {"week", "seq", "n"},
     "unverified_logistics": {"n", "problem"},
+    "uncovered": {"sections"},
+    "uncovered_red": {"sections"},
     "cheatsheet_title": {"course", "first", "last"},
     "cheatsheet_title_week": {"course", "week"},
 }

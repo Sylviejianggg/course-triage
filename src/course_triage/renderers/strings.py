@@ -42,6 +42,10 @@ class Strings:
     slides_meta: str  # {pages}
     related_meta: str  # {names}
     review_key_points: str  # {href}
+    # {sections}: the § that should have notes and have none (coverage_gaps), at the end
+    uncovered: str
+    uncovered_red: str  # {sections}: the red ones among them, after the list
+    list_separator: str  # between § in a list, as the language writes it
     index_title: str  # {course}
     index_link: str
     index_header: str
@@ -112,6 +116,9 @@ search; each name links to its notes. The level comes from the lecture map.""",
     slides_meta="slides {pages}",
     related_meta="related: {names}",
     review_key_points="Before an exam, review the [📌 key points]({href}).",
+    uncovered="No notes for these sections: {sections}. Watch the recording for them.",
+    uncovered_red=" (🔴 {sections})",
+    list_separator=", ",
     index_title="{course} · Knowledge index",
     index_link="Knowledge index",
     index_header="| Knowledge point | Lecture | § | Level | Slides | Related |",
@@ -183,6 +190,9 @@ ZH = Strings(
     slides_meta="讲义 {pages}",
     related_meta="相关：{names}",
     review_key_points="考前复习[📌 本节要点]({href})。",
+    uncovered="这几节没有笔记：{sections}。请看录播。",
+    uncovered_red="（🔴 {sections}）",
+    list_separator="、",
     index_title="{course} · 知识点索引",
     index_link="知识点索引",
     index_header="| 知识点 | 讲次 | § | 级别 | 讲义 | 相关 |",
