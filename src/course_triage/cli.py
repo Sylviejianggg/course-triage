@@ -1055,10 +1055,12 @@ def collect_marks(
     rows: Sequence[MapRow],
     sections: Sequence[Section],
 ) -> list[str]:
-    """Store the reader's marks on a rendered map as labels (M4); return what was unreadable.
+    """Store the reader's marks on a rendered map as labels (M4); return what was unreadable,
+    and the marked rows the reader removed.
 
-    The file is the source of truth for its lecture. No file, or one we did not write: the
-    stored labels stay as they are.
+    The file is the source of truth for its lecture: a row removed takes its marks with it,
+    as editing them away would. No file, or one we did not write: the stored labels stay as
+    they are.
     """
     if not path.is_file():
         return []
@@ -1070,7 +1072,17 @@ def collect_marks(
     digest, body = split_front_matter(text)
     if digest is None:
         return []
-    labels, problems = to_labels(read_marks(body), rows, sections)
+    marks = read_marks(body)
+    labels, problems = to_labels(marks, rows, sections)
+    # Nothing on the map shows a row that is gone, so say what went with it.
+    removed = sorted({b.section for b in labels_of(conn, transcript_id)} - marks.keys())
+    if removed:
+        listed = ", ".join(f"§{n}" for n in removed)
+        problems.append(
+            f"{listed}: row removed from the map; its marks were removed too"
+            if len(removed) == 1
+            else f"{listed}: rows removed from the map; their marks were removed too"
+        )
     with transaction(conn):
         replace_labels(conn, transcript_id, labels)
     return problems

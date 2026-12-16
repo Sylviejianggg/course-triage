@@ -174,3 +174,45 @@ def test_marks_alone_are_not_reported(config: Config, capsys: pytest.CaptureFixt
     capsys.readouterr()
     assert run_render(config) == EXIT_OK
     assert "is not a mark" not in capsys.readouterr().err
+
+
+def remove_row(config: Config, section: int) -> None:
+    """Delete a § of w1l2's map, its whole table row, as a reader might in Obsidian."""
+    file = path(config, "w1l2-map.md")
+    text = file.read_text(encoding="utf-8")
+    edited, count = re.subn(rf"^\| §{section} \|.*\n", "", text, flags=re.MULTILINE)
+    assert count == 1
+    file.write_text(edited, encoding="utf-8")
+
+
+def test_a_removed_row_takes_its_marks_and_says_so(
+    config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Removing a row undoes its marks, as editing them away would: the file is the source
+    of truth. Only the removal is said, since nothing else on the map shows it."""
+    set_level_cell(config, 3, "🟡")
+    set_level_cell(config, 4, "🔴 📝 Quiz 1")
+    set_level_cell(config, 8, "🔴 📝 Final exam")
+    assert run_render(config) == EXIT_OK
+    remove_row(config, 3)
+    remove_row(config, 5)  # no marks: nothing to say
+    capsys.readouterr()
+    assert run_render(config) == EXIT_OK
+    err = capsys.readouterr().err
+    assert "DEMO1000/w1l2-map.md: §3: row removed from the map; its marks were removed too" in err
+    assert "§5" not in err
+    assert stored(config) == [
+        Label(4, "examined", assessment="Quiz 1"),
+        Label(8, "correction", level="red"),
+        Label(8, "examined", assessment="Final exam"),
+    ]
+    # Said once: the next render has nothing left to remove.
+    assert run_render(config) == EXIT_OK
+    assert "row removed" not in capsys.readouterr().err
+
+    remove_row(config, 4)
+    remove_row(config, 8)
+    assert run_render(config) == EXIT_OK
+    err = capsys.readouterr().err
+    assert "§4, §8: rows removed from the map; their marks were removed too" in err
+    assert stored(config) == []
