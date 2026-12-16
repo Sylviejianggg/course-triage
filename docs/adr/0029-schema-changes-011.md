@@ -1,6 +1,6 @@
 # ADR 0029：四件要改表的事，只有两件进迁移 011
 
-- 状态：已接受（2026-12-14）。决定 1、2 待实现（迁移 011）；决定 3 等 Ed 一页条数确认后实现；决定 4 暂缓
+- 状态：已接受（2026-12-14）。决定 1 被 ADR 0030 决定 6 取代（2026-12-16，计分节规则改了，触发器放进迁移 012）；决定 2 待实现（迁移 011）；决定 3 等 Ed 一页条数确认后实现；决定 4 暂缓
 - 补充：[ADR 0025](0025-openai-compatible-providers.md) 决定 3（`.failed` 标记）、[ADR 0007](0007-anonymise-ed.md)
 
 ## 背景
@@ -13,7 +13,7 @@
 
 ## 决定
 
-1. **graded 行触发器管住每一列。** 迁移 005 的 `map_row_graded` 只查 `summary`、`evidence_quote`、`where_kind`，
+1. **graded 行触发器管住每一列**（已被 ADR 0030 决定 6 取代）。 迁移 005 的 `map_row_graded` 只查 `summary`、`evidence_quote`、`where_kind`，
    插一行 `level = 'white'`、带 `basis_source` 的 graded 行照样能进。迁移 011 换成新触发器：graded § 的行必须和 `_graded_row` 写的固定行每一列都一样。
    代码里没有 `UPDATE map_row`，不加 UPDATE 触发器。迁移前先在真实库上只数不合规的旧行，不是 0 就先停下来看。
 2. **按讲次记失败：新表 `lecture_failure`**（字幕、步骤、运行、错误、时间；每讲每步只留最新一次）。
@@ -35,6 +35,6 @@
 
 ## 后果
 
-- 迁移 011 只有两条：换 `map_row_graded`、建 `lecture_failure`，不重建任何表，现在的执行器就能跑；要撤就再加一个迁移。`docs/02` 的「关键设计」随实现一起改。
+- 迁移 011 只建 `lecture_failure`，不重建任何表，现在的执行器就能跑；要撤就再加一个迁移。`docs/02` 的「关键设计」随实现一起改。
 - 含迁移的 PR 是敏感 PR。合并后、在主目录 pull 之前，先用 `sqlite3 data/triage.db ".backup …"` 备份真实库，因为下一个命令（包括定时任务）就会迁移。
 - `status` 能说出每讲失败在哪一步、为什么；多一张表，每次失败和成功各多写一行。
