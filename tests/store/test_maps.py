@@ -68,44 +68,42 @@ def test_needs_a_transaction(conn: sqlite3.Connection, transcript_id: int) -> No
         add_map(conn, transcript_id, "m", [row(1)], [])
 
 
+# What the lecturer said about a graded task, as any row has it (ADR 0030 decision 3).
+TAUGHT_GRADED_ROW = row(
+    2,
+    basis="assessment_info",
+    basis_source=None,
+    summary="Assignment 1, task 2: the lecturer says to read the part on duplicate trips",
+    where_kind="this_row",
+    where_material=None,
+    where_pages=(),
+)
+
+
+def test_a_graded_section_takes_what_the_lecturer_said(
+    conn: sqlite3.Connection, transcript_id: int
+) -> None:
+    said = KeyPoint("forget", "Task 2 reports the trips left", 2, None, None)
+    with transaction(conn):
+        add_map(conn, transcript_id, "m", [row(1), TAUGHT_GRADED_ROW], [said])
+    assert map_of(conn, transcript_id) == ([row(1), TAUGHT_GRADED_ROW], [said])
+
+
 @pytest.mark.parametrize(
     "bad",
     [
-        row(
-            2,
-            basis="assessment_info",
-            basis_source=None,
-            where_kind="transcript",
-            where_material=None,
-            where_pages=(),
-        ),  # descriptive summary on a graded §
-        row(
-            2,
-            summary=GRADED_TITLE,
-            where_kind="transcript",
-            where_material=None,
-            where_pages=(),
-            basis_source=None,
-            basis="assessment_info",
-        ),  # evidence quoted
+        row(2, level="yellow", basis="assessment_info", basis_source=None),
+        row(2, basis="lecturer_quote", basis_source=None),
+        row(2, basis="assessment_info", basis_source="outline"),
     ],
 )
-def test_a_graded_section_only_gets_the_fixed_row(
+def test_a_graded_section_is_always_red_on_assessment_info(
     conn: sqlite3.Connection, transcript_id: int, bad: MapRow
 ) -> None:
-    """Red line (design §9), enforced by the schema too."""
-    with (
-        pytest.raises(sqlite3.IntegrityError, match="only gets the fixed map row"),
-        transaction(conn),
-    ):
+    """ADR 0030 decisions 3 and 6: the program sets both, the schema insists."""
+    with pytest.raises(sqlite3.IntegrityError, match="always red"), transaction(conn):
         add_map(conn, transcript_id, "m", [row(1), bad], [])
     assert map_of(conn, transcript_id) is None  # nothing half-written
-
-
-def test_no_key_point_from_a_graded_section(conn: sqlite3.Connection, transcript_id: int) -> None:
-    leak = KeyPoint("mistake", "Task 2: drop duplicates first", 2, None, None)
-    with pytest.raises(sqlite3.IntegrityError, match="graded section"), transaction(conn):
-        add_map(conn, transcript_id, "m", [row(1), GRADED_ROW], [leak])
 
 
 def test_a_row_needs_an_existing_section(conn: sqlite3.Connection, transcript_id: int) -> None:

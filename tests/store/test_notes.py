@@ -75,18 +75,15 @@ def test_needs_a_transaction(conn: sqlite3.Connection, transcript_id: int) -> No
         add_notes(conn, transcript_id, "m", [], [point(1, 1)])
 
 
-def test_no_logistics_from_a_graded_section(conn: sqlite3.Connection, transcript_id: int) -> None:
-    """Red line (design §9), enforced by the schema too."""
-    with pytest.raises(sqlite3.IntegrityError, match="graded section"), transaction(conn):
-        add_notes(conn, transcript_id, "m", [LogisticsNote("A1 task 2 hint", 2)], [])
-    assert notes_of(conn, transcript_id) is None
-
-
-def test_no_point_from_graded_sections_only(conn: sqlite3.Connection, transcript_id: int) -> None:
-    with pytest.raises(sqlite3.IntegrityError, match="graded sections only"), transaction(conn):
-        add_notes(conn, transcript_id, "m", [], [point(2, 2)])
+def test_a_graded_section_has_notes_like_any_other(
+    conn: sqlite3.Connection, transcript_id: int
+) -> None:
+    """What the lecturer said about a graded task goes into the notes (ADR 0030)."""
+    logistics = [LogisticsNote("Assignment 1 is due in week 4", 2)]
+    points = [point(2, 2), point(1, 3, title="Spans the graded section")]
     with transaction(conn):
-        add_notes(conn, transcript_id, "m", [], [point(1, 3)])  # spanning a graded § is fine
+        add_notes(conn, transcript_id, "m", logistics, points)
+    assert notes_of(conn, transcript_id) == (logistics, points)
 
 
 def test_pages_need_slides(conn: sqlite3.Connection, transcript_id: int) -> None:

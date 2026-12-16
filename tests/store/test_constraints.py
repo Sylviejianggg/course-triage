@@ -93,11 +93,11 @@ def test_only_comments_have_a_parent_post(lecture_and_thread: sqlite3.Connection
         insert_post(lecture_and_thread, "staff", kind="answer", parent=1)
 
 
-def test_a_graded_section_cannot_have_a_descriptive_title(
+def test_a_graded_section_takes_a_descriptive_title(
     lecture_and_thread: sqlite3.Connection,
 ) -> None:
-    """Red line (design §9), enforced by the schema as well as by the pipeline."""
+    """A graded § says which task it is about (ADR 0030); only an empty title is refused."""
     conn = lecture_and_thread
+    conn.execute("INSERT INTO section VALUES (1, 1, 0, 10, 'graded', 'Assignment 1, task 2')")
     with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
-        conn.execute("INSERT INTO section VALUES (1, 1, 0, 10, 'graded', 'Drop duplicates first')")
-    conn.execute("INSERT INTO section VALUES (1, 1, 0, 10, 'graded', 'Graded task walkthrough')")
+        conn.execute("INSERT INTO section VALUES (1, 2, 10, 20, 'graded', '')")

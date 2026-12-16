@@ -83,6 +83,11 @@ def test_sections_go_with_their_transcript(conn: sqlite3.Connection, transcript_
     assert conn.execute("SELECT count(*) FROM output_language").fetchone()[0] == 0
 
 
+def test_a_graded_section_takes_any_title() -> None:
+    """It says which task it is about (ADR 0030)."""
+    assert Section(1, 0, 10, "graded", "Assignment 1, task 2").title == "Assignment 1, task 2"
+
+
 @pytest.mark.parametrize(
     ("args", "problem"),
     [
@@ -90,7 +95,7 @@ def test_sections_go_with_their_transcript(conn: sqlite3.Connection, transcript_
         ((1, 10, 10, "content", "t"), "time range"),
         ((1, 0, 10, "lecture", "t"), "not in"),
         ((1, 0, 10, "content", " "), "needs a title"),
-        ((1, 0, 10, "graded", "Drop duplicates first"), "graded section's title"),
+        ((1, 0, 10, "graded", " "), "needs a title"),
     ],
 )
 def test_section_checks_itself(args: tuple[int, int, int, str, str], problem: str) -> None:

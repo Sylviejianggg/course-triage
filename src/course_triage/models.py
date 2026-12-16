@@ -72,7 +72,7 @@ class EdThread:
 
 
 SECTION_KINDS = ("content", "logistics", "chatter", "graded")
-# The only title a 'graded' section may have (design §9): a descriptive one could carry a hint.
+# The title segmentation gives every 'graded' section.
 GRADED_TITLE = "Graded task walkthrough"
 # Languages the output can be written in (ADR 0023); the renderers have fixed text for each.
 LANGUAGES = ("en", "zh")
@@ -104,8 +104,6 @@ class Section:
         # invisible ones must still load. Segmenting checks with is_blank.
         if not self.title.strip():
             raise ValueError("a section needs a title")
-        if self.kind == "graded" and self.title != GRADED_TITLE:
-            raise ValueError(f"a graded section's title must be {GRADED_TITLE!r}")
 
 
 # Material kind → what it supports in the map's basis column (ADR 0016).
