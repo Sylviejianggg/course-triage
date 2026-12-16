@@ -19,6 +19,7 @@ from course_triage.pipelines.notes import (
     coverage_gaps,
     level_of,
     meta_problems,
+    notes_and_repeats,
     to_notes,
 )
 from tests.pipelines.test_map import BUILT, full_input
@@ -71,6 +72,106 @@ def edit_point(out: NotesOut, index: int, **changes: Any) -> NotesOut:
     t = topics[index]
     topics[index] = t.model_copy(update={"points": [t.points[0].model_copy(update=changes)]})
     return out.model_copy(update={"topics": topics})
+
+
+def test_points_are_put_in_section_order_without_splitting_topics() -> None:
+    """A reply in reverse order rendered §9 before §4. Points now follow their first §, inside
+    their topic, and topics follow their first point; nothing is dropped."""
+    inp = full_input("w1l1")
+    out = reference("w1l1", inp)
+    expected = to_notes(out, inp)
+    first, second, *rest = out.topics
+    merged = first.model_copy(update={"points": [second.points[0], first.points[0]]})
+    shuffled = out.model_copy(update={"topics": [*rest[::-1], merged]})
+    logistics, points = to_notes(shuffled, inp)
+    assert logistics == expected[0]
+    assert [(p.first_section, p.title) for p in points] == [
+        (p.first_section, p.title) for p in expected[1]
+    ]
+    assert points[0].topic == points[1].topic == first.title  # one topic, kept together
+
+
+def test_a_cleaner_copy_from_a_repeated_topic_stays_with_its_siblings() -> None:
+    """The first topic has a bad copy of its point; the reply repeats the topic with a good
+    copy. The good one is kept, in the first topic's place, so the topic is not split."""
+    inp = full_input("w1l1")
+    out = reference("w1l1", inp)
+    a, b, *rest = out.topics
+    good = a.points[0]
+    bad = good.model_copy(update={"evidence": Evidence(line=0, quote="not said here")})
+    sibling = b.points[0].model_copy(
+        update={"title": "Sibling", "first_section": 9, "last_section": 9}
+    )
+    topics = [
+        a.model_copy(update={"points": [bad, sibling]}),
+        *rest,
+        a.model_copy(update={"points": [good]}),
+    ]
+    _, points = to_notes(out.model_copy(update={"topics": topics}), inp)
+    of_a = [i for i, p in enumerate(points) if p.topic == a.title]
+    assert of_a == [0, 1]  # together: one heading
+    assert points[0].problems == ()
+
+
+def test_two_topics_with_the_same_title_stay_apart() -> None:
+    """Two "Examples" topics at §4 and §9 are not one topic: merging them would put §9 first."""
+    inp = full_input("w1l1")
+    out = reference("w1l1", inp)
+    topics = list(out.topics)
+    topics[0] = topics[0].model_copy(update={"title": "Examples"})
+    topics[-1] = topics[-1].model_copy(update={"title": "Examples"})
+    _, points = to_notes(out.model_copy(update={"topics": topics}), inp)
+    assert [p.first_section for p in points] == sorted(p.first_section for p in points)
+
+
+def test_copies_that_point_to_different_documents_are_both_kept() -> None:
+    """Merging them would drop one copy's related documents from the notes and the index."""
+    inp = full_input("w1l1")
+    out = reference("w1l1", inp)
+    first = out.topics[0]
+    other = first.points[0].model_copy(update={"related": ["past_exam"]})
+    topics = [first.model_copy(update={"points": [*first.points, other]}), *out.topics[1:]]
+    _, points = to_notes(out.model_copy(update={"topics": topics}), inp)
+    assert [p.related for p in points[:2]] == [tuple(first.points[0].related), ("past_exam",)]
+    assert points[0].problems == points[1].problems == ()
+
+
+def test_a_point_given_twice_is_shown_once_and_flagged() -> None:
+    """The model repeated its first topic: same topic title, title, body and § range. The
+    copies add nothing but repeated headings."""
+    inp = full_input("w1l1")
+    out = reference("w1l1", inp)
+    expected = to_notes(out, inp)[1]
+    topics = [*out.topics, out.topics[0], out.topics[0]]
+    _, points = to_notes(out.model_copy(update={"topics": topics}), inp)
+    assert [p.title for p in points] == [p.title for p in expected]
+    assert [p.problems for p in points] == [()] * len(points)  # the point itself is fine
+    assert notes_and_repeats(out.model_copy(update={"topics": topics}), inp)[2] == 1
+
+
+def test_the_same_point_for_another_part_of_the_lecture_is_kept() -> None:
+    """The lecturer came back to it: dropping the copy would leave that § without a point."""
+    inp = full_input("w1l1")
+    out = reference("w1l1", inp)
+    later = out.topics[-1].points[0].last_section
+    again = (
+        out.topics[0].points[0].model_copy(update={"first_section": later, "last_section": later})
+    )
+    last = out.topics[-1]
+    topics = [*out.topics[:-1], last.model_copy(update={"points": [*last.points, again]})]
+    _, points = to_notes(out.model_copy(update={"topics": topics}), inp)
+    assert [(p.title, p.first_section) for p in points].count((again.title, later)) == 1
+    assert len(points) == len(to_notes(out, inp)[1]) + 1
+
+
+def test_of_two_copies_the_one_that_checks_out_is_kept() -> None:
+    inp = full_input("w1l1")
+    out = reference("w1l1", inp)
+    good = out.topics[0].points[0]
+    bad = good.model_copy(update={"evidence": Evidence(line=0, quote="not said here")})
+    first = out.topics[0].model_copy(update={"points": [bad, good]})
+    _, points = to_notes(out.model_copy(update={"topics": [first, *out.topics[1:]]}), inp)
+    assert points[0].problems == ()
 
 
 @pytest.mark.parametrize("key", BUILT)
@@ -242,7 +343,13 @@ def test_nothing_comes_from_a_graded_section_alone() -> None:
         evidence=Evidence(line=0, quote="x"),
         related=[],
     )
-    across = out.topics[-1].points[0].model_copy(update={"first_section": 5, "last_section": 8})
+    across = (
+        out.topics[-1]
+        .points[0]
+        .model_copy(
+            update={"title": "Across the walkthrough", "first_section": 5, "last_section": 8}
+        )
+    )
     out = out.model_copy(
         update={
             "logistics": [*out.logistics, LogisticsOut(text="Assignment 1 due week 4", section=6)],
@@ -252,7 +359,8 @@ def test_nothing_comes_from_a_graded_section_alone() -> None:
     logistics, points = to_notes(out, inp)
     assert all("Assignment" not in n.text for n in logistics)
     assert all("duplicate" not in p.body for p in points)
-    assert points[-1].first_section == 5 and points[-1].last_section == 8  # spanning is fine
+    spanning = [p for p in points if p.title == "Across the walkthrough"]
+    assert [(p.first_section, p.last_section) for p in spanning] == [(5, 8)]  # that is fine
 
 
 def test_notes_whose_points_are_all_on_graded_sections_are_rejected() -> None:

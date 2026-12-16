@@ -420,7 +420,7 @@ def notes_one(
     week: int,
     seq: int,
 ) -> str:
-    inp, rows, logistics, points = notes_transcript(
+    inp, rows, logistics, points, repeats = notes_transcript(
         conn, llm, cleaner, course_id, transcript_id, week, seq, model, effort
     )
     topics = len({p.topic for p in points})
@@ -433,9 +433,12 @@ def notes_one(
         + ", ".join(f"§{n}" for n in content)
         + (" (red: " + ", ".join(f"§{n}" for n in red) + ")" if red else "")
     )
+    # The point is fine, the reply was not: that is for the user, not a ⚠️ in the notes.
+    noun = "knowledge point" if repeats == 1 else "knowledge points"
+    repeated = f", {repeats} {noun} given more than once, shown once" if repeats else ""
     return (
         f"{len(points)} points in {topics} topics, {len(logistics)} logistics, {gaps}, "
-        f"{flagged} with unverified references"
+        f"{flagged} with unverified references{repeated}"
     )
 
 

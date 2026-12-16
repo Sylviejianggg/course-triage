@@ -611,6 +611,25 @@ def mapped(config: Config) -> None:
     assert run_map(config, {}, mode="auto", anthropic_client=FakeAnthropic(replies).client()) == 0
 
 
+def test_notes_say_in_the_terminal_when_a_point_was_given_twice(
+    demo_config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Shown once, with no ⚠️: the point is fine, the reply was not. That is for the user."""
+    mapped(demo_config)
+    capsys.readouterr()
+    outs = [reference_notes(k, full_input(k)) for k in ("w1l1", "w1l2")]
+    repeated = outs[0].model_copy(update={"topics": [*outs[0].topics, outs[0].topics[0]]})
+    replies = [Reply(json.dumps(o.model_dump())) for o in (repeated, outs[1])]
+    fake = FakeAnthropic(replies)
+    assert run_notes(demo_config, {}, mode="auto", anthropic_client=fake.client()) == EXIT_OK
+    out = capsys.readouterr().out
+    assert (
+        "DEMO1000 w1l1: 6 points in 6 topics, 2 logistics, every content § covered, "
+        "0 with unverified references, 1 knowledge point given more than once, shown once" in out
+    )
+    assert "given more than once" not in out.split("DEMO1000 w1l2")[1]
+
+
 def test_notes_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[str]) -> None:
     mapped(demo_config)
     capsys.readouterr()

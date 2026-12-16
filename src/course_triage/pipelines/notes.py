@@ -233,6 +233,14 @@ def build_request(
 
 
 def to_notes(out: NotesOut, inp: LectureInput) -> tuple[list[LogisticsNote], list[KnowledgePoint]]:
+    logistics, points, _ = notes_and_repeats(out, inp)
+    return logistics, points
+
+
+def notes_and_repeats(
+    out: NotesOut, inp: LectureInput
+) -> tuple[list[LogisticsNote], list[KnowledgePoint], int]:
+    """The notes, and how many points the reply gave more than once (each shown once)."""
     sections = {s.n: s for s in inp.sections}
     graded = {n for n, s in sections.items() if s.kind == "graded"}
     problems = []
@@ -276,7 +284,8 @@ def to_notes(out: NotesOut, inp: LectureInput) -> tuple[list[LogisticsNote], lis
     slides = {m.name: m for m in inp.slides}
     documents = {m.name for m in inp.documents}
     points = []
-    for t in out.topics:
+    topic_of: list[int] = []  # each point's topic, by position: two topics may share a title
+    for i, t in enumerate(out.topics):
         for p in t.points:
             if all(n in graded for n in range(p.first_section, p.last_section + 1)):
                 continue  # red line: the model cannot see a graded §, so this is not from it
@@ -301,6 +310,7 @@ def to_notes(out: NotesOut, inp: LectureInput) -> tuple[list[LogisticsNote], lis
                 if name not in documents
             ]
             found += meta_problems(f"{p.title}\n{p.body}", "text")
+            topic_of.append(i)
             points.append(
                 KnowledgePoint(
                     topic=" ".join(t.title.split()),
@@ -317,12 +327,48 @@ def to_notes(out: NotesOut, inp: LectureInput) -> tuple[list[LogisticsNote], lis
                     problems=tuple(found),
                 )
             )
+    points, repeats = _ordered_once(list(zip(topic_of, points, strict=True)))
     if not points:  # notes have at least one point (docs/02); stored empty, never asked again
         raise NotesError(
             "invalid notes: no knowledge points outside graded sections. The response is in the "
             "cassette; run again with mode 'record' to ask the model again"
         )
-    return logistics, points
+    return logistics, points, repeats
+
+
+def _ordered_once(
+    points: Sequence[tuple[int, KnowledgePoint]],
+) -> tuple[list[KnowledgePoint], int]:
+    """Points, each with its topic's position, in § order without splitting a topic: topics by
+    their first §, points inside a topic by their first §, ties kept as given. A topic that
+    reaches past the start of the next one keeps its points together, so the whole notes are
+    not strictly in § order then: splitting the topic would repeat its heading. Topics are told
+    apart by position, so a topic the reply repeats with new points keeps those as a topic of
+    its own under the same title, as two topics that merely share a title would.
+
+    A copy that a reader could not tell apart (same topic title, title, body, § range, slides,
+    pages and related documents) is shown once: the copy with the fewest problems. It is not
+    flagged, as the point itself is fine; how many points were repeated is returned for the
+    terminal. The same point for another part of the lecture stays, or that part would look
+    uncovered."""
+    copies: dict[tuple[object, ...], list[tuple[int, KnowledgePoint]]] = {}
+    for t, p in points:
+        seen = (
+            *(p.topic, p.title, p.body),
+            *(p.first_section, p.last_section, p.slides, p.pages, p.related),
+        )
+        copies.setdefault(seen, []).append((t, p))
+    unique = []
+    for same in copies.values():
+        # The content of the first copy with the fewest problems, in the first copy's topic:
+        # a later repeat of the topic must not pull the point away from its siblings.
+        t = same[0][0]
+        unique.append((t, min((p for _, p in same), key=lambda p: len(p.problems))))
+    first_of: dict[int, int] = {}
+    for t, p in unique:
+        first_of[t] = min(first_of.get(t, p.first_section), p.first_section)
+    ordered = sorted(unique, key=lambda tp: (first_of[tp[0]], tp[0], tp[1].first_section))
+    return [p for _, p in ordered], sum(len(same) > 1 for same in copies.values())
 
 
 def level_of(point: KnowledgePoint, rows: Sequence[MapRow]) -> str:
@@ -352,8 +398,9 @@ def notes_transcript(
     seq: int,
     model: str = DEFAULT_MODEL,
     effort: Effort | None = DEFAULT_EFFORT,
-) -> tuple[LectureInput, list[MapRow], list[LogisticsNote], list[KnowledgePoint]]:
-    """Write notes for one mapped transcript, unless it already has notes (then return those)."""
+) -> tuple[LectureInput, list[MapRow], list[LogisticsNote], list[KnowledgePoint], int]:
+    """Write notes for one mapped transcript, unless it already has notes (then return those).
+    The last value is how many points the reply gave more than once: 0 for stored notes."""
     mapped = map_of(conn, transcript_id)
     if mapped is None:
         raise ValueError(f"transcript {transcript_id} has no map yet; map it first")
@@ -363,10 +410,10 @@ def notes_transcript(
         inp.lines, inp.sections, inp.slides, tuple(course_documents(conn, course_id)), ()
     )
     if existing := notes_of(conn, transcript_id):
-        return inp, rows, *existing
+        return inp, rows, *existing, 0
     language = output_language_of(conn, transcript_id)  # not the config: ADR 0023
     result = llm.call(build_request(inp, rows, model, effort, language))
-    logistics, points = to_notes(result.output, inp)
+    logistics, points, repeats = notes_and_repeats(result.output, inp)
     with transaction(conn):
         add_notes(conn, transcript_id, result.call.served_model, logistics, points)
-    return inp, rows, logistics, points
+    return inp, rows, logistics, points, repeats
