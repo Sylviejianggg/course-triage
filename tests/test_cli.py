@@ -1,6 +1,7 @@
 import json
 import shutil
 import sqlite3
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 
@@ -32,9 +33,11 @@ from course_triage.config import (
     parse_llm,
 )
 from course_triage.demo.build import cassette_dir, write_course, write_inbox
+from course_triage.models import Segment
 from course_triage.pipelines.index import knowledge_index
 from course_triage.sources.ed import api as ed_api
-from course_triage.store import connect
+from course_triage.store import connect, transaction
+from course_triage.store.transcripts import add_transcript
 from tests.llm.fake_anthropic import FakeAnthropic, Reply
 from tests.llm.fake_openai import Completion, FakeOpenAI
 from tests.pipelines.test_map import full_input
@@ -800,6 +803,87 @@ def test_render_says_which_lectures_are_not_in_the_index_yet(
     capsys.readouterr()
     assert run_render(config) == EXIT_OK
     assert "not in the index yet" not in capsys.readouterr().out
+
+
+def import_again(config: Config, week: int, seq: int, content_hash: str) -> None:
+    """A newer transcript of lecture w<week>l<seq>, as a corrected re-export would add."""
+    with closing(connect(config.db_path)) as conn, transaction(conn):
+        (lecture_id,) = conn.execute(
+            "SELECT id FROM lecture WHERE week = ? AND seq = ?", (week, seq)
+        ).fetchone()
+        add_transcript(
+            conn, lecture_id, "folder_import", "json", content_hash, [Segment(0, 9, "x")]
+        )
+
+
+def test_render_says_which_files_are_left_from_earlier_captions(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Captions imported again: every step works on the newest ones, so the files made from
+    the earlier ones are neither updated nor listed. Render says so and leaves them alone."""
+    config = Config(
+        data_dir=tmp_path / "data",
+        courses=(Course("DEMO1000", "T1"),),
+        output=tmp_path / "out",
+        cassettes=cassette_dir(),
+        html=True,
+    )
+    write_inbox(config.inbox_dir / "DEMO1000")
+    assert run_sync(config, {}) == EXIT_OK
+    for step in (run_segment, run_map, run_notes):
+        assert step(config, {}, mode="replay") == EXIT_OK
+    assert run_render(config) == EXIT_OK
+    assert "earlier captions" not in capsys.readouterr().out
+    folder = config.output_dir / "DEMO1000"
+    before = {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+    import_again(config, 1, 2, "b" * 64)
+    assert run_render(config) == EXIT_OK
+    out = capsys.readouterr().out
+    said = (
+        "DEMO1000: these files are from earlier captions and were left as they were:"
+        " w1l2-map.md, w1l2-notes.md, html/w1l2.html."
+    )
+    assert said in out
+    assert "w1l1" not in out
+    for path, old in before.items():
+        if "w1l2" in path.name:
+            assert path.read_bytes() == old
+
+    # Every lecture imported again: no index is made, so the old one is left as well.
+    before = {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+    import_again(config, 1, 1, "c" * 64)
+    assert run_render(config) == EXIT_OK
+    out = capsys.readouterr().out
+    said = (
+        "DEMO1000: these files are from earlier captions and were left as they were:"
+        " w1l1-map.md, w1l1-notes.md, html/w1l1.html, w1l2-map.md, w1l2-notes.md,"
+        " html/w1l2.html, index.md, html/index.html."
+    )
+    assert said in out
+    assert {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()} == before
+
+
+def test_render_does_not_name_a_file_the_reader_wrote(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A folder note of the reader's own, named index.md, was not made from any captions."""
+    config = Config(
+        data_dir=tmp_path / "data",
+        courses=(Course("DEMO1000", "T1"),),
+        output=tmp_path / "out",
+        cassettes=cassette_dir(),
+    )
+    write_inbox(config.inbox_dir / "DEMO1000")
+    assert run_sync(config, {}) == EXIT_OK
+    assert run_segment(config, {}, mode="replay") == EXIT_OK
+    own = config.output_dir / "DEMO1000" / "index.md"
+    own.parent.mkdir(parents=True)
+    own.write_text("# My notes on this course\n", encoding="utf-8")
+    capsys.readouterr()
+    assert run_render(config) == EXIT_OK  # no notes yet: no index is made
+    assert "earlier captions" not in capsys.readouterr().out
+    assert own.read_text(encoding="utf-8") == "# My notes on this course\n"
 
 
 def test_max_effort_is_refused_on_other_providers(

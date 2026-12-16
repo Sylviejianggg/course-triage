@@ -1095,8 +1095,9 @@ def read_map_marks(
 
 def render_course(
     conn: sqlite3.Connection, config: Config, code: str, course_id: int
-) -> Counter[str]:
-    """Write a course's maps, notes and index; return how many files ended up in each state.
+) -> tuple[Counter[str], list[str]]:
+    """Write a course's maps, notes and index; return how many files ended up in each state,
+    and the files of the course this render left as they were (``left_over``).
 
     The reader's marks on each map are read first and stored as labels, so a render never
     loses them; a map edited only in its Level column is then rewritten with them. With
@@ -1104,6 +1105,7 @@ def render_course(
     """
     folder = config.output_dir / code
     done: Counter[str] = Counter()
+    rendered: set[str] = set()
 
     def write(
         name: str,
@@ -1113,6 +1115,7 @@ def render_course(
         replaceable: Callable[[str], bool] | None = None,
     ) -> None:
         status = write_file(folder / name, lecture, code, kind, body, replaceable)
+        rendered.add(name)
         done[status] += 1
         if status in (Written.EDITED, Written.FOREIGN):
             print(f"  {status} {code}/{name}", file=sys.stderr)
@@ -1153,10 +1156,46 @@ def render_course(
         for lecture, map_body, notes in pages:
             page = lecture_page(lecture, map_body, notes, index=index is not None)
             write_page(folder / "html" / f"{lecture.key}.html", page)
+            rendered.add(f"html/{lecture.key}.html")
         if index is not None:
             write_page(folder / "html" / "index.html", index_page(code, index, config.language))
+            rendered.add("html/index.html")
         done["html"] = len(pages) + (index is not None)
-    return done
+    return done, left_over(conn, config, folder, course_id, rendered)
+
+
+def left_over(
+    conn: sqlite3.Connection, config: Config, folder: Path, course_id: int, rendered: set[str]
+) -> list[str]:
+    """The files of the course's lectures (and its index) on disk that this render did not
+    write: made from earlier captions, as every step works on a lecture's newest ones. They
+    are neither changed nor deleted, only named. A markdown file course-triage did not write
+    (a folder note named index.md) is not one of them; html/ holds only its pages."""
+    names = []
+    for p in lecture_progress(conn, course_id):
+        key = lecture_key(p.week, p.seq)
+        names += [f"{key}-map.md", f"{key}-notes.md"]
+        if config.html:
+            names.append(f"html/{key}.html")
+    names.append("index.md")
+    if config.html:
+        names.append("html/index.html")
+    return [n for n in names if n not in rendered and ours(folder / n)]
+
+
+def ours(path: Path) -> bool:
+    """Whether ``path`` is a file course-triage wrote: any page in html/, or a markdown file
+    with its front matter."""
+    if not path.is_file():
+        return False
+    if path.suffix != ".md":
+        return True
+    try:
+        return split_front_matter(path.read_text(encoding="utf-8"))[0] is not None
+    except UnicodeDecodeError:  # saved in another encoding: not a file we wrote
+        return False
+    except OSError:  # unreadable: only a notice is lost, not the render
+        return False
 
 
 def output_problem(exc: OSError, output_dir: Path) -> str:
@@ -1199,7 +1238,7 @@ def run_render(config: Config) -> int:
     try:
         for course in config.courses:
             course_id = ensure_course(conn, course.code, course.term, course.title)
-            done = render_course(conn, config, course.code, course_id)
+            done, earlier = render_course(conn, config, course.code, course_id)
             if done:
                 print(
                     f"Rendered {course.code} to {config.output_dir / course.code}: "
@@ -1209,6 +1248,11 @@ def run_render(config: Config) -> int:
             if left_out := not_in_the_index(conn, course_id):
                 print(
                     f"{course.code}: not in the index yet: {left_out}. See `course-triage status`."
+                )
+            if earlier:
+                print(
+                    f"{course.code}: these files are from earlier captions and were left as they"
+                    f" were: {', '.join(earlier)}."
                 )
     except OSError as exc:
         finish_run(conn, run_id, RunStatus.FAILED, f"{type(exc).__name__}: {exc}")
