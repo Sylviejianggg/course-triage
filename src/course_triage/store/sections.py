@@ -4,6 +4,7 @@ import sqlite3
 from collections.abc import Sequence
 
 from course_triage.models import DEFAULT_LANGUAGE, Section
+from course_triage.store.failures import clear_failure
 
 
 def add_sections(
@@ -34,6 +35,7 @@ def add_sections(
         "INSERT INTO output_language (transcript_id, language) VALUES (?, ?)",
         (transcript_id, language),
     )
+    clear_failure(conn, transcript_id, "segment")
 
 
 def output_language_of(conn: sqlite3.Connection, transcript_id: int) -> str:

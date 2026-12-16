@@ -6,6 +6,7 @@ from collections.abc import Sequence
 
 from course_triage.models import KeyPoint, MapRow
 from course_triage.store.db import utc_now
+from course_triage.store.failures import clear_failure
 
 
 def add_map(
@@ -66,6 +67,7 @@ def add_map(
             for i, k in enumerate(key_points)
         ],
     )
+    clear_failure(conn, transcript_id, "map")
 
 
 def map_of(

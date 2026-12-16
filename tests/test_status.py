@@ -17,6 +17,7 @@ from course_triage.models import Label, RunStatus
 from course_triage.status import local_time, status
 from course_triage.store import connect, transaction
 from course_triage.store.courses import ensure_course
+from course_triage.store.failures import record_failure
 from course_triage.store.labels import replace_labels
 from course_triage.store.runs import finish_run, start_run
 from course_triage.store.sections import sections_of
@@ -264,3 +265,45 @@ def test_status_help_gives_its_exit_codes(capsys: pytest.CaptureFixture[str]) ->
         main(["status", "--help"])
     help_text = " ".join(capsys.readouterr().out.split())
     assert "Exit code 0" in help_text and "2 if the database cannot be read" in help_text
+
+
+def test_a_lecture_a_step_failed_on_says_why_on_one_short_line(demo_config: Config) -> None:
+    """ADR 0029 decision 2: the step's cell says failed, the reason is listed under the table."""
+    segmented(demo_config)
+    error = "invalid map: no row for §3. The response is in the cassette; " + "x" * 200
+    conn = connect(demo_config.db_path)
+    run_id = start_run(conn, "map")
+    with transaction(conn):
+        record_failure(conn, 2, "map", run_id, error)
+    conn.close()
+    _, lines = show(demo_config)
+    assert row(lines, "w1l1")[2] == "-"
+    assert row(lines, "w1l2")[2:4] == ["failed", "-"]
+    [reason] = [line for line in lines if line.startswith("  w1l2 map failed ")]
+    assert "invalid map: no row for §3." in reason
+    assert reason.endswith("…")
+    assert len(reason.split(": ", 1)[1]) <= 70
+    assert "  waiting: 2 to map" in lines  # the next run tries it again
+
+
+def test_a_lecture_that_failed_to_segment_says_so_in_its_first_cell(demo_config: Config) -> None:
+    assert run_notes(demo_config, {}, mode="replay") == EXIT_OK  # nothing to do yet
+    conn = connect(demo_config.db_path)
+    run_id = start_run(conn, "segment")
+    with transaction(conn):
+        record_failure(conn, 1, "segment", run_id, "segment: no cassette\nfor this request")
+    conn.close()
+    _, lines = show(demo_config)
+    assert row(lines, "w1l1") == ["w1l1", "failed", *["-"] * 6]
+    assert row(lines, "w1l2") == ["w1l2", *["-"] * 7]
+    assert any(
+        line.startswith("  w1l1 segment failed ")
+        and line.endswith(": segment: no cassette for this request")
+        for line in lines
+    )
+
+
+def test_no_reasons_are_listed_when_nothing_failed(demo_config: Config) -> None:
+    mapped(demo_config)
+    _, lines = show(demo_config)
+    assert not any(" failed " in line for line in lines if line.startswith("  w"))

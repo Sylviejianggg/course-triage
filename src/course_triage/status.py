@@ -21,11 +21,13 @@ from course_triage.store.db import (
 )
 from course_triage.store.llm_calls import live_spend
 from course_triage.store.status import (
+    LectureFailure,
     LectureProgress,
     RunRecord,
     course_id_of,
     courses_in_store,
     latest_failure,
+    lecture_failures,
     lecture_progress,
     recent_runs,
 )
@@ -40,15 +42,24 @@ def local_time(utc: str) -> str:
     return moment.astimezone().strftime("%Y-%m-%d %H:%M")
 
 
-def lecture_cells(p: LectureProgress) -> tuple[str, ...]:
-    name = f"w{p.week}l{p.seq}"
+def lecture_name(week: int, seq: int) -> str:
+    return f"w{week}l{seq}"
+
+
+def lecture_cells(p: LectureProgress, failed: frozenset[str] = frozenset()) -> tuple[str, ...]:
+    """``failed``: the steps whose latest try on this lecture failed (ADR 0029 decision 2)."""
+    name = lecture_name(p.week, p.seq)
+
+    def cell(done: bool, step: str) -> str:
+        return "yes" if done else "failed" if step in failed else "-"
+
     if not p.sections:
-        return (name, *["-"] * (len(HEADER) - 1))
+        return (name, cell(False, "segment"), *["-"] * (len(HEADER) - 2))
     return (
         name,
         str(p.sections),
-        "yes" if p.mapped else "-",
-        "yes" if p.noted else "-",
+        cell(p.mapped, "map"),
+        cell(p.noted, "notes"),
         p.language or "-",
         str(p.corrected),
         str(p.examined),
@@ -62,6 +73,12 @@ def table(rows: list[tuple[str, ...]]) -> list[str]:
         "  ".join(cell.ljust(w) for cell, w in zip(row, widths, strict=True)).rstrip()
         for row in rows
     ]
+
+
+def one_line(error: str) -> str:
+    """One line of at most ERROR_WIDTH, cut where it gets longer."""
+    error = " ".join(error.split())
+    return error if len(error) <= ERROR_WIDTH else error[: ERROR_WIDTH - 1] + "…"
 
 
 def short_error(error: str) -> str:
@@ -80,7 +97,7 @@ def short_error(error: str) -> str:
         shown.append(item)
     if len(items) > 1 and shown:
         return f"{prefix}{', '.join(shown)}, …(+{len(items) - len(shown)} more)"
-    return error[: ERROR_WIDTH - 1] + "…"
+    return one_line(error)
 
 
 def run_line(run: RunRecord) -> str:
@@ -90,6 +107,12 @@ def run_line(run: RunRecord) -> str:
         error = run.error.removeprefix(f"{run.status}: ")
         line += ": " + short_error(error)
     return line
+
+
+def failure_line(f: LectureFailure) -> str:
+    """Why a lecture's step last failed, on one line."""
+    name = lecture_name(f.week, f.seq)
+    return f"{name} {f.step} failed {local_time(f.failed_at)}: {one_line(f.error)}"
 
 
 def waiting(lectures: list[LectureProgress]) -> dict[str, int]:
@@ -117,8 +140,15 @@ def show_status(
             out(f"{course.code} {course.term}: no lectures imported yet")
             continue
         out(f"{course.code} {course.term}: {len(lectures)} lecture(s)")
-        for line in table([HEADER, *map(lecture_cells, lectures)]):
+        failures = lecture_failures(conn, course_id) if course_id is not None else []
+        failed: dict[tuple[int, int], set[str]] = {}
+        for f in failures:
+            failed.setdefault((f.week, f.seq), set()).add(f.step)
+        cells = [lecture_cells(p, frozenset(failed.get((p.week, p.seq), ()))) for p in lectures]
+        for line in table([HEADER, *cells]):
             out(f"  {line}")
+        for f in failures:
+            out(f"  {failure_line(f)}")
         steps = waiting(lectures)
         if steps:
             any_waiting = True

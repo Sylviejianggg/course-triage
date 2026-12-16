@@ -33,7 +33,13 @@ COMPATIBLE_TIMEOUT_S = 1800.0
 
 
 class LlmError(Exception):
-    pass
+    """``kept``: what ``status`` may show for it instead of the message (ADR 0029 decision 2),
+    when the message has words the program did not write: a service's own, which can quote the
+    request. None: the message is the program's own."""
+
+    def __init__(self, *args: object, kept: str | None = None) -> None:
+        super().__init__(*args)
+        self.kept = kept
 
 
 class CassetteMissing(LlmError):
@@ -165,10 +171,12 @@ class LlmClient:
             # Its reply was paid for and could not be used (cut off, refused, not valid). Sent
             # again it would most likely fail again, paid every scheduled run: whether to pay
             # again is the user's call (ADR 0025 decision 3).
+            reason = _read_marker(failed)
             raise LlmError(
                 f"{request.purpose}: this request was paid for once and its reply could not "
-                f"be used ({_read_marker(failed)}); not sent again: run with mode 'record' to "
-                "pay for another try"
+                f"be used ({reason}); not sent again: run with mode 'record' to "
+                "pay for another try",
+                kept=f"held back ({reason}); --mode record pays again",
             )
         return self._live(request, params, request_hash, path)
 
@@ -289,7 +297,7 @@ class LlmClient:
                     f"{said} (out of credit: add credit to your Anthropic account, then run again)"
                 ) from exc
             # e.g. 429 after the SDK's retries, 5xx
-            raise LlmError(said) from exc
+            raise LlmError(said, kept=f"{request.purpose}: API error {exc.status_code}") from exc
         except anthropic.APIConnectionError as exc:
             raise LlmError(f"{request.purpose}: could not reach the API: {exc}") from exc
 
@@ -330,11 +338,12 @@ class LlmClient:
             said = compatible.refused(
                 request.purpose, endpoint, exc.status_code, exc.body, exc.message
             )
+            kept = f"{request.purpose}: {endpoint.provider} API error {exc.status_code}"
             if compatible.content_check(exc.status_code, exc.body):
-                raise LlmRefused(said) from exc
+                raise LlmRefused(said, kept=kept) from exc
             if compatible.out_of_credit(exc.status_code, exc.body):
                 raise LlmOutOfCredit(said) from exc
-            raise LlmError(said) from exc
+            raise LlmError(said, kept=kept) from exc
         except openai.APIConnectionError as exc:
             raise LlmError(
                 f"{request.purpose}: could not reach {endpoint.base_url}: {exc}"
@@ -364,7 +373,7 @@ class LlmClient:
             failure = (
                 LlmOutOfCredit(said)
                 if isinstance(code, int) and compatible.out_of_credit(code, reply.error)
-                else LlmError(said)
+                else LlmError(said, kept=f"{purpose}: {endpoint.provider} reported an error")
             )
         elif tokens is None:
             failure = LlmError(

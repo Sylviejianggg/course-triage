@@ -6,6 +6,8 @@ Counts and states only: no titles, summaries or other course content.
 import sqlite3
 from dataclasses import dataclass
 
+from course_triage.store.failures import STEPS
+
 
 @dataclass(frozen=True)
 class LectureProgress:
@@ -26,6 +28,15 @@ class RunRecord:
     started_at: str
     status: str
     error: str | None
+
+
+@dataclass(frozen=True)
+class LectureFailure:
+    week: int
+    seq: int
+    step: str
+    error: str  # the program's own message, never a model reply or transcript text
+    failed_at: str
 
 
 def course_id_of(conn: sqlite3.Connection, code: str, term: str) -> int | None:
@@ -80,6 +91,28 @@ def lecture_progress(conn: sqlite3.Connection, course_id: int) -> list[LecturePr
         )
         for row in rows
     ]
+
+
+def lecture_failures(conn: sqlite3.Connection, course_id: int) -> list[LectureFailure]:
+    """Why each lecture's step last failed, for its newest transcript (ADR 0029 decision 2).
+    In lecture order, then in the order the steps run."""
+    rows = conn.execute(
+        """
+        SELECT l.week, l.seq, f.step, f.error, f.failed_at
+        FROM lecture AS l
+        JOIN lecture_failure AS f ON f.transcript_id = (
+            SELECT id FROM transcript
+            WHERE lecture_id = l.id
+            ORDER BY imported_at DESC, id DESC
+            LIMIT 1
+        )
+        WHERE l.course_id = ?
+        ORDER BY l.week, l.seq
+        """,
+        (course_id,),
+    ).fetchall()
+    failures = [LectureFailure(**dict(row)) for row in rows]
+    return sorted(failures, key=lambda f: (f.week, f.seq, STEPS.index(f.step)))
 
 
 def recent_runs(conn: sqlite3.Connection, limit: int) -> list[RunRecord]:

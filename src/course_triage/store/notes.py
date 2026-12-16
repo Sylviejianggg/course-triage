@@ -6,6 +6,7 @@ from collections.abc import Sequence
 
 from course_triage.models import KnowledgePoint, LogisticsNote
 from course_triage.store.db import utc_now
+from course_triage.store.failures import clear_failure
 
 
 def add_notes(
@@ -58,6 +59,7 @@ def add_notes(
             for i, p in enumerate(points)
         ],
     )
+    clear_failure(conn, transcript_id, "notes")
 
 
 def notes_of(

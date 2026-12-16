@@ -16,9 +16,16 @@ def table_names(conn: sqlite3.Connection) -> set[str]:
 
 def test_connect_applies_all_migrations(conn: sqlite3.Connection) -> None:
     assert schema_version(conn) == len(load_migrations())
-    assert {"course", "lecture", "transcript", "segment", "ed_thread", "ed_post", "run"} <= (
-        table_names(conn)
-    )
+    assert {
+        "course",
+        "lecture",
+        "transcript",
+        "segment",
+        "ed_thread",
+        "ed_post",
+        "run",
+        "lecture_failure",
+    } <= table_names(conn)
 
 
 def test_reconnecting_is_a_no_op(db_path: Path) -> None:
@@ -150,3 +157,53 @@ def test_calls_recorded_before_010_went_to_claude(
     assert conn.execute("SELECT provider FROM llm_call").fetchone()[0] == "anthropic"
     with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
         conn.execute("UPDATE llm_call SET provider = ''")
+
+
+def test_lecture_failure_is_added_to_a_database_with_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Migration 011 only adds a table (ADR 0029): what is there stays, the new table is empty."""
+    real = load_migrations()
+    monkeypatch.setattr(db_module, "load_migrations", lambda: real[:10])
+    conn = connect(tmp_path / "v10.db")
+    conn.executescript(
+        f"""
+        INSERT INTO course (code, term) VALUES ('DEMO1000', 'T1');
+        INSERT INTO lecture (course_id, week, seq) VALUES (1, 1, 1);
+        INSERT INTO transcript (lecture_id, source, format, content_hash, imported_at)
+            VALUES (1, 'folder_import', 'vtt', '{HASH_A}', 'now');
+        INSERT INTO segment (transcript_id, idx, start_ms, end_ms, text) VALUES (1, 0, 0, 10, 'x');
+        INSERT INTO section (transcript_id, n, start_ms, end_ms, kind, title)
+            VALUES (1, 1, 0, 10, 'content', 'One');
+        INSERT INTO run (command, started_at, finished_at, status, error)
+            VALUES ('segment', 'then', 'later', 'failed', 'failed: DEMO1000 w1l1');
+        """
+    )
+    before = {t: conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in table_names(conn)}
+    assert "lecture_failure" not in before
+
+    monkeypatch.setattr(db_module, "load_migrations", lambda: real)
+    assert migrate(conn) == len(real)
+    after = {t: conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in table_names(conn)}
+    assert after == before | {"lecture_failure": 0}
+    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+
+    conn.execute(
+        "INSERT INTO lecture_failure (transcript_id, step, run_id, error, failed_at)"
+        " VALUES (1, 'map', 1, 'invalid map', '2026-12-16T00:00:00Z')"
+    )
+    with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+        conn.execute(
+            "INSERT INTO lecture_failure (transcript_id, step, run_id, error, failed_at)"
+            " VALUES (2, 'map', 1, 'x', '2026-12-16T00:00:00Z')"
+        )
+    with pytest.raises(sqlite3.IntegrityError, match="cannot store"):
+        conn.execute(
+            "INSERT INTO lecture_failure (transcript_id, step, run_id, error, failed_at)"
+            " VALUES (1, 'notes', 'one', 'x', '2026-12-16T00:00:00Z')"
+        )
+    conn.execute("DELETE FROM run")  # the reason stays; only the run it came from is gone
+    assert conn.execute("SELECT run_id, error FROM lecture_failure").fetchone()[:] == (
+        None,
+        "invalid map",
+    )

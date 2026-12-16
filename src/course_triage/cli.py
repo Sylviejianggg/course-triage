@@ -168,6 +168,7 @@ from course_triage.store.db import (
     damaged,
     damaged_text,
 )
+from course_triage.store.failures import record_failure
 from course_triage.store.labels import labels_of, replace_labels
 from course_triage.store.llm_calls import answerers, run_spend
 from course_triage.store.maps import map_of, mapped_lectures, unmapped_transcripts
@@ -448,6 +449,15 @@ def notes_one(
     )
 
 
+def failure_text(exc: Exception) -> str:
+    """What ``status`` shows for a lecture that failed (ADR 0029 decision 2): only the
+    program's own words. An unexpected error's message can quote anything, course content
+    too, so only its type is kept; an LLM error keeps what it says may be kept."""
+    if isinstance(exc, LlmError):
+        return exc.kept or str(exc) or type(exc).__name__
+    return f"unexpected error ({type(exc).__name__})"
+
+
 def run_lectures(
     conn: sqlite3.Connection,
     config: Config,
@@ -457,14 +467,18 @@ def run_lectures(
     effort: Effort | None,
     pending: Pending,
     step: LectureStep,
+    *,
+    command: str,
+    run_id: int,
 ) -> list[str]:
     """Run ``step`` on every lecture ``pending`` lists; return the lectures that failed.
 
     One lecture failing (an invalid response, a missing cassette, or an unexpected error such
-    as a bug) does not stop the others. Running out of budget or of credit, or a rejected API
-    key, does: the next lecture would fail the same way. So does an error of the database or
-    the disk: a reply paid for but not recorded is not counted against the budget, and the
-    next lecture would pay again.
+    as a bug) does not stop the others; why it failed is kept for ``status``, one transaction
+    per lecture, unless its result was stored before the error. Running out of budget or of
+    credit, or a rejected API key, does stop them: the next lecture would fail the same way.
+    So does an error of the database or the disk, writing that reason too: a reply paid for
+    but not recorded is not counted against the budget, and the next lecture would pay again.
     """
     failures = []
     for course in config.courses:
@@ -480,13 +494,19 @@ def run_lectures(
                 raise
             except (sqlite3.Error, StoreError, OSError):
                 raise
-            except LlmError as exc:
-                failures.append(label)
-                print(f"{label}: {exc}", file=sys.stderr)
-                continue
             except Exception as exc:  # each lecture is its own transaction: nothing half-written
                 failures.append(label)
-                print(f"{label}: unexpected error ({type(exc).__name__}: {exc})", file=sys.stderr)
+                if isinstance(exc, LlmError):
+                    print(f"{label}: {exc}", file=sys.stderr)
+                else:
+                    print(
+                        f"{label}: unexpected error ({type(exc).__name__}: {exc})", file=sys.stderr
+                    )
+                # An error after the step's own write (its summary) leaves the result stored and
+                # the lecture is not tried again: a failure kept for it would never go.
+                if any(t == transcript_id for t, _, _ in pending(conn, course_id)):
+                    with transaction(conn):
+                        record_failure(conn, transcript_id, command, run_id, failure_text(exc))
                 continue
             print(f"{label}: {summary}")
     return failures
@@ -568,7 +588,9 @@ def run_llm_command(
     )
     status, error, code = RunStatus.SUCCEEDED, None, EXIT_OK
     try:
-        failures = run_lectures(conn, config, rules, llm, model, effort, pending, step)
+        failures = run_lectures(
+            conn, config, rules, llm, model, effort, pending, step, command=command, run_id=run_id
+        )
         if failures:
             status, error, code = RunStatus.FAILED, "failed: " + ", ".join(failures), EXIT_FAILED
     except BudgetExceeded as exc:
@@ -1006,7 +1028,16 @@ def run_subscription_replay(
     client = SubscriptionClient(conn, cassette_dir=config.cassette_dir, run_id=run_id)
     try:
         failures = run_lectures(
-            conn, config, rules, client, SUBSCRIPTION_MODEL, None, pending, step
+            conn,
+            config,
+            rules,
+            client,
+            SUBSCRIPTION_MODEL,
+            None,
+            pending,
+            step,
+            command=command,
+            run_id=run_id,
         )
     except BaseException:
         finish_run(conn, run_id, RunStatus.FAILED, "unexpected error")
