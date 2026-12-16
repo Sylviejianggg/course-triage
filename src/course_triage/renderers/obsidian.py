@@ -12,6 +12,7 @@ place that touches the disk.
 
 import hashlib
 import re
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -221,12 +222,38 @@ def _anchor(heading: str, links: str) -> str:
     return obsidian_anchor(heading) if links == "obsidian" else github_slug(heading)
 
 
+def _topic_headings(points: Sequence[KnowledgePoint]) -> list[str]:
+    """The heading of each point's topic in the notes file: topics are numbered from 1."""
+    headings = []
+    topic = None
+    number = 0
+    for p in points:
+        if p.topic != topic:
+            topic, number = p.topic, number + 1
+        headings.append(f"{number}. {topic}")
+    return headings
+
+
+def _obsidian_anchors(points: Sequence[KnowledgePoint], strings: Strings) -> list[str]:
+    """Obsidian opens the first heading with a link's text, so a title the notes file has more
+    than once is reached through its topic's heading, "2. Topic#Title" (tried in Obsidian
+    2026-12-15); only through a topic heading said once, as Obsidian looks under the first."""
+    topics = _topic_headings(points)
+    headings = [strings.notes_logistics, *dict.fromkeys(topics), *(p.title for p in points)]
+    said = Counter(h.strip() for h in headings)
+    anchors = []
+    for p, topic in zip(points, topics, strict=True):
+        through = said[p.title.strip()] > 1 and said[topic.strip()] == 1
+        anchors.append((f"{obsidian_anchor(topic)}#" if through else "") + obsidian_anchor(p.title))
+    return anchors
+
+
 def _point_anchors(
     points: Sequence[KnowledgePoint], strings: Strings, links: str = "github"
 ) -> list[str]:
     """The anchor of each point's heading in the notes file, in the order rendered."""
     if links == "obsidian":
-        return [obsidian_anchor(p.title) for p in points]
+        return _obsidian_anchors(points, strings)
     slugs = Slugs()
     slugs(strings.notes_logistics)
     anchors = []
@@ -339,12 +366,11 @@ def render_notes(
         unverified += [S.unverified_logistics.format(n=n.section, problem=p) for p in n.problems]
     for s in graded:
         out.append(S.graded_note.format(title=S.graded_title, time=clock(s.start_ms), n=s.n))
-    topic = None
-    number = 0
-    for p in points:
-        if p.topic != topic:
-            topic, number = p.topic, number + 1
-            out += ["", f"## {number}. {topic}"]
+    heading = None
+    for p, topic in zip(points, _topic_headings(points), strict=True):
+        if topic != heading:
+            heading = topic
+            out += ["", f"## {topic}"]
         span = section_span(p.first_section, p.last_section)
         meta = [span, LEVEL_MARK[level_of(p, rows)]]
         if p.slides:

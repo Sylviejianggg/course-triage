@@ -1170,7 +1170,9 @@ def render_course(
             write_page(folder / "html" / f"{lecture.key}.html", page)
             rendered.add(f"html/{lecture.key}.html")
         if index is not None:
-            write_page(folder / "html" / "index.html", index_page(code, index, config.language))
+            notes_by_key = {lecture.key: notes for lecture, _, notes in pages if notes is not None}
+            page = index_page(code, index, config.language, notes_by_key)
+            write_page(folder / "html" / "index.html", page)
             rendered.add("html/index.html")
         done["html"] = len(pages) + (index is not None)
     return done, left_over(conn, config, folder, course_id, rendered)

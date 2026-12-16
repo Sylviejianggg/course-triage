@@ -10,6 +10,7 @@ nothing fetched. They are rewritten on every render; the reader's marks live in 
 
 import html
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -48,13 +49,18 @@ a{color:inherit;text-decoration:none}
 }"""
 
 
-def page_href(href: str, here: str) -> str:
+# The id of a heading by the Obsidian link through its parent: (parent's text, its text).
+Nested = Mapping[tuple[str, str], str]
+
+
+def page_href(href: str, here: str, nested: Mapping[str, Nested] | None = None) -> str:
     """Where a markdown link points among the pages; ``here`` is the key of this page.
 
     markdown-it percent-encodes the link, but a heading's id keeps its characters (a Chinese
     title, ADR 0023), so the anchor is decoded first. It is then made a GitHub anchor: an
     Obsidian link names the heading's text (ADR 0024), and a GitHub anchor stays as it is.
-    A repeated heading's Obsidian link reaches the first one, as in Obsidian.
+    A repeated heading's Obsidian link reaches the first one, as in Obsidian, unless it names
+    a parent heading (``2.%20Topic#Title``): then ``nested``, by markdown file, says which.
     """
     if href == "index.md":
         return "index.html"
@@ -62,8 +68,37 @@ def page_href(href: str, here: str) -> str:
     if match is None:
         return href
     key, part, anchor = match.groups()
-    target = f"{part}-{github_slug(unquote(anchor))}" if anchor else part
+    target = part
+    if anchor:
+        *parents, name = (unquote(a) for a in anchor.split("#"))
+        file = (nested or {}).get(f"{key}-{part}.md", {})
+        found = file.get((parents[-1], name)) if parents else None
+        target = found or f"{part}-{github_slug(name)}"
     return f"#{target}" if key == here else f"{key}.html#{target}"
+
+
+def _heading_ids(tokens: list[Token], part: str) -> list[tuple[int, str, str]]:
+    """(level, text, id) of each heading: GitHub anchors, prefixed with ``part``."""
+    slugs = Slugs()
+    return [
+        (int(t.tag[1]), tokens[i + 1].content, f"{part}-{slugs(tokens[i + 1].content)}")
+        for i, t in enumerate(tokens)
+        if t.type == "heading_open"
+    ]
+
+
+def nested_ids(markdown: str, part: str) -> Nested:
+    """Where an Obsidian link through a parent heading lands in ``markdown``'s HTML: the first
+    heading with the text among those under the parent."""
+    ids: dict[tuple[str, str], str] = {}
+    parents: list[tuple[int, str]] = []
+    for level, text, id_ in _heading_ids(_MD.parse(markdown), part):
+        while parents and parents[-1][0] >= level:
+            parents.pop()
+        for _, parent in parents:
+            ids.setdefault((parent.strip(), text.strip()), id_)
+        parents.append((level, text))
+    return ids
 
 
 def _callout(inline: Token) -> bool:
@@ -79,20 +114,23 @@ def _callout(inline: Token) -> bool:
     return True
 
 
-def fragment(markdown: str, part: str, here: str) -> str:
-    """One rendered markdown file as HTML, its anchors prefixed with ``part``."""
+def fragment(
+    markdown: str, part: str, here: str, nested: Mapping[str, Nested] | None = None
+) -> str:
+    """One rendered markdown file as HTML, its anchors prefixed with ``part``; ``nested``: the
+    files its links go into, as ``page_href`` takes them."""
     tokens = _MD.parse(markdown)
-    slugs = Slugs()
+    ids = iter(_heading_ids(tokens, part))
     for i, t in enumerate(tokens):
         if t.type == "heading_open":
-            t.attrSet("id", f"{part}-{slugs(tokens[i + 1].content)}")
+            t.attrSet("id", next(ids)[2])
         elif t.type == "blockquote_open" and tokens[i + 1].type == "paragraph_open":
             if _callout(tokens[i + 2]):
                 t.attrSet("class", "note")
         elif t.type == "inline":
             for c in t.children or []:
                 if c.type == "link_open":
-                    c.attrSet("href", page_href(str(c.attrGet("href")), here))
+                    c.attrSet("href", page_href(str(c.attrGet("href")), here, nested))
     return str(_MD.renderer.render(tokens, _MD.options, {}))
 
 
@@ -120,16 +158,24 @@ def lecture_page(lecture: Lecture, map_md: str, notes_md: str | None, index: boo
     """The map and, once written, the notes of one lecture; ``index``: the course has one."""
     S = lecture.strings
     nav = f'<nav><a href="index.html">{html.escape(S.index_link)}</a></nav>\n' if index else ""
-    body = f'<section id="map">\n{fragment(map_md, "map", lecture.key)}</section>\n'
+    nested = {} if notes_md is None else {f"{lecture.key}-notes.md": nested_ids(notes_md, "notes")}
+    body = f'<section id="map">\n{fragment(map_md, "map", lecture.key, nested)}</section>\n'
     if notes_md is not None:
         body += f'<section id="notes">\n{fragment(notes_md, "notes", lecture.key)}</section>\n'
     return _page(S, lecture.heading, nav, body)
 
 
-def index_page(course: str, index_md: str, language: str = DEFAULT_LANGUAGE) -> str:
+def index_page(
+    course: str,
+    index_md: str,
+    language: str = DEFAULT_LANGUAGE,
+    notes: Mapping[str, str] | None = None,
+) -> str:
+    """``notes``: the notes markdown by lecture key, for links through a parent heading."""
     S = strings_for(language)
     title = S.index_title.format(course=course)
-    return _page(S, title, "", fragment(index_md, "index", "index"))
+    nested = {f"{key}-notes.md": nested_ids(md, "notes") for key, md in (notes or {}).items()}
+    return _page(S, title, "", fragment(index_md, "index", "index", nested))
 
 
 def write_page(path: Path, text: str) -> None:

@@ -8,6 +8,8 @@ import pytest
 from course_triage.cli import EXIT_OK, run_all, run_render
 from course_triage.config import Config, Course
 from course_triage.demo.build import cassette_dir, write_inbox
+from course_triage.renderers.obsidian import github_slug
+from course_triage.store.db import connect
 from tests.renderers.test_html import Anchors
 from tests.renderers.test_obsidian import links_into
 from tests.renderers.test_obsidian_links import lands
@@ -63,3 +65,28 @@ def test_every_html_link_lands_in_either_style(config: Config, links: str) -> No
                 assert anchor in pages[target].ids, f"{name}: {href}"
                 checked += 1
     assert checked > 20
+
+
+def test_html_index_reaches_a_repeated_title(config: Config) -> None:
+    """A title w1l2's notes have twice: the index page lands on the second one too."""
+    conn = connect(config.db_path)
+    (tid,) = conn.execute(
+        "SELECT t.id FROM transcript t JOIN lecture l ON l.id = t.lecture_id WHERE l.seq = 2"
+    ).fetchone()
+    titles = [
+        t
+        for (t,) in conn.execute(
+            "SELECT title FROM knowledge_point WHERE transcript_id = ? ORDER BY idx", (tid,)
+        )
+    ]
+    conn.execute(
+        "UPDATE knowledge_point SET topic = 'More' WHERE transcript_id = ? AND idx >= 2", (tid,)
+    )
+    conn.execute(
+        "UPDATE knowledge_point SET title = ? WHERE transcript_id = ? AND idx = 3", (titles[0], tid)
+    )
+    conn.commit()
+    conn.close()
+    assert run_render(replace(config, links="obsidian")) == EXIT_OK
+    index = Anchors(text(config, "html/index.html"))
+    assert f"w1l2.html#notes-{github_slug(titles[0])}-1" in index.hrefs
