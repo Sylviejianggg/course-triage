@@ -18,6 +18,7 @@ from course_triage.evals.checks import (
 from course_triage.models import (
     KeyPoint,
     KnowledgePoint,
+    LogisticsNote,
     MapRow,
     Material,
     Section,
@@ -44,6 +45,7 @@ class Run:
     rows: list[MapRow]
     key_points: list[KeyPoint]
     points: list[KnowledgePoint]
+    logistics: list[LogisticsNote]
     slides: list[Material]
     map_text: str | None
     notes_text: str | None
@@ -57,6 +59,7 @@ class Run:
             r.rows,
             r.key_points,
             r.points,
+            r.logistics,
             r.slides,
             r.map_text,
             r.notes_text,
@@ -81,6 +84,7 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> Run:
         sections_of(conn, transcript_id),
         *mapped,
         notes[1],
+        notes[0],
         lecture_slides(conn, course_id, 1, 2),
         (folder / "w1l2-map.md").read_text(encoding="utf-8"),
         (folder / "w1l2-notes.md").read_text(encoding="utf-8"),
@@ -221,6 +225,14 @@ def test_unverified_evidence_and_references_are_counted(run: Run) -> None:
 def test_sections_without_notes(run: Run) -> None:
     c = run.check(points=[p for p in run.points if not p.first_section <= 4 <= p.last_section])
     assert (c.content_covered, c.red_covered) == ((3, 4), (3, 4))
+
+
+def test_a_red_logistics_section_counts_as_noted_by_its_logistics_line(run: Run) -> None:
+    # §8 is logistics, yellow on the map, with one line in the notes' logistics
+    assert [n.section for n in run.logistics] == [8]
+    rows = [replace(r, level="red") if r.section == 8 else r for r in run.rows]
+    assert run.check(rows=rows).red_covered == (5, 5)
+    assert run.check(rows=rows, logistics=[]).red_covered == (4, 5)
 
 
 def test_nb_box_left_out_of_easy_to_forget(run: Run) -> None:

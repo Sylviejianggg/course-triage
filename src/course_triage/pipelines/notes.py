@@ -378,14 +378,25 @@ def level_of(point: KnowledgePoint, rows: Sequence[MapRow]) -> str:
 
 
 def coverage_gaps(
-    sections: Sequence[Section], rows: Sequence[MapRow], points: Sequence[KnowledgePoint]
+    sections: Sequence[Section],
+    rows: Sequence[MapRow],
+    points: Sequence[KnowledgePoint],
+    logistics: Sequence[LogisticsNote],
 ) -> tuple[list[int], list[int]]:
-    """(content § with no point, red § with no point): what "write it all" missed."""
+    """(content § with no point, red § with no notes): what "write it all" missed.
+
+    A logistics § is written up as logistics lines, not points: a red one with a line from it
+    has notes. A content § needs a point, whatever logistics were said in it. A line or point
+    with problems still counts: it is in the notes, marked ⚠️ and listed as unverified."""
     covered = {n for p in points for n in range(p.first_section, p.last_section + 1)}
     content = [s.n for s in sections if s.kind == "content" and s.n not in covered]
+    kind = {s.n: s.kind for s in sections}
+    # With no point there is no notes file to show the lines in (render writes none).
+    lines = logistics if points else ()
+    noted = covered | {n.section for n in lines if kind.get(n.section) == "logistics"}
     red = {r.section for r in rows if r.level == "red"}
     graded = {s.n for s in sections if s.kind == "graded"}
-    return content, sorted(n for n in red - graded if n not in covered)
+    return content, sorted(n for n in red - graded if n not in noted)
 
 
 def notes_transcript(

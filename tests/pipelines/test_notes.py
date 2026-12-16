@@ -180,15 +180,56 @@ def test_notes_covering_the_answer_key_pass_every_check(key: str) -> None:
     logistics, points = to_notes(reference(key, inp), inp)
     assert [p.problems for p in points] == [()] * len(points)
     assert [n.problems for n in logistics] == [()] * len(logistics)
-    assert coverage_gaps(inp.sections, map_rows(key, inp), points) == ([], [])
+    assert coverage_gaps(inp.sections, map_rows(key, inp), points, logistics) == ([], [])
 
 
 def test_coverage_gaps_name_what_is_missing() -> None:
     inp = full_input("w1l1")
     out = reference("w1l1", inp)
-    _, points = to_notes(out.model_copy(update={"topics": out.topics[2:]}), inp)
+    logistics, points = to_notes(out.model_copy(update={"topics": out.topics[2:]}), inp)
     # §4 and §5 had the first two points; §4 is red on the map
-    assert coverage_gaps(inp.sections, map_rows("w1l1", inp), points) == ([4, 5], [4])
+    assert coverage_gaps(inp.sections, map_rows("w1l1", inp), points, logistics) == ([4, 5], [4])
+
+
+def red(rows: list[MapRow], *sections: int) -> list[MapRow]:
+    return [replace(r, level="red") if r.section in sections else r for r in rows]
+
+
+def test_a_red_logistics_section_has_notes_when_a_logistics_line_is_from_it() -> None:
+    inp = full_input("w1l1")
+    logistics, points = to_notes(reference("w1l1", inp), inp)
+    rows = red(map_rows("w1l1", inp), 3)  # §3 is logistics, yellow on the map
+    assert [n.section for n in logistics] == [2, 3]
+    assert coverage_gaps(inp.sections, rows, points, logistics) == ([], [])
+    # without the line from §3, the red §3 has no notes
+    assert coverage_gaps(inp.sections, rows, points, logistics[:1]) == ([], [3])
+    # a line with a problem is still in the notes (with ⚠️), as a point with one is
+    flagged = [logistics[0], replace(logistics[1], problems=("meta: x",))]
+    assert coverage_gaps(inp.sections, rows, points, flagged) == ([], [])
+
+
+def test_logistics_lines_are_no_notes_when_no_notes_file_is_written() -> None:
+    # Render writes a notes file only for points: with none, the lines are shown nowhere.
+    inp = full_input("w1l1")
+    logistics, _ = to_notes(reference("w1l1", inp), inp)
+    rows = red(map_rows("w1l1", inp), 3)
+    assert coverage_gaps(inp.sections, rows, [], logistics)[1] == [3, 4, 6, 7, 9]
+
+
+def test_a_logistics_line_does_not_cover_a_content_section() -> None:
+    # A content § needs a knowledge point; what was said about the course there is not one.
+    inp = full_input("w1l1")
+    out = reference("w1l1", inp)
+    logistics, points = to_notes(out.model_copy(update={"topics": out.topics[1:]}), inp)
+    aside = [*logistics, replace(logistics[0], section=4)]
+    assert coverage_gaps(inp.sections, map_rows("w1l1", inp), points, aside) == ([4], [4])
+
+
+def test_a_red_chatter_section_without_a_point_has_no_notes() -> None:
+    inp = full_input("w1l1")
+    logistics, points = to_notes(reference("w1l1", inp), inp)
+    rows = red(map_rows("w1l1", inp), 1)  # §1 is chatter
+    assert coverage_gaps(inp.sections, rows, points, logistics) == ([], [1])
 
 
 def test_a_point_takes_the_highest_level_of_its_sections() -> None:

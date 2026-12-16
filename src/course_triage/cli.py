@@ -434,14 +434,20 @@ def notes_one(
     )
     topics = len({p.topic for p in points})
     flagged = sum(bool(p.problems) for p in points) + sum(bool(n.problems) for n in logistics)
-    content, red = coverage_gaps(inp.sections, rows, points)
+    content, red = coverage_gaps(inp.sections, rows, points, logistics)
+    # A red content § with no point is among the content ones; any other red § is said
+    # apart, so this line counts what the layer-1 check does (red § in the notes).
+    red_content = [n for n in red if n in content]
+    red_other = [n for n in red if n not in content]
     gaps = (
         "every content § covered"
         if not content
         else "no point for content "
         + ", ".join(f"§{n}" for n in content)
-        + (" (red: " + ", ".join(f"§{n}" for n in red) + ")" if red else "")
+        + (" (red: " + ", ".join(f"§{n}" for n in red_content) + ")" if red_content else "")
     )
+    if red_other:
+        gaps += ", no notes for red " + ", ".join(f"§{n}" for n in red_other)
     # The point is fine, the reply was not: that is for the user, not a ⚠️ in the notes.
     noun = "knowledge point" if repeats == 1 else "knowledge points"
     repeated = f", {repeats} {noun} given more than once, shown once" if repeats else ""

@@ -162,6 +162,16 @@ def test_notes_covering_every_section_say_nothing_more() -> None:
     assert "No notes for" not in render_notes(lecture, inp.sections, rows, logistics, points)
 
 
+def test_a_red_logistics_section_with_a_logistics_line_has_notes() -> None:
+    # §3 is logistics: its notes are the logistics lines from it, not points.
+    lecture, inp, rows, _, logistics, points = demo("w1l1")
+    rows[2] = replace(rows[2], level="red")
+    assert "No notes for" not in render_notes(lecture, inp.sections, rows, logistics, points)
+    elsewhere = [n for n in logistics if n.section != 3]
+    md = render_notes(lecture, inp.sections, rows, elsewhere, points)
+    assert "No notes for these sections: §3 (🔴 §3). Watch" in md
+
+
 def test_the_notes_page() -> None:
     lecture, inp, rows, _, logistics, points = demo("w1l2")
     md = render_notes(lecture, inp.sections, rows, logistics, points)

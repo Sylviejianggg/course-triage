@@ -21,6 +21,7 @@ from course_triage.models import (
     KeyPoint,
     KnowledgePoint,
     Label,
+    LogisticsNote,
     MapRow,
     Material,
     Section,
@@ -225,6 +226,7 @@ def check_lecture(
     rows: Sequence[MapRow],
     key_points: Sequence[KeyPoint],
     points: Sequence[KnowledgePoint],
+    logistics: Sequence[LogisticsNote],
     slides: Sequence[Material],
     map_text: str | None,
     notes_text: str | None,
@@ -243,7 +245,7 @@ def check_lecture(
         failures += notes_file_failures(notes_text, sections, points, lecture.strings)
 
     cited = [r for r in rows if r.evidence_quote is not None]  # all but graded rows
-    content, red = coverage_gaps(sections, rows, points)
+    content, red = coverage_gaps(sections, rows, points, logistics)
     n_content = sum(s.kind == "content" for s in sections)
     graded = {s.n for s in sections if s.kind == "graded"}
     n_red = sum(r.level == "red" and r.section not in graded for r in rows)
@@ -277,7 +279,7 @@ def check_course(
         lecture = Lecture(code, week, seq, title, output_language_of(conn, transcript_id))
         mapped = map_of(conn, transcript_id)
         assert mapped is not None
-        _, points = notes_of(conn, transcript_id) or ([], [])
+        logistics, points = notes_of(conn, transcript_id) or ([], [])
         files: dict[str, str | None] = {}
         unreadable = []
         for kind in ("map", "notes"):
@@ -293,6 +295,7 @@ def check_course(
             sections_of(conn, transcript_id),
             *mapped,
             points,
+            logistics,
             lecture_slides(conn, course_id, week, seq),
             files["map"],
             files["notes"],

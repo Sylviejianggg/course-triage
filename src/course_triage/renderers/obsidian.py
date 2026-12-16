@@ -400,7 +400,7 @@ def render_notes(
     out += ["", "---", ""]
     # Worked out here, not stored: the red ones follow the map as the reader corrected it, as
     # the levels above do (ADR 0015).
-    content, red = coverage_gaps(sections, rows, points)
+    content, red = coverage_gaps(sections, rows, points, logistics)
     if missing := sorted(set(content) | set(red)):
         listed = section_list(missing, S.list_separator)
         if red:

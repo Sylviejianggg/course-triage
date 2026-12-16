@@ -40,6 +40,7 @@ from course_triage.store import connect, transaction
 from course_triage.store.transcripts import add_transcript
 from tests.llm.fake_anthropic import FakeAnthropic, Reply
 from tests.llm.fake_openai import Completion, FakeOpenAI
+from tests.pipelines.test_map import edit as edit_map
 from tests.pipelines.test_map import full_input
 from tests.pipelines.test_map import reference as reference_map
 from tests.pipelines.test_notes import reference as reference_notes
@@ -606,11 +607,13 @@ def test_effort_reaches_the_request(demo_config: Config) -> None:
 # ------------------------------------------------------------------ notes and index
 
 
-def mapped(config: Config) -> None:
+def mapped(config: Config, red: tuple[int, ...] = ()) -> None:
+    """Map both lectures as the answer key does; the ``red`` § of w1l1 red on the map."""
     segmented(config)
-    replies = [
-        Reply(json.dumps(reference_map(k, full_input(k)).model_dump())) for k in ("w1l1", "w1l2")
-    ]
+    outs = [reference_map(k, full_input(k)) for k in ("w1l1", "w1l2")]
+    for n in red:
+        outs[0] = edit_map(outs[0], n, level="red")
+    replies = [Reply(json.dumps(o.model_dump())) for o in outs]
     assert run_map(config, {}, mode="auto", anthropic_client=FakeAnthropic(replies).client()) == 0
 
 
@@ -650,6 +653,29 @@ def test_notes_that_leave_sections_out_say_so_at_the_end_of_the_file(
     line = "No notes for these sections: §5\u2013§9 (🔴 §6\u2013§7, §9)."
     assert line in (out_dir / "w1l1-notes.md").read_text()
     assert "No notes for" not in (out_dir / "w1l2-notes.md").read_text()
+
+
+@pytest.mark.parametrize(
+    ("red", "said"),
+    [
+        # §3 is logistics, and the notes have a logistics line from it
+        ((3,), "2 logistics, every content § covered, 0 with"),
+        # §1 is chatter: nothing in the notes comes from it
+        ((1, 3), "2 logistics, every content § covered, no notes for red §1, 0 with"),
+    ],
+)
+def test_notes_say_which_red_sections_have_no_notes(
+    demo_config: Config, capsys: pytest.CaptureFixture[str], red: tuple[int, ...], said: str
+) -> None:
+    """Not only red content §: the summary says what the layer-1 check counts."""
+    mapped(demo_config, red)
+    capsys.readouterr()
+    replies = [
+        Reply(json.dumps(reference_notes(k, full_input(k)).model_dump())) for k in ("w1l1", "w1l2")
+    ]
+    fake = FakeAnthropic(replies)
+    assert run_notes(demo_config, {}, mode="auto", anthropic_client=fake.client()) == EXIT_OK
+    assert f"DEMO1000 w1l1: 6 points in 6 topics, {said}" in capsys.readouterr().out
 
 
 def test_notes_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[str]) -> None:
