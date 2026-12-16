@@ -1,10 +1,11 @@
 """Command-line entry point.
 
-Exit codes: 0 ok · 1 failed · 2 configuration error · 3 credentials expired (re-login needed) ·
-4 out of credit with the LLM provider (top up).
+Exit codes: 0 ok · 1 failed (or another run was going: nothing done) · 2 configuration error ·
+3 credentials expired (re-login needed) · 4 out of credit with the LLM provider (top up).
 """
 
 import argparse
+import fcntl
 import json
 import logging
 import shlex
@@ -13,8 +14,8 @@ import sys
 import tempfile
 import textwrap
 from collections import Counter
-from collections.abc import Callable, Sequence
-from contextlib import closing
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
@@ -269,8 +270,8 @@ def sync_course_materials(conn: sqlite3.Connection, config: Config) -> None:
             print(f"  skipped {message}", file=sys.stderr)
 
 
-def open_store(config: Config) -> sqlite3.Connection:
-    """Create data_dir if needed and open the database in it; ``main`` reports a StoreError."""
+def make_data_dir(config: Config) -> None:
+    """Create data_dir if needed; ``main`` reports a StoreError."""
     try:
         config.data_dir.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -278,6 +279,11 @@ def open_store(config: Config) -> sqlite3.Connection:
             f"Cannot create data_dir {config.data_dir} ({exc.strerror}): set data_dir in the"
             " config to a folder you can write to, or move away the file in its place"
         ) from exc
+
+
+def open_store(config: Config) -> sqlite3.Connection:
+    """Create data_dir if needed and open the database in it; ``main`` reports a StoreError."""
+    make_data_dir(config)
     return connect(config.db_path)
 
 
@@ -1448,6 +1454,9 @@ RUN_NOTICES = {
 }
 GRADED_NOTICE = "A new lecture may summarise graded work; see the log."
 DATABASE_NOTICE = "A run stopped: the database needs you; see the log."
+BUSY = "Another run is in progress; nothing done."
+BUSY_NOTICE = "A run was skipped: another run was in progress."
+RUN_LOCK = "run.lock"  # in data_dir
 
 
 def newly_flagged(conn: sqlite3.Connection, transcript_ids: Sequence[int]) -> int:
@@ -1457,6 +1466,41 @@ def newly_flagged(conn: sqlite3.Connection, transcript_ids: Sequence[int]) -> in
         for tid in transcript_ids
         if (sections := sections_of(conn, tid))
     )
+
+
+@contextmanager
+def run_lock(config: Config) -> Iterator[bool]:
+    """Whether this process now holds ``data_dir/run.lock``, without waiting for it.
+
+    A scheduled run and a manual one at the same time would each pay for the same lecture.
+    The lock is flock's: the kernel lets it go when the file is closed or the process ends,
+    killed or not, so it is never left behind. The file stays; only the lock on it matters.
+    """
+    make_data_dir(config)
+    path = config.data_dir / RUN_LOCK
+    file = None
+    held = True
+    try:
+        file = path.open("a")
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:  # another run holds it
+        held = False
+    except OSError as exc:  # a folder with no flock (some network ones): as before the lock
+        print(f"Could not lock {path} ({exc.strerror}); going on without it.", file=sys.stderr)
+    try:
+        yield held
+    finally:
+        if file is not None:
+            file.close()
+
+
+def while_no_other_run(config: Config, step: Callable[[], int]) -> int:
+    """``step()`` with the run lock held; while another run holds it, nothing."""
+    with run_lock(config) as held:
+        if not held:
+            print(BUSY, file=sys.stderr)
+            return EXIT_FAILED
+        return step()
 
 
 def run_all(
@@ -1477,7 +1521,29 @@ def run_all(
     ``notify`` hears about it, and then about a lecture segmented this run that may summarise
     graded work.
     ``sync=False`` is for a caller that has just synced (``add``, ADR 0021 revision).
+    While another run holds the lock, does nothing and returns ``EXIT_FAILED``.
     """
+    with run_lock(config) as held:
+        if not held:
+            print(BUSY, file=sys.stderr)
+            if notify is not None:
+                notify(BUSY_NOTICE)
+            return EXIT_FAILED
+        return run_steps(
+            config, env, llm=llm, notify=notify, anthropic_client=anthropic_client, sync=sync
+        )
+
+
+def run_steps(
+    config: Config,
+    env: dict[str, str],
+    *,
+    llm: bool,
+    notify: Callable[[str], None] | None,
+    anthropic_client: anthropic.Anthropic | None,
+    sync: bool,
+) -> int:
+    """``run_all``'s steps, with the lock held."""
     client = anthropic_client
     steps: list[Callable[[], int]] = [lambda: run_sync(config, env)] if sync else []
     if llm:
@@ -1727,8 +1793,17 @@ def offer_to_generate(
 
     The count in the question comes after the sync, so it is the real number of lectures the
     API will be called for. Anything but yes, including the end of input, only renders.
+    The sync and the generating each take the run lock, but not the question: it may be left
+    open for hours. A run going on leaves the import for later.
     """
-    code = run_sync(config, env)
+    with run_lock(config) as held:
+        if not held:
+            print(
+                "Another run is in progress: run `course-triage sync` once it ends.",
+                file=sys.stderr,
+            )
+            return EXIT_FAILED
+        code = run_sync(config, env)
     if code in (EXIT_CONFIG, EXIT_LOGIN_EXPIRED):
         return code
     n = needs_generating(config)
@@ -1748,7 +1823,17 @@ def offer_to_generate(
             answer = ""
             print()
         if answer.strip().lower() in ("y", "yes"):
-            result = run_all(config, env, llm=True, anthropic_client=anthropic_client, sync=False)
+            result = while_no_other_run(
+                config,
+                lambda: run_steps(
+                    config,
+                    env,
+                    llm=True,
+                    notify=None,
+                    anthropic_client=anthropic_client,
+                    sync=False,
+                ),
+            )
             return code or result
     result = run_render(config)
     if n:
@@ -2348,13 +2433,17 @@ def dispatch(args: argparse.Namespace, config: Config) -> int:
     env = load_env(args.env, extra=[config.llm.key_env] if config.llm.key_env else [])
     if args.command in DEFAULT_MODELS:
         run_step = {"segment": run_segment, "map": run_map, "notes": run_notes}[args.command]
-        return run_step(
+        # By hand during a run, both would pay for the same lecture.
+        return while_no_other_run(
             config,
-            env,
-            mode=args.mode,
-            model=args.model,
-            effort=args.effort,
-            provider=args.provider,
+            lambda: run_step(
+                config,
+                env,
+                mode=args.mode,
+                model=args.model,
+                effort=args.effort,
+                provider=args.provider,
+            ),
         )
     if args.command == "add":
         return run_add(
@@ -2385,4 +2474,5 @@ def dispatch(args: argparse.Namespace, config: Config) -> int:
         rotate_log(run_log(config))
         notify = macos_notify if args.notify else None
         return run_all(config, env, llm=not args.no_llm, notify=notify)
-    return run_sync(config, env, full=args.full)
+    # Alongside a run's own sync, Ed would be asked at twice the rate.
+    return while_no_other_run(config, lambda: run_sync(config, env, full=args.full))
