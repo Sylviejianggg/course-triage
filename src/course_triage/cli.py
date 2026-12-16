@@ -9,6 +9,7 @@ import fcntl
 import json
 import logging
 import shlex
+import signal
 import sqlite3
 import sys
 import tempfile
@@ -20,6 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
 from pathlib import Path
+from types import FrameType
 from typing import get_args
 from urllib.parse import urlsplit
 
@@ -173,7 +175,7 @@ from course_triage.store.labels import labels_of, replace_labels
 from course_triage.store.llm_calls import answerers, run_spend
 from course_triage.store.maps import map_of, mapped_lectures, unmapped_transcripts
 from course_triage.store.notes import notes_of, unnoted_transcripts
-from course_triage.store.runs import finish_run, start_run
+from course_triage.store.runs import finish_left_open, finish_run, start_run
 from course_triage.store.sections import (
     add_sections,
     output_language_of,
@@ -1534,6 +1536,42 @@ def while_no_other_run(config: Config, step: Callable[[], int]) -> int:
         return step()
 
 
+@contextmanager
+def stopped_by_sigterm() -> Iterator[None]:
+    """launchd stops a scheduled run with SIGTERM (``schedule uninstall``, logging out).
+
+    Python's default is to die on the spot, past every ``except`` and ``finally``: the run
+    stays ``running`` in the run table for ever, and ``status`` shows it still going. Here
+    SIGTERM is a SystemExit raised where the run happens to be: the step going on records
+    itself as failed on the way out, and any run left open after that is finished here.
+    """
+    stopped: list[int] = []
+
+    def stop(signum: int, frame: FrameType | None) -> None:
+        # A second SIGTERM (one to `uv run` as well as to the run, say) is ignored: raised in
+        # the middle of the recording, it would leave the run open all the same. SIGKILL,
+        # which launchd sends if the run is still there 20 seconds on, still ends it.
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        stopped.append(signum)
+        raise SystemExit(128 + signum)
+
+    before = signal.signal(signal.SIGTERM, stop)
+    try:
+        yield
+    except BaseException:
+        if not stopped:
+            raise
+        # Whatever the stop turned into on its way here (recording the step as failed may
+        # itself have failed), the runs left open are finished and the exit is the stop's.
+        try:
+            finish_left_open("unexpected error")
+        except (sqlite3.Error, StoreError) as exc:
+            print(f"Could not record the stopped run as failed: {exc}", file=sys.stderr)
+        raise SystemExit(128 + stopped[0]) from None
+    finally:
+        signal.signal(signal.SIGTERM, before)
+
+
 def run_all(
     config: Config,
     env: dict[str, str],
@@ -2504,6 +2542,7 @@ def dispatch(args: argparse.Namespace, config: Config) -> int:
     if args.command == "run":
         rotate_log(run_log(config))
         notify = macos_notify if args.notify else None
-        return run_all(config, env, llm=not args.no_llm, notify=notify)
+        with stopped_by_sigterm():
+            return run_all(config, env, llm=not args.no_llm, notify=notify)
     # Alongside a run's own sync, Ed would be asked at twice the rate.
     return while_no_other_run(config, lambda: run_sync(config, env, full=args.full))

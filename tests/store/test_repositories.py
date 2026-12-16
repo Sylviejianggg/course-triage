@@ -1,11 +1,13 @@
 import sqlite3
+from pathlib import Path
 
 import pytest
 
 from course_triage.models import RunStatus, Segment
-from course_triage.store import transaction
+from course_triage.store import connect, runs, transaction
 from course_triage.store.courses import ensure_course, ensure_lecture
-from course_triage.store.runs import finish_run, start_run
+from course_triage.store.db import StoreError
+from course_triage.store.runs import finish_left_open, finish_run, start_run
 from course_triage.store.transcripts import add_transcript, latest_transcript, segments_of
 from tests.store.conftest import HASH_A, HASH_B
 
@@ -134,6 +136,32 @@ def test_run_lifecycle(conn: sqlite3.Connection) -> None:
         finish_run(conn, run_id, RunStatus.SUCCEEDED)
     with pytest.raises(ValueError, match="final status"):
         finish_run(conn, start_run(conn, "sync"), RunStatus.RUNNING)
+
+
+def test_runs_left_open_are_finished_even_if_one_cannot_be(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What a stopped process finishes on its way out: one database it cannot write to does
+    not keep it from the others."""
+    monkeypatch.setattr(runs, "_left_open", set())
+    gone, kept = tmp_path / "gone.db", tmp_path / "kept.db"
+    for path, command in ((gone, "sync"), (kept, "segment")):
+        conn = connect(path)
+        start_run(conn, command)
+        finish_run(conn, start_run(conn, "render"), RunStatus.SUCCEEDED)
+        conn.close()
+    gone.unlink()
+    gone.mkdir()  # can no longer be opened
+    with pytest.raises((StoreError, sqlite3.Error)):
+        finish_left_open("stopped")
+    conn = connect(kept)
+    rows = conn.execute("SELECT command, status, error FROM run ORDER BY id").fetchall()
+    conn.close()
+    assert [tuple(r) for r in rows] == [
+        ("segment", "failed", "stopped"),
+        ("render", "succeeded", None),
+    ]
+    assert runs._left_open == set()
 
 
 @pytest.mark.parametrize(
