@@ -2,12 +2,12 @@
 course: DEMO1000
 kind: index
 generated_by: course-triage
-content_hash: 158880515b9de6314e0988de68f0ce7d8951937cd496f8319a7459e8c25e5ae6
+content_hash: 951cfeab7aa4596b22f9a323d71d0d51f3b0c3500581a2c80e927c929569716a
 ---
 # DEMO1000 · Knowledge index
 
 > [!NOTE]
-> Every knowledge point of the course, A to Z. Search with your editor's search; each name links to its notes. The level comes from the lecture map.
+> Every knowledge point of the lectures that have notes, A to Z. Search with your editor's search; each name links to its notes. The level comes from the lecture map.
 
 | Knowledge point | Lecture | § | Level | Slides | Related |
 |---|---|---|---|---|---|

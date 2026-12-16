@@ -81,8 +81,8 @@ slides and the recording for anything that matters.
 > 💬 stressed by the lecturer · ⚠️ common mistake · 🎬 said in class, not on the slides""",
     index_note="""\
 > [!NOTE]
-> Every knowledge point of the course, A to Z. Search with your editor's search; each name \
-links to its notes. The level comes from the lecture map.""",
+> Every knowledge point of the lectures that have notes, A to Z. Search with your editor's \
+search; each name links to its notes. The level comes from the lecture map.""",
     basis_name={
         "lecturer_quote": "Lecturer",
         "assessment_info": "Assessment info",
@@ -152,7 +152,8 @@ ZH = Strings(
 > 💬 讲师强调 · ⚠️ 易错 · 🎬 课上讲了、讲义上没有""",
     index_note="""\
 > [!NOTE]
-> 这门课的全部知识点，按 A–Z 排列。用编辑器的搜索查找；点名字跳到笔记。级别来自讲次地图。""",
+> 已有笔记的讲次里的全部知识点，按 A–Z 排列。用编辑器的搜索查找；\
+点名字跳到笔记。级别来自讲次地图。""",
     basis_name={
         "lecturer_quote": "讲师原话",
         "assessment_info": "考核说明",

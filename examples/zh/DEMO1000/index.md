@@ -2,12 +2,12 @@
 course: DEMO1000
 kind: index
 generated_by: course-triage
-content_hash: 462912d446a416a6479c10df8c36bcc31767aa134c3412bc23e9b6ebcbe3f32b
+content_hash: 412babde5767830718574151697ea09e8a1ab81f16fc220834c98749a8c5a336
 ---
 # DEMO1000 · 知识点索引
 
 > [!NOTE]
-> 这门课的全部知识点，按 A–Z 排列。用编辑器的搜索查找；点名字跳到笔记。级别来自讲次地图。
+> 已有笔记的讲次里的全部知识点，按 A–Z 排列。用编辑器的搜索查找；点名字跳到笔记。级别来自讲次地图。
 
 | 知识点 | 讲次 | § | 级别 | 讲义 | 相关 |
 |---|---|---|---|---|---|
