@@ -63,4 +63,10 @@ There are no automated tests for the extension. After changing it, reload it in
 - [ ] `uv run course-triage sync` imports that file for the right course and lecture.
 - [ ] Exporting the same lecture again replaces the file; no `(1)` copy appears.
 - [ ] Signed out of Echo360, it says so and saves nothing.
+- [ ] With Chrome's download location (Settings → Downloads) set to a folder you cannot write
+  to, it says it could not save the file: it neither stays on "Fetching the transcript…" nor
+  says "Saved".
+- [ ] Clicking back into the page once it says "Saving…" (which closes the popup) still saves
+  the whole file. Closed earlier, while it says "Fetching the transcript…", it saves nothing,
+  as before: export again.
 - [ ] The popup's console (right-click the popup → Inspect) shows no errors.
