@@ -126,6 +126,17 @@ def test_unverified_references_are_marked_and_listed() -> None:
     assert md.rstrip().endswith("- §4: evidence: the quote is not on line 9")
 
 
+def test_a_key_point_page_without_a_material_is_marked() -> None:
+    # The page cannot be shown on its own: the ⚠️ and the list keep it from going unseen.
+    lecture, inp, rows, key_points, _, _ = demo("w1l1")
+    out = reference_map("w1l1", inp)
+    point = out.key_points[0].model_copy(update={"material": None, "page": 99, "section": 4})
+    _, key_points = to_map(out.model_copy(update={"key_points": [point]}), inp)
+    md = render_map(lecture, inp.sections, rows, key_points)
+    assert re.search(r"^- .* \(§4\) ⚠️$", md, re.MULTILINE)
+    assert md.rstrip().endswith("source: page 99 given without a material")
+
+
 def test_the_notes_page() -> None:
     lecture, inp, rows, _, logistics, points = demo("w1l2")
     md = render_notes(lecture, inp.sections, rows, logistics, points)

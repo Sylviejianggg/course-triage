@@ -256,6 +256,25 @@ def test_key_point_sources_are_checked() -> None:
     assert [k.page for k in key_points] == [None, 9, 1, None, None]
 
 
+def test_a_page_without_a_material_is_flagged() -> None:
+    """A page with nothing to look it up in cannot be checked or shown: flagged, not kept.
+    Reverse-verified: without the flag in ``to_map`` this test fails."""
+    inp = full_input("w1l1")
+    extra = [
+        KeyPointOut(kind="formula", text="a", section=4, material=None, page=99),
+        KeyPointOut(kind="forget", text="b", section=None, material=None, page=2),
+        KeyPointOut(kind="mistake", text="c", section=4, material=None, page=None),
+    ]
+    out = reference("w1l1", inp)
+    _, key_points = to_map(out.model_copy(update={"key_points": extra}), inp)
+    assert [k.problems for k in key_points] == [
+        ("source: page 99 given without a material",),
+        ("source: neither a § nor a material", "source: page 2 given without a material"),
+        (),
+    ]
+    assert [k.page for k in key_points] == [None, None, None]  # the flag says what was cited
+
+
 @pytest.mark.parametrize(
     ("quote", "line", "ok"),
     [

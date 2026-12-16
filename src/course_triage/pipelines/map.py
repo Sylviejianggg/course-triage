@@ -319,8 +319,12 @@ def to_map(out: MapOut, inp: LectureInput) -> tuple[list[MapRow], list[KeyPoint]
             found += material_problems(k.material, cited, all_materials, "source")
         elif k.page is not None and k.page < 1:
             found.append(f"source: no page {k.page}")
-        # No page is below 1 and the database refuses one; the flag above says what was cited.
-        page = k.page if k.page is None or k.page >= 1 else None
+        elif k.page is not None:
+            # Nothing to check the page against, and the map cannot show it on its own.
+            found.append(f"source: page {k.page} given without a material")
+        # A page is kept only with its material and from 1 (the database refuses a page below
+        # 1); otherwise the flag above says what was cited.
+        page = k.page if k.material is not None and k.page is not None and k.page >= 1 else None
         if is_blank(k.text):
             continue
         key_points.append(
