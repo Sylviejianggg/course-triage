@@ -36,7 +36,19 @@ def lecture(*labels: Label) -> LectureLabels:
 def test_no_labels_yet() -> None:
     h = hits([lecture()])
     assert (h.examined, h.missed, h.severe, h.corrections) == (0, 0, 0, 0)
-    assert (h.put_off_ms, h.total_ms) == (20_000, 50_000)  # §2 and §3
+    assert (h.put_off_ms, h.total_ms) == (0, 0)  # no marked lecture to measure on
+
+
+def test_time_put_off_counts_the_marked_lectures_only() -> None:
+    """Time put off keeps "everything red" from looking good, so it is measured on the
+    lectures the misses are: an unmarked lecture all ⚪ would hide a marked one all 🔴."""
+    all_white = LectureLabels(SECTIONS, [row(r.section, "white") for r in ROWS], [])
+    all_red = LectureLabels(SECTIONS, [row(r.section, "red") for r in ROWS], [Label(3, "examined")])
+    h = hits([all_red, all_white])
+    assert (h.missed, h.put_off_ms, h.total_ms) == (0, 0, 50_000)
+    # A correction marks a lecture too: §2 and §3 of it are put off.
+    h = hits([lecture(Label(1, "correction", level="yellow")), all_white])
+    assert (h.put_off_ms, h.total_ms) == (20_000, 50_000)
 
 
 def test_misses_and_severe_misses() -> None:

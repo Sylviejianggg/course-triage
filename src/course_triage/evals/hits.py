@@ -3,7 +3,8 @@
 Errors cost unevenly: an examined § the map did not mark red costs most (a miss), and one it
 marked white costs most of all (a severe miss); marking too much red only costs time. So
 misses are paired with the share of lecture time the maps let the user put off (🟡 and ⚪),
-which keeps "everything red" from looking good.
+which keeps "everything red" from looking good. Both are measured on the same lectures: those
+with a mark, 📝 or a correction (the user's own judgement of the levels, counted below).
 
 Two figures help read the misses. Chance: the misses expected had the map put 🔴 on the same
 share of its content § at random, since a map with much red misses little by any means. By
@@ -48,8 +49,8 @@ class Hits:
     examined: int  # § marked 📝
     missed: int  # of those, not red on the map
     severe: int  # of those, white on the map
-    put_off_ms: int  # lecture time the maps marked 🟡 or ⚪
-    total_ms: int
+    put_off_ms: int  # lecture time the maps marked 🟡 or ⚪, in the lectures with a mark
+    total_ms: int  # lecture time of the lectures with a mark
     corrections: int
     raised_to_red: int  # the user's judgement: a miss
     raised_from_white: int  # of those, from white
@@ -74,9 +75,12 @@ def hits(lectures: Sequence[LectureLabels]) -> Hits:
         reason = {r.section: r.basis for r in lecture.rows}
         content = set()
         for s in lecture.sections:
-            total += s.end_ms - s.start_ms
-            if model.get(s.n) in ("yellow", "white"):
-                put_off += s.end_ms - s.start_ms
+            # Time only on the lectures with a mark, where the misses are measured: an
+            # unmarked lecture all ⚪ would make a marked one all 🔴 look balanced.
+            if lecture.labels:
+                total += s.end_ms - s.start_ms
+                if model.get(s.n) in ("yellow", "white"):
+                    put_off += s.end_ms - s.start_ms
             if s.kind == "content" and s.n in model:
                 content.add(s.n)
                 counts = basis[reason[s.n]]
