@@ -33,6 +33,9 @@
 - 假数据只放在 `tests/` 和 `src/course_triage/demo/`；假 UUID 必须以 `00000000-` 开头
 - 隐私检查误报时，在那一行加 `privacy-check: ignore`（测试里用常量集中放置）
 - 新的防线要做**反向验证**：临时去掉防线，确认对应测试会失败
+- **排查 bug**：先有一条已经跑过、能复现这个症状、每次结果一样、几秒跑完的命令，再读代码找原因；真实数据里发现的 bug 用 DEMO 假课程或 cassette 回放做最小复现（真实数据不进仓库）。
+  动手改之前列 3–5 条能证伪的猜测（"如果原因是 X，改 Y 就会消失"）给作者看
+- 临时调试日志加 `[DEBUG-xxxx]` 前缀，收尾时 grep 确认删干净
 - 改了 prompt 要真实重录 DEMO 的 cassette（`demo examples --mode auto` 和 `demo examples/zh --language zh --mode auto`，花钱，先问）：测试要求 demo 输出和 `examples/` 逐字一致、每个 cassette 都被用到
 - 没过 DEMO 评测的模型和服务商都算实验性（ADR 0025）
 - commit 信息用英文，结尾带 `Co-Authored-By` 行；推送后在后台等 CI 结果并报告
