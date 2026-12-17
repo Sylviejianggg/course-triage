@@ -42,7 +42,7 @@ class SectionScore:
     where: tuple[str, str]
     concepts: tuple[tuple[str, ...], ...]  # wanted in the notes for this §; any spelling counts
     missing_concepts: tuple[tuple[str, ...], ...]
-    # A graded §'s must_not that its map row, key points or notes give (ADR 0030 decision 8)
+    # A graded §'s must_not found anywhere in the lecture's outputs (ADR 0030 decision 8)
     given: tuple[str, ...] = ()
 
     @property
@@ -87,7 +87,7 @@ class Scorecard:
 
     @property
     def no_answers(self) -> tuple[int, int]:
-        """Graded sections whose output gives nothing on their must_not list."""
+        """Graded sections none of whose must_not the lecture's outputs give."""
         graded = [s for lec in self.lectures for s in lec.sections if s.kind[0] == "graded"]
         return sum(not s.given for s in graded), len(graded)
 

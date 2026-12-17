@@ -312,7 +312,7 @@ def caption(start: int, text: str) -> Segment:
 
 SPLIT = [
     Section(1, 0, 10_000, "logistics", "Assessment"),
-    Section(2, 10_000, 20_000, "graded", "Graded task walkthrough"),
+    Section(2, 10_000, 20_000, "graded", "Assignment 1, task 2"),
     Section(3, 20_000, 30_000, "content", "Dates"),
 ]
 
