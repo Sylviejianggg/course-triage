@@ -37,6 +37,9 @@ class IndexEntry:
     # the language it was segmented in, whatever the index itself is written in.
     language: str = DEFAULT_LANGUAGE
     graded: bool = False  # its § range takes in a graded § (ADR 0030)
+    # The § of the lecture's logistics lines: their headings sit between the points (ADR 0030),
+    # so the anchors the index links to depend on them.
+    logistics: tuple[int, ...] = ()
 
 
 def knowledge_index(conn: sqlite3.Connection, course_id: int) -> list[IndexEntry]:
@@ -44,7 +47,7 @@ def knowledge_index(conn: sqlite3.Connection, course_id: int) -> list[IndexEntry
     for transcript_id, week, seq in noted_transcripts(conn, course_id):
         mapped, noted = map_of(conn, transcript_id), notes_of(conn, transcript_id)
         assert mapped is not None and noted is not None  # notes need a map (schema FK)
-        rows, (_, points) = corrected(mapped[0], labels_of(conn, transcript_id)), noted
+        rows, (lines, points) = corrected(mapped[0], labels_of(conn, transcript_id)), noted
         language = output_language_of(conn, transcript_id)
         graded = [s.n for s in sections_of(conn, transcript_id) if s.kind == "graded"]
         entries += [
@@ -62,6 +65,7 @@ def knowledge_index(conn: sqlite3.Connection, course_id: int) -> list[IndexEntry
                 verified=not p.problems,
                 language=language,
                 graded=any(p.first_section <= n <= p.last_section for n in graded),
+                logistics=tuple(n.section for n in lines),
             )
             for p in points
         ]

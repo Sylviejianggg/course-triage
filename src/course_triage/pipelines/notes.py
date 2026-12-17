@@ -10,6 +10,8 @@ said in this lecture and a two-level tree: topics, then knowledge points. The pr
   not on the pages the point cites, and text that talks about our own inputs ("the map says",
   "line 12") instead of the subject;
 - drops logistics, and points, attributed to graded sections only;
+- puts the points in § order (ADR 0030 decision 11); a lecture with logistics and no point
+  still has notes (decision 13);
 - derives each point's level from the map, so notes and map always agree.
 
 Copyright (ADR 0015): the notes are a summary in the model's own words; code and formulas from
@@ -244,8 +246,8 @@ def notes_and_repeats(
     sections = {s.n: s for s in inp.sections}
     graded = {n for n, s in sections.items() if s.kind == "graded"}
     problems = []
-    if not any(t.points for t in out.topics):
-        problems.append("no knowledge points")
+    if not any(t.points for t in out.topics) and not out.logistics:
+        problems.append("no knowledge points and no logistics")
     # Named by position, not title: the message reaches stderr and the scheduled run's log,
     # and titles are course content.
     for i, p in enumerate((p for t in out.topics for p in t.points), 1):
@@ -328,10 +330,10 @@ def notes_and_repeats(
                 )
             )
     points, repeats = _ordered_once(list(zip(topic_of, points, strict=True)))
-    if not points:  # notes have at least one point (docs/02); stored empty, never asked again
+    if not points and not logistics:  # stored empty, they would never be asked for again
         raise NotesError(
-            "invalid notes: no knowledge points outside graded sections. The response is in the "
-            "cassette; run again with mode 'record' to ask the model again"
+            "invalid notes: no knowledge points and no logistics outside graded sections. The "
+            "response is in the cassette; run again with mode 'record' to ask the model again"
         )
     return logistics, points, repeats
 
@@ -339,12 +341,9 @@ def notes_and_repeats(
 def _ordered_once(
     points: Sequence[tuple[int, KnowledgePoint]],
 ) -> tuple[list[KnowledgePoint], int]:
-    """Points, each with its topic's position, in § order without splitting a topic: topics by
-    their first §, points inside a topic by their first §, ties kept as given. A topic that
-    reaches past the start of the next one keeps its points together, so the whole notes are
-    not strictly in § order then: splitting the topic would repeat its heading. Topics are told
-    apart by position, so a topic the reply repeats with new points keeps those as a topic of
-    its own under the same title, as two topics that merely share a title would.
+    """Points, each with its topic's position, in § order (ADR 0030 decision 11): by first §,
+    points that start in the same § as given. A topic the lecturer came back to is split there;
+    the notes continue it under a new number.
 
     A copy that a reader could not tell apart (same topic title, title, body, § range, slides,
     pages and related documents) is shown once: the copy with the fewest problems. It is not
@@ -364,10 +363,7 @@ def _ordered_once(
         # a later repeat of the topic must not pull the point away from its siblings.
         t = same[0][0]
         unique.append((t, min((p for _, p in same), key=lambda p: len(p.problems))))
-    first_of: dict[int, int] = {}
-    for t, p in unique:
-        first_of[t] = min(first_of.get(t, p.first_section), p.first_section)
-    ordered = sorted(unique, key=lambda tp: (first_of[tp[0]], tp[0], tp[1].first_section))
+    ordered = sorted(unique, key=lambda tp: tp[1].first_section)  # stable: ties as given
     return [p for _, p in ordered], sum(len(same) > 1 for same in copies.values())
 
 
@@ -386,14 +382,13 @@ def coverage_gaps(
     """(content § with no point, red § with no notes): what "write it all" missed.
 
     A logistics § is written up as logistics lines, not points: a red one with a line from it
-    has notes. A content § needs a point, whatever logistics were said in it. A line or point
-    with problems still counts: it is in the notes, marked ⚠️ and listed as unverified."""
+    has notes, even in notes with no point (ADR 0030 decision 13). A content § needs a point,
+    whatever logistics were said in it. A line or point with problems still counts: it is in the
+    notes, marked ⚠️ and listed as unverified."""
     covered = {n for p in points for n in range(p.first_section, p.last_section + 1)}
     content = [s.n for s in sections if s.kind == "content" and s.n not in covered]
     kind = {s.n: s.kind for s in sections}
-    # With no point there is no notes file to show the lines in (render writes none).
-    lines = logistics if points else ()
-    noted = covered | {n.section for n in lines if kind.get(n.section) == "logistics"}
+    noted = covered | {n.section for n in logistics if kind.get(n.section) == "logistics"}
     red = {r.section for r in rows if r.level == "red"}
     graded = {s.n for s in sections if s.kind == "graded"}
     return content, sorted(n for n in red - graded if n not in noted)

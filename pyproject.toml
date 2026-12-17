@@ -59,6 +59,7 @@ select = [
 "tests/renderers/test_chinese.py" = ["RUF001", "RUF002"]
 "tests/pipelines/test_notes.py" = ["RUF001"]
 "tests/renderers/test_obsidian_links.py" = ["RUF001"]
+"tests/renderers/test_notes_order.py" = ["RUF001"]
 
 [tool.mypy]
 strict = true

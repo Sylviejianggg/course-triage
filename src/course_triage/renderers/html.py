@@ -161,7 +161,9 @@ def lecture_page(lecture: Lecture, map_md: str, notes_md: str | None, index: boo
     nested = {} if notes_md is None else {f"{lecture.key}-notes.md": nested_ids(notes_md, "notes")}
     body = f'<section id="map">\n{fragment(map_md, "map", lecture.key, nested)}</section>\n'
     if notes_md is not None:
-        body += f'<section id="notes">\n{fragment(notes_md, "notes", lecture.key)}</section>\n'
+        # The notes link to their own headings too: §0, and a topic to where it continues.
+        notes_html = fragment(notes_md, "notes", lecture.key, nested)
+        body += f'<section id="notes">\n{notes_html}</section>\n'
     return _page(S, lecture.heading, nav, body)
 
 

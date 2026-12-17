@@ -3,7 +3,7 @@ course: DEMO1000
 lecture: w1l1
 kind: notes
 generated_by: course-triage
-content_hash: 17cf23d6e662d29d61238e3c590d72c03d48f7c77dab4e9e810d13f351fd9139
+content_hash: 20ffde39f5c50617d6949ae6c19411868e6cc94ebad9fc4cfec95bdced34101f
 ---
 # DEMO1000 · Week 1, lecture 1: notes
 
@@ -15,13 +15,17 @@ Triage it with the [lecture map](w1l1-map.md).
 
 ## 0. Course logistics & assessment
 
+- 00:19 · §2–§3: [1. Course logistics](w1l1-notes.md#1-course-logistics)
+- 00:58 · §4: [2. Loading and inspecting data](w1l1-notes.md#course-logistics-4)
+
+## 1. Course logistics
+
 - Slides are uploaded to the course page after every lecture. (§2)
 - A quiz runs every week and closes Wednesday at 11:59 am. (§3)
 - The final exam is worth 60% and is a hurdle: you need at least 40% of the exam to pass the course. (§3)
 - Everything about assessment is in the course outline; read it this week. (§3)
-- In lab 1 you will load the cafe sales file with read_csv; be able to do it without looking. (§4)
 
-## 1. Loading and inspecting data
+## 2. Loading and inspecting data
 
 ### Reading a CSV with read_csv
 
@@ -37,6 +41,10 @@ df = pd.read_csv("cafe_sales.csv")
 
 - By default the first row of the file becomes the column names (`header=0`).
 - 🎬 In lab 1 you load the cafe sales file this way; be able to do it without looking.
+
+### Course logistics (§4)
+
+- In lab 1 you will load the cafe sales file with read_csv; be able to do it without looking. (§4)
 
 ### Inspecting data: head, info, describe
 

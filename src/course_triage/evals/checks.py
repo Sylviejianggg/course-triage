@@ -33,6 +33,7 @@ from course_triage.renderers.obsidian import (
     Lecture,
     clock,
     level_cell,
+    notes_subheadings,
     split_front_matter,
 )
 from course_triage.renderers.strings import EN, Strings
@@ -187,14 +188,20 @@ def notes_file_failures(
     sections: Sequence[Section],
     points: Sequence[KnowledgePoint],
     strings: Strings = EN,
+    logistics: Sequence[LogisticsNote] = (),
 ) -> list[str]:
-    """Shape of the rendered notes, and nothing but a time for a graded §."""
+    """Shape of the rendered notes, in the order taught (ADR 0030 decision 11), and nothing
+    but a time for a graded §."""
     found = []
     body = split_front_matter(text)[1]
     # A comment in copied code can look like a heading.
     headings = [line for line in without_code(body).splitlines() if line.startswith("### ")]
-    if len(headings) != len(points):
-        found.append(f"notes file: {len(headings)} point headings for {len(points)} points")
+    expected = notes_subheadings(points, logistics, strings)
+    if len(headings) != len(expected):
+        n = len(headings) - (len(expected) - len(points))  # less the logistics inside topics
+        found.append(f"notes file: {n} point headings for {len(points)} points")
+    elif [h.strip() for h in headings] != [h.strip() for h in expected]:
+        found.append("notes file: the headings are not the notes in the order taught")
     for meta in re.findall(r"^\*(§[^*]*)\*", body, re.MULTILINE):
         parts = meta.split(" · ")
         if len(parts) < 2 or parts[1] not in LEVEL_MARK.values():
@@ -239,10 +246,10 @@ def check_lecture(
         failures.append("map file: missing")
     else:
         failures += map_file_failures(map_text, sections, rows, labels, lecture.strings)
-    if points and notes_text is None:
+    if (points or logistics) and notes_text is None:
         failures.append("notes file: missing")
     elif notes_text is not None:
-        failures += notes_file_failures(notes_text, sections, points, lecture.strings)
+        failures += notes_file_failures(notes_text, sections, points, lecture.strings, logistics)
 
     cited = [r for r in rows if r.evidence_quote is not None]  # all but graded rows
     content, red = coverage_gaps(sections, rows, points, logistics)

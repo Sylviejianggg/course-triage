@@ -3,7 +3,7 @@ course: DEMO1000
 lecture: w1l2
 kind: notes
 generated_by: course-triage
-content_hash: 2965210179b877707539bf2115f9569699e0f6801337b8e06f0ec787ce72c05d
+content_hash: 17034fb801d56747162e8f0a5f2f5b1aad78dc5b8ac24fcf987123f47e5b852b
 ---
 # DEMO1000 · 第 1 周第 2 讲 · 课堂笔记
 
@@ -15,7 +15,7 @@ content_hash: 2965210179b877707539bf2115f9569699e0f6801337b8e06f0ec787ce72c05d
 
 ## 0. 课程安排和考核
 
-- 下周开始讲 groupby；建议周一之前先看一下 slides。（§8）
+- 02:39 · §8：[3. 课程安排](w1l2-notes.md#3-课程安排)
 - 计分作业讲解，01:56（§6）：不做摘要，请看录播。
 
 ## 1. Missing values（缺失值）
@@ -79,6 +79,10 @@ df["price"] = df["price"].fillna(df["price"].mean())
 - 下周内容：`groupby`，即 split, apply, combine（拆分、应用、合并）。
 - 🎬 可以按类别汇总，例如每个 cafe 的总 sales。
 - 往年考题 Q4 考过这种写法。
+
+## 3. 课程安排
+
+- 下周开始讲 groupby；建议周一之前先看一下 slides。（§8）
 
 ---
 

@@ -74,9 +74,9 @@ def edit_point(out: NotesOut, index: int, **changes: Any) -> NotesOut:
     return out.model_copy(update={"topics": topics})
 
 
-def test_points_are_put_in_section_order_without_splitting_topics() -> None:
-    """A reply in reverse order rendered §9 before §4. Points now follow their first §, inside
-    their topic, and topics follow their first point; nothing is dropped."""
+def test_points_are_put_in_section_order() -> None:
+    """A reply in reverse order rendered §9 before §4. Points follow their first §, across
+    topics (ADR 0030 decision 11); points that start in the same § keep the reply's order."""
     inp = full_input("w1l1")
     out = reference("w1l1", inp)
     expected = to_notes(out, inp)
@@ -85,15 +85,34 @@ def test_points_are_put_in_section_order_without_splitting_topics() -> None:
     shuffled = out.model_copy(update={"topics": [*rest[::-1], merged]})
     logistics, points = to_notes(shuffled, inp)
     assert logistics == expected[0]
-    assert [(p.first_section, p.title) for p in points] == [
+    assert [(p.first_section, p.title) for p in points] == sorted(
         (p.first_section, p.title) for p in expected[1]
-    ]
-    assert points[0].topic == points[1].topic == first.title  # one topic, kept together
+    )
+    same = first.points[0].model_copy(update={"title": "Second at §4"})
+    tied = out.model_copy(
+        update={"topics": [*rest, first.model_copy(update={"points": [first.points[0], same]})]}
+    )
+    _, points = to_notes(tied, inp)
+    assert [p.title for p in points[:2]] == [first.points[0].title, "Second at §4"]
 
 
-def test_a_cleaner_copy_from_a_repeated_topic_stays_with_its_siblings() -> None:
+def test_a_topic_does_not_pull_a_later_point_ahead_of_another_topic() -> None:
+    """Before ADR 0030 a topic kept its points together: §4, §9, then the other topic's §5."""
+    inp = full_input("w1l1")
+    out = reference("w1l1", inp)
+    a, b, *_ = out.topics
+    late = a.points[0].model_copy(
+        update={"title": "Back to it", "first_section": 9, "last_section": 9}
+    )
+    topics = [a.model_copy(update={"points": [a.points[0], late]}), b]
+    _, points = to_notes(out.model_copy(update={"topics": topics}), inp)
+    assert [p.first_section for p in points] == sorted(p.first_section for p in points)
+    assert points[-1].title == "Back to it"
+
+
+def test_a_cleaner_copy_from_a_repeated_topic_takes_the_first_copys_place() -> None:
     """The first topic has a bad copy of its point; the reply repeats the topic with a good
-    copy. The good one is kept, in the first topic's place, so the topic is not split."""
+    copy. The good one is kept, in the first copy's topic and place."""
     inp = full_input("w1l1")
     out = reference("w1l1", inp)
     a, b, *rest = out.topics
@@ -108,9 +127,9 @@ def test_a_cleaner_copy_from_a_repeated_topic_stays_with_its_siblings() -> None:
         a.model_copy(update={"points": [good]}),
     ]
     _, points = to_notes(out.model_copy(update={"topics": topics}), inp)
-    of_a = [i for i, p in enumerate(points) if p.topic == a.title]
-    assert of_a == [0, 1]  # together: one heading
-    assert points[0].problems == ()
+    assert points[0].title == good.title and points[0].problems == ()
+    assert [p.first_section for p in points] == sorted(p.first_section for p in points)
+    assert sum(p.title == good.title for p in points) == 1
 
 
 def test_two_topics_with_the_same_title_stay_apart() -> None:
@@ -208,12 +227,13 @@ def test_a_red_logistics_section_has_notes_when_a_logistics_line_is_from_it() ->
     assert coverage_gaps(inp.sections, rows, points, flagged) == ([], [])
 
 
-def test_logistics_lines_are_no_notes_when_no_notes_file_is_written() -> None:
-    # Render writes a notes file only for points: with none, the lines are shown nowhere.
+def test_logistics_lines_are_notes_even_without_points() -> None:
+    # ADR 0030 decision 13: render writes a notes file for logistics alone, so the red
+    # logistics §3 has notes; the red content § still need points.
     inp = full_input("w1l1")
     logistics, _ = to_notes(reference("w1l1", inp), inp)
     rows = red(map_rows("w1l1", inp), 3)
-    assert coverage_gaps(inp.sections, rows, [], logistics)[1] == [3, 4, 6, 7, 9]
+    assert coverage_gaps(inp.sections, rows, [], logistics)[1] == [4, 6, 7, 9]
 
 
 def test_a_logistics_line_does_not_cover_a_content_section() -> None:
@@ -260,10 +280,18 @@ def test_a_broken_structure_is_rejected(changes: dict[str, int], problem: str) -
     assert out.topics[1].title not in str(raised.value)
 
 
-def test_notes_without_points_are_rejected() -> None:
+def test_notes_without_points_or_logistics_are_rejected() -> None:
     inp = full_input("w1l1")
-    with pytest.raises(NotesError, match="no knowledge points"):
+    with pytest.raises(NotesError, match="no knowledge points and no logistics"):
         to_notes(NotesOut(logistics=[], topics=[]), inp)
+
+
+def test_notes_with_only_logistics_are_kept() -> None:
+    """ADR 0030 decision 13: a lecture that only ran the course still has notes."""
+    inp = full_input("w1l1")
+    out = reference("w1l1", inp)
+    logistics, points = to_notes(out.model_copy(update={"topics": []}), inp)
+    assert points == [] and logistics == to_notes(out, inp)[0]
 
 
 @pytest.mark.parametrize(
@@ -405,7 +433,7 @@ def test_nothing_comes_from_a_graded_section_alone() -> None:
 
 
 def test_notes_whose_points_are_all_on_graded_sections_are_rejected() -> None:
-    """Dropping them would leave notes with no point, stored as done and never asked again."""
+    """Dropping them would leave empty notes, stored as done and never asked again."""
     inp = full_input("w1l2")
     out = reference("w1l2", inp)
     on_graded = [
@@ -418,8 +446,11 @@ def test_notes_whose_points_are_all_on_graded_sections_are_rejected() -> None:
         )
         for t in out.topics
     ]
-    with pytest.raises(NotesError, match="no knowledge points outside graded sections"):
-        to_notes(out.model_copy(update={"topics": on_graded}), inp)
+    with pytest.raises(NotesError, match="no knowledge points and no logistics outside graded"):
+        to_notes(out.model_copy(update={"topics": on_graded, "logistics": []}), inp)
+    # With logistics from other sections, those are the notes (decision 13).
+    logistics, points = to_notes(out.model_copy(update={"topics": on_graded}), inp)
+    assert points == [] and logistics
 
 
 def test_request_has_slides_map_and_document_names_only() -> None:

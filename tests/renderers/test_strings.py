@@ -31,6 +31,10 @@ TEMPLATES = {
     "uncovered_red": {"sections"},
     "cheatsheet_title": {"course", "first", "last"},
     "cheatsheet_title_week": {"course", "week"},
+    "logistics_at": {"time", "sections", "link"},
+    "topic_continued": {"n"},
+    "continued_from": {"link"},
+    "continued_in": {"link"},
 }
 
 

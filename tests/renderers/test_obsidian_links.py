@@ -89,7 +89,7 @@ def obsidian(d: Demo) -> Demo:
 @pytest.mark.parametrize("key", KEYS)
 def test_map_and_notes_link_to_heading_text(key: str, make: object) -> None:
     lecture, inp, rows, key_points, logistics, points = obsidian(make(key))  # type: ignore[operator]
-    map_md = render_map(lecture, inp.sections, rows, key_points, points)
+    map_md = render_map(lecture, inp.sections, rows, key_points, points, (), logistics)
     notes_md = render_notes(lecture, inp.sections, rows, logistics, points)
     lands(map_md, f"{key}-notes.md", notes_md)
     back = lands(notes_md, f"{key}-map.md", map_md)
@@ -115,6 +115,7 @@ def test_the_index_links_to_heading_text() -> None:
                 p.related,
                 True,
                 language="zh",
+                logistics=tuple(n.section for n in logistics),
             )
             for p in points
         ]
@@ -154,7 +155,7 @@ def rendered_with_a_repeat(
     (lecture, inp, rows, key_points, logistics, points), first, again = repeated_title()
     retitle(points)
     notes_md = render_notes(lecture, inp.sections, rows, logistics, points)
-    map_md = render_map(lecture, inp.sections, rows, key_points, points)
+    map_md = render_map(lecture, inp.sections, rows, key_points, points, (), logistics)
     entries = [
         IndexEntry(
             p.title,
@@ -168,6 +169,7 @@ def rendered_with_a_repeat(
             p.pages,
             p.related,
             True,
+            logistics=tuple(n.section for n in logistics),
         )
         for p in points
     ]
@@ -195,10 +197,10 @@ def test_a_topic_heading_said_twice_is_not_a_way_in() -> None:
     that text too, the link through it would open nothing, and the plain link opens the file."""
 
     def clash(points: list[KnowledgePoint]) -> None:
-        points[0] = replace(points[0], title="4. Selecting and more")
+        points[0] = replace(points[0], title="5. Selecting and more")
 
     _, notes_md, index_md, title, _, _ = rendered_with_a_repeat(clash)
-    assert "## 4. Selecting and more" in notes_md
+    assert "## 5. Selecting and more" in notes_md  # after "1. Course logistics"
     anchors = lands(index_md, "w1l1-notes.md", notes_md)
     assert obsidian_anchor(title) in anchors  # plain: Obsidian opens the first one
 

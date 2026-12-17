@@ -3,7 +3,7 @@ course: DEMO1000
 lecture: w1l1
 kind: notes
 generated_by: course-triage
-content_hash: 43239259b06702ec6a483c71b7869abde80f1c01b5ef4a996a83937f7765e0e4
+content_hash: f164a3ac94dc641857d0ae97a4929476d69f466dac10c742c87e350e86ac3e81
 ---
 # DEMO1000 · 第 1 周第 1 讲 · 课堂笔记
 
@@ -15,13 +15,17 @@ content_hash: 43239259b06702ec6a483c71b7869abde80f1c01b5ef4a996a83937f7765e0e4
 
 ## 0. 课程安排和考核
 
+- 00:19 · §2–§3：[1. 课程安排](w1l1-notes.md#1-课程安排)
+- 00:58 · §4：[2. Loading and inspecting data（加载与检查数据）](w1l1-notes.md#课程安排4)
+
+## 1. 课程安排
+
 - 课件会在每次课后上传到课程页面。（§2）
 - 每周有一次 quiz，截止时间是周三上午 11:59。（§3）
 - 期末考试占 60%，是 hurdle（门槛）：至少要拿到考试分数的 40% 才能通过课程。（§3）
 - 以上内容都写在 course outline 里，请本周阅读。（§3）
-- Lab 1 会用 read_csv 加载 cafe sales 文件，要能不看资料写出来。（§4）
 
-## 1. Loading and inspecting data（加载与检查数据）
+## 2. Loading and inspecting data（加载与检查数据）
 
 ### read_csv（用 read_csv 读取 CSV 文件）
 
@@ -37,6 +41,10 @@ df = pd.read_csv("cafe_sales.csv")
 
 - 默认文件的第一行会成为列名（column names），即 `header=0`。
 - 💬 讲师要求能不看资料写出这段代码；Lab 1 会用同样的方式加载 cafe sales 文件。
+
+### 课程安排（§4）
+
+- Lab 1 会用 read_csv 加载 cafe sales 文件，要能不看资料写出来。（§4）
 
 ### Inspecting a DataFrame（读入后先检查数据）
 

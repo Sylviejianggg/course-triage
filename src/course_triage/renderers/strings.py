@@ -52,6 +52,12 @@ class Strings:
     index_lecture: str  # {week} {seq}
     index_lecture_number: str  # {week} {seq} {n}: which lecture of the course, from the timetable
     graded_mark: str  # after a knowledge point taught in a graded § (ADR 0030 decision 4)
+    # The notes in the order taught (ADR 0030 decisions 11-12)
+    notes_logistics_block: str  # the heading of logistics lines where they were said
+    logistics_at: str  # {time} {sections} {link}: a line of §0 saying where
+    topic_continued: str  # {n}: after a topic's heading where the lecture comes back to it
+    continued_from: str  # {link}
+    continued_in: str  # {link}; after continued_from, its first letter is not raised
     unverified_heading: str
     unverified_text: str
     unverified_logistics: str  # {n} {problem}
@@ -127,6 +133,11 @@ comes from the lecture map.""",
     index_lecture="W{week}L{seq}",
     index_lecture_number="W{week}L{seq} (Lecture {n})",
     graded_mark=" (Graded)",
+    notes_logistics_block="Course logistics",
+    logistics_at="- {time} · {sections}: {link}",
+    topic_continued=" (continued from {n})",
+    continued_from="Continued from {link}",
+    continued_in="continued in {link}",
     unverified_heading="Unverified references",
     unverified_text="The program could not check these; read them with care.",
     unverified_logistics="§{n} logistics: {problem}",
@@ -202,6 +213,11 @@ ZH = Strings(
     index_lecture="W{week}L{seq}",
     index_lecture_number="W{week}L{seq}（Lecture {n}）",
     graded_mark="（计分）",
+    notes_logistics_block="课程安排",
+    logistics_at="- {time} · {sections}：{link}",
+    topic_continued="（接 {n}）",
+    continued_from="接 {link}",
+    continued_in="后面接着讲：{link}",
     unverified_heading="未核对的引用",
     unverified_text="程序没能核对下面这些（原因保持英文），阅读时请留意。",
     unverified_logistics="§{n} 课程安排：{problem}",

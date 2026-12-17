@@ -105,7 +105,7 @@ def test_citations_take_chinese_brackets() -> None:
     key_points = [line for line in map_md.splitlines() if line.startswith("- ")]
     assert "- x（§9）" in key_points
     assert any(line.endswith("（w1l1 p.4）") for line in key_points)
-    logistics = notes_md.split(f"## {ZH.notes_logistics}")[1].split("##")[0]
+    logistics = notes_md.split(f"## 1. {ZH.notes_logistics_block}")[1].split("##")[0]
     assert re.search(r"^- .*（§\d+）$", logistics, re.MULTILINE)
     assert not re.search(r" \(§\d+\)", map_md + notes_md)
 

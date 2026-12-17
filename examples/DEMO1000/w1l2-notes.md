@@ -3,7 +3,7 @@ course: DEMO1000
 lecture: w1l2
 kind: notes
 generated_by: course-triage
-content_hash: b33ef9005ec0ff85a686311c3b13fe9a98e4541bb6db757023206a5c26676093
+content_hash: 7124619de299360a2efd0aa330deaf278aebcce985acfaf07aa21dff7c0cf1e3
 ---
 # DEMO1000 · Week 1, lecture 2: notes
 
@@ -15,7 +15,7 @@ Triage it with the [lecture map](w1l2-map.md).
 
 ## 0. Course logistics & assessment
 
-- Look at the slides on groupby (split, apply, combine) before Monday, ahead of next week's lecture. (§8)
+- 02:39 · §8: [2. Course logistics](w1l2-notes.md#2-course-logistics)
 - Graded task walkthrough at 01:56 (§6): not summarised; watch the recording.
 
 ## 1. Missing values in pandas
@@ -66,6 +66,10 @@ df["price"] = df["price"].fillna(df["price"].mean())
 - A common choice is to fill with the column mean.
 - `mean()` skips `NaN` by default, so it is the mean of only the values actually present.
 - 💬 🎬 The past exam asked exactly this: what the mean is when some values are missing.
+
+## 2. Course logistics
+
+- Look at the slides on groupby (split, apply, combine) before Monday, ahead of next week's lecture. (§8)
 
 ---
 

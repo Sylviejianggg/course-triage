@@ -1188,10 +1188,10 @@ def render_course(
         map_name = read_map_marks(conn, folder, code, transcript_id, lecture.key, rows, sections)
         labels = labels_of(conn, transcript_id)
         logistics, points = notes_of(conn, transcript_id) or ([], [])
-        body = render_map(lecture, sections, rows, key_points, points, labels)
+        body = render_map(lecture, sections, rows, key_points, points, labels, logistics)
         write(map_name, lecture, "map", body, partial(only_level_cells_differ, new=body))
         notes = None
-        if points:
+        if points or logistics:  # only logistics is notes too (ADR 0030 decision 13)
             notes = render_notes(lecture, sections, corrected(rows, labels), logistics, points)
             write(f"{lecture.key}-notes.md", lecture, "notes", notes)
         pages.append((lecture, body, notes))

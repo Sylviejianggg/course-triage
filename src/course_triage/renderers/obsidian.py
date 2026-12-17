@@ -233,49 +233,136 @@ def _anchor(heading: str, links: str) -> str:
     return obsidian_anchor(heading) if links == "obsidian" else github_slug(heading)
 
 
-def _topic_headings(points: Sequence[KnowledgePoint]) -> list[str]:
-    """The heading of each point's topic in the notes file: topics are numbered from 1."""
-    headings = []
-    topic = None
+@dataclass(eq=False)
+class _Block:
+    """One heading of the notes file below §0 and what goes under it (ADR 0030 decisions 11-12).
+
+    ``kind``: a topic (``##``), a point (``###``), or a block of logistics lines, ``##`` with a
+    number of its own between topics, ``###`` inside a topic so as not to split it."""
+
+    kind: str  # "topic" | "point" | "logistics"
+    heading: str
+    level: int  # 2 or 3
+    point: int = -1  # a point's place in the points given
+    lines: Sequence[LogisticsNote] = ()
+    parent: "_Block | None" = None  # the topic a level-3 heading sits under
+    number: int = 0  # of a level-2 heading
+    continues: "_Block | None" = None  # the earlier place of the topic this one continues
+    continued: "_Block | None" = None  # the place that continues this topic
+    anchor: str = ""
+
+
+def _topic_key(topic: str) -> str:
+    """The same topic, as far as the notes can tell: the same title, ignoring case and spaces.
+    Only the title is stored, so two topics the model gave the same title are one topic."""
+    return " ".join(topic.split()).casefold()
+
+
+def _layout(
+    points: Sequence[KnowledgePoint],
+    logistics: Sequence[LogisticsNote],
+    strings: Strings,
+    links: str = "github",
+) -> list[_Block]:
+    """The notes below §0, in the order taught: points by first § (ties as stored), each block
+    of logistics after the points that start in its § or earlier. A topic gets a numbered heading
+    where it starts and again wherever the lecture comes back to it, saying which place it
+    continues; logistics between topics get a numbered heading too, so no ``##`` repeats."""
+    order = sorted(range(len(points)), key=lambda i: points[i].first_section)
+    lines = sorted(logistics, key=lambda n: n.section)
+    flow: list[int | list[LogisticsNote]] = []
+    taken = 0
+    for i in order:
+        start = taken
+        while taken < len(lines) and lines[taken].section < points[i].first_section:
+            taken += 1
+        if taken > start:
+            flow.append(lines[start:taken])
+        flow.append(i)
+    if taken < len(lines):
+        flow.append(lines[taken:])
+
+    blocks: list[_Block] = []
     number = 0
-    for p in points:
-        if p.topic != topic:
-            topic, number = p.topic, number + 1
-        headings.append(f"{number}. {topic}")
-    return headings
+    topic: _Block | None = None
+    latest: dict[str, _Block] = {}  # each topic's last place so far
+    for at, item in enumerate(flow):
+        if isinstance(item, int):
+            p = points[item]
+            key = _topic_key(p.topic)
+            if topic is None or _topic_key(points[topic.point].topic) != key:
+                number += 1
+                before = latest.get(key)
+                heading = f"{number}. {p.topic}"
+                if before is not None:
+                    heading += strings.topic_continued.format(n=before.number)
+                topic = _Block("topic", heading, 2, point=item, number=number, continues=before)
+                if before is not None:
+                    before.continued = topic
+                latest[key] = topic
+                blocks.append(topic)
+            blocks.append(_Block("point", p.title, 3, point=item, parent=topic))
+            continue
+        prev = flow[at - 1] if at else None
+        after = flow[at + 1] if at + 1 < len(flow) else None
+        inside = (
+            isinstance(prev, int)
+            and isinstance(after, int)
+            and _topic_key(points[prev].topic) == _topic_key(points[after].topic)
+        )
+        if inside:  # its § tell it apart from another block in the same topic
+            heading = strings.notes_logistics_block + strings.cite.format(
+                x=section_list([n.section for n in item], strings.list_separator)
+            )
+            blocks.append(_Block("logistics", heading, 3, lines=item, parent=topic))
+        else:
+            number += 1
+            heading = f"{number}. {strings.notes_logistics_block}"
+            blocks.append(_Block("logistics", heading, 2, lines=item, number=number))
+            topic = None
+
+    if links == "obsidian":
+        # Obsidian opens the first heading with a link's text, so a level-3 heading the file
+        # has more than once is reached through its parent, "2. Topic#Title" (tried in Obsidian
+        # 2026-12-15); only through a parent said once, as Obsidian looks under the first.
+        said = Counter(h.strip() for h in [strings.notes_logistics, *(b.heading for b in blocks)])
+        for b in blocks:
+            through = (
+                b.parent is not None
+                and said[b.heading.strip()] > 1
+                and said[b.parent.heading.strip()] == 1
+            )
+            parent = f"{obsidian_anchor(b.parent.heading)}#" if through and b.parent else ""
+            b.anchor = parent + obsidian_anchor(b.heading)
+    else:
+        slugs = Slugs()
+        slugs(strings.notes_logistics)
+        for b in blocks:
+            b.anchor = slugs(b.heading)
+    return blocks
 
 
-def _obsidian_anchors(points: Sequence[KnowledgePoint], strings: Strings) -> list[str]:
-    """Obsidian opens the first heading with a link's text, so a title the notes file has more
-    than once is reached through its topic's heading, "2. Topic#Title" (tried in Obsidian
-    2026-12-15); only through a topic heading said once, as Obsidian looks under the first."""
-    topics = _topic_headings(points)
-    headings = [strings.notes_logistics, *dict.fromkeys(topics), *(p.title for p in points)]
-    said = Counter(h.strip() for h in headings)
-    anchors = []
-    for p, topic in zip(points, topics, strict=True):
-        through = said[p.title.strip()] > 1 and said[topic.strip()] == 1
-        anchors.append((f"{obsidian_anchor(topic)}#" if through else "") + obsidian_anchor(p.title))
-    return anchors
+def notes_subheadings(
+    points: Sequence[KnowledgePoint], logistics: Sequence[LogisticsNote], strings: Strings
+) -> list[str]:
+    """The level-3 headings of the notes file, in order: the points, and the logistics said
+    inside a topic (layer 1 checks the file against these)."""
+    return [f"### {b.heading}" for b in _layout(points, logistics, strings) if b.level == 3]
 
 
 def _point_anchors(
-    points: Sequence[KnowledgePoint], strings: Strings, links: str = "github"
+    points: Sequence[KnowledgePoint],
+    strings: Strings,
+    links: str = "github",
+    logistics: Sequence[int] = (),
 ) -> list[str]:
-    """The anchor of each point's heading in the notes file, in the order rendered."""
-    if links == "obsidian":
-        return _obsidian_anchors(points, strings)
-    slugs = Slugs()
-    slugs(strings.notes_logistics)
-    anchors = []
-    topic = None
-    n = 0
-    for p in points:
-        if p.topic != topic:
-            topic, n = p.topic, n + 1
-            slugs(f"{n}. {topic}")
-        anchors.append(slugs(p.title))
-    return anchors
+    """The anchor of each point's heading in the notes file, in the order given. ``logistics``:
+    the § of the lecture's logistics lines, whose headings come between the points."""
+    lines = [LogisticsNote("", n) for n in logistics]  # only where they go matters here
+    by_point = {
+        b.point: b.anchor for b in _layout(points, lines, strings, links) if b.kind == "point"
+    }
+    return [by_point[i] for i in range(len(points))]
 
 
 def render_map(
@@ -285,14 +372,16 @@ def render_map(
     key_points: Sequence[KeyPoint],
     points: Sequence[KnowledgePoint] = (),
     labels: Sequence[Label] = (),
+    logistics: Sequence[LogisticsNote] = (),
 ) -> str:
-    """The map; ``rows`` as the model made them, ``labels`` the reader's marks on them."""
+    """The map; ``rows`` as the model made them, ``labels`` the reader's marks on them;
+    ``points`` and ``logistics``: the lecture's notes, which the map links to."""
     S = lecture.strings
     notes_file = f"{lecture.key}-notes.md"
-    anchors = _point_anchors(points, S, lecture.links)
+    anchors = _point_anchors(points, S, lecture.links, [n.section for n in logistics])
     by_n = {s.n: s for s in sections}
     out = [f"# {S.map_title.format(heading=lecture.heading)}", "", S.map_note, ""]
-    if points:
+    if points or logistics:  # a lecture with only logistics has notes too (ADR 0030)
         out += [S.study_in_notes.format(href=notes_file), ""]
     out += [S.map_header, "|---|---|---|---|---|---|---|"]
     unverified = []
@@ -357,7 +446,16 @@ def render_notes(
     logistics: Sequence[LogisticsNote],
     points: Sequence[KnowledgePoint],
 ) -> str:
+    """The notes in the order taught (ADR 0030 decisions 11-12). §0 says where in the lecture
+    the course itself came up, and links there; the lines are where they were said."""
     S = lecture.strings
+    notes_file = f"{lecture.key}-notes.md"
+    blocks = _layout(points, logistics, S, lecture.links)
+    by_n = {s.n: s for s in sections}
+
+    def link(b: _Block, text: str) -> str:
+        return f"[{_link_text(text)}]({notes_file}#{b.anchor})"
+
     out = [
         f"# {S.notes_title.format(heading=lecture.heading)}",
         "",
@@ -370,33 +468,57 @@ def render_notes(
     ]
     unverified = []
     graded = [s for s in sections if s.kind == "graded"]
-    if not logistics and not graded:
+    said = [b for b in blocks if b.kind == "logistics"]
+    if not said and not graded:
         out.append(S.no_logistics)
-    for n in logistics:
-        out.append(f"- {n.text}{S.cite.format(x=f'§{n.section}')}" + (" ⚠️" if n.problems else ""))
-        unverified += [S.unverified_logistics.format(n=n.section, problem=p) for p in n.problems]
+    for b in said:
+        first = min(n.section for n in b.lines)
+        out.append(
+            S.logistics_at.format(
+                time=clock(by_n[first].start_ms) if first in by_n else "—",
+                sections=section_list([n.section for n in b.lines], S.list_separator),
+                link=link(b, b.heading if b.parent is None else b.parent.heading),
+            )
+        )
     for s in graded:
         out.append(S.graded_note.format(title=S.graded_title, time=clock(s.start_ms), n=s.n))
-    heading = None
-    for p, topic in zip(points, _topic_headings(points), strict=True):
-        if topic != heading:
-            heading = topic
-            out += ["", f"## {topic}"]
-        span = section_span(p.first_section, p.last_section)
-        meta = [span, LEVEL_MARK[level_of(p, rows)]]
-        if p.slides:
-            meta.append(S.slides_meta.format(pages=_pages(p.slides, p.pages)))
-        if p.related:
-            meta.append(S.related_meta.format(names=", ".join(p.related)))
-        out += [
-            "",
-            f"### {p.title}",
-            "",
-            f"*{' · '.join(meta)}*" + (" ⚠️" if p.problems else ""),
-            "",
-            p.body,
-        ]
-        unverified += [f"{p.title}: {x}" for x in p.problems]
+    for b in blocks:
+        out += ["", f"{'#' * b.level} {b.heading}"]
+        if b.kind == "topic":
+            nav = (
+                [S.continued_from.format(link=link(b.continues, b.continues.heading))]
+                if b.continues
+                else []
+            )
+            if b.continued:
+                nav.append(S.continued_in.format(link=link(b.continued, b.continued.heading)))
+            if nav:
+                text = " · ".join(nav)
+                out += ["", f"*{text[:1].upper()}{text[1:]}*"]
+        elif b.kind == "logistics":
+            out.append("")
+            for n in b.lines:
+                out.append(
+                    f"- {n.text}{S.cite.format(x=f'§{n.section}')}" + (" ⚠️" if n.problems else "")
+                )
+                unverified += [
+                    S.unverified_logistics.format(n=n.section, problem=x) for x in n.problems
+                ]
+        else:
+            p = points[b.point]
+            span = section_span(p.first_section, p.last_section)
+            meta = [span, LEVEL_MARK[level_of(p, rows)]]
+            if p.slides:
+                meta.append(S.slides_meta.format(pages=_pages(p.slides, p.pages)))
+            if p.related:
+                meta.append(S.related_meta.format(names=", ".join(p.related)))
+            out += [
+                "",
+                f"*{' · '.join(meta)}*" + (" ⚠️" if p.problems else ""),
+                "",
+                p.body,
+            ]
+            unverified += [f"{p.title}: {x}" for x in p.problems]
     out += ["", "---", ""]
     # Worked out here, not stored: the red ones follow the map as the reader corrected it, as
     # the levels above do (ADR 0015).
@@ -413,6 +535,11 @@ def render_notes(
     ]
     out += _unverified(unverified, S)
     return "\n".join(out) + "\n"
+
+
+def _link_text(text: str) -> str:
+    """Text for inside a link's brackets: a bracket of its own would end the link."""
+    return text.replace("[", "\\[").replace("]", "\\]")
 
 
 def render_index(
@@ -450,7 +577,12 @@ def render_index(
     for (week, seq), lecture_entries in by_lecture.items():
         # Anchors come from the notes file's own headings, in its own language (ADR 0023).
         notes_strings = strings_for(lecture_entries[0].language)
-        slugs = _point_anchors([_as_point(e) for e in lecture_entries], notes_strings, links)
+        slugs = _point_anchors(
+            [_as_point(e) for e in lecture_entries],
+            notes_strings,
+            links,
+            lecture_entries[0].logistics,
+        )
         linked += [
             (e, f"w{week}l{seq}-notes.md#{a}") for e, a in zip(lecture_entries, slugs, strict=True)
         ]
