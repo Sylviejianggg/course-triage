@@ -1,9 +1,8 @@
 """What the map and notes models are given about one lecture (ADR 0016).
 
 - The transcript, grouped by § section, as numbered lines: the model cites evidence by line.
-- **Graded sections are never sent.** Their lines are replaced by one placeholder, without
-  line numbers, so nothing the lecturer said about assessed work can reach the map, the key
-  points or the notes, and no evidence can point into it (red line, design §9).
+  Graded sections are sent like the others (ADR 0030 decision 2): the prompts say to write
+  only what the lecturer said about the assessed work, never how to do it.
 - The slides for this lecture and the course documents, page by page.
 - Ed: staff posts only; students' posts never get here (``store.ed.staff_threads``).
 """
@@ -13,8 +12,6 @@ from dataclasses import dataclass
 
 from course_triage.models import EdThread, Material, Section
 from course_triage.pipelines.lines import Line
-
-GRADED_PLACEHOLDER = "[graded task walkthrough omitted]"
 
 
 def assign_lines(lines: Sequence[Line], sections: Sequence[Section]) -> dict[int, int]:
@@ -46,11 +43,9 @@ class LectureInput:
     def section_of_line(self) -> dict[int, int]:
         return assign_lines(self.lines, self.sections)
 
-    def visible_lines(self) -> dict[int, Line]:
-        """The lines the model sees: all but those of graded sections."""
-        graded = {s.n for s in self.sections if s.kind == "graded"}
-        of = self.section_of_line
-        return {line.n: line for line in self.lines if of[line.n] not in graded}
+    def line_by_n(self) -> dict[int, Line]:
+        """The lines the model sees, by number: every line of the lecture."""
+        return {line.n: line for line in self.lines}
 
 
 def render_transcript(inp: LectureInput) -> str:
@@ -61,10 +56,7 @@ def render_transcript(inp: LectureInput) -> str:
     out = ["<transcript>"]
     for s in inp.sections:
         out.append(f"§{s.n} {s.kind}: {s.title}")
-        if s.kind == "graded":
-            out.append(GRADED_PLACEHOLDER)
-        else:
-            out.extend(f"[{line.n}] {line.text}" for line in by_section.get(s.n, []))
+        out.extend(f"[{line.n}] {line.text}" for line in by_section.get(s.n, []))
     out.append("</transcript>")
     return "\n".join(out)
 

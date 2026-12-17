@@ -64,7 +64,7 @@ def test_the_fixed_text_is_chinese() -> None:
         EN.map_header,
         EN.key_points,
         EN.notes_logistics,
-        EN.graded_title,
+        EN.graded_mark,
         "Recording §",
         "This row",
         "watch the recording",
@@ -81,14 +81,14 @@ def test_a_document_named_in_the_evidence_column_takes_chinese_brackets() -> Non
     assert "往年考题 (" not in map_md
 
 
-def test_a_graded_section_shows_the_chinese_title_not_the_stored_one() -> None:
+def test_a_graded_section_takes_the_chinese_mark() -> None:
+    """ADR 0030 decision 4: the title is the model's; the mark is the program's."""
     (_, inp, _, _, _, _), map_md, notes_md = rendered("w1l2")
     graded = next(s for s in inp.sections if s.kind == "graded")
-    assert graded.title == EN.graded_title  # what the database holds
     row = next(line for line in map_md.splitlines() if line.startswith(f"| §{graded.n} |"))
     cells = [c.strip() for c in row.split("|")[1:-1]]
-    assert (cells[2], cells[5], cells[6]) == ("计分作业讲解", "计分作业讲解", f"录播 §{graded.n}")
-    assert f"- 计分作业讲解，01:56（§{graded.n}）：不做摘要，请看录播。" in notes_md
+    assert (cells[2], cells[3]) == (f"{graded.title}（计分）", "🔴")
+    assert re.search(rf"^\*§{graded.n} · 🔴[^*]*\*（计分）$", notes_md, re.MULTILINE)
 
 
 def test_layer_one_checks_pass_on_chinese_files() -> None:
@@ -110,19 +110,17 @@ def test_citations_take_chinese_brackets() -> None:
     assert not re.search(r" \(§\d+\)", map_md + notes_md)
 
 
-def test_layer_one_reads_a_graded_citation_in_chinese_brackets() -> None:
-    """Red line: the checks find a graded § cited in full-width brackets, not only in ASCII ones."""
-    (_, inp, rows, _, _, points), map_md, notes_md = rendered("w1l2")
+def test_layer_one_reads_the_chinese_graded_mark() -> None:
+    """Decision 7 on a Chinese file: the mark it looks for is the Chinese one."""
+    (_, inp, rows, _, logistics, points), map_md, notes_md = rendered("w1l2")
     n = next(s.n for s in inp.sections if s.kind == "graded")
-    heading = f"### {ZH.key_point_heading['forget']}\n"
-    assert heading in map_md
-    cited = map_md.replace(heading, f"{heading}\n- 提示（w1l2 p.2 · §{n}）\n", 1)
-    assert "red line: a key point in the map file cites a graded §" in map_file_failures(
-        cited, inp.sections, rows, (), ZH
+    unmarked = map_md.replace("（计分）", "", 1)
+    assert f"map file: graded §{n} is not marked as graded" in map_file_failures(
+        unmarked, inp.sections, rows, (), ZH
     )
-    leaked = notes_md.replace("请看录播。", f"请看录播。\n- 周五截止（§{n}）", 1)
-    assert any(
-        "red line: notes file" in f for f in notes_file_failures(leaked, inp.sections, points, ZH)
+    bare = notes_md.replace("*（计分）", "*", 1)
+    assert "notes file: 0 points marked as graded for 1 from graded §" in notes_file_failures(
+        bare, inp.sections, points, ZH, logistics
     )
 
 

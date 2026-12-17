@@ -1,5 +1,6 @@
 """Layer-1 checks: the recorded demo passes, and each breach is caught by the check meant for it."""
 
+import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -97,9 +98,9 @@ def test_the_recorded_run_passes(run: Run) -> None:
     c = run.check()
     assert c.failures == ()
     assert c.max_gap_ms < 2000
-    assert c.evidence == (11, 11)
-    assert c.references == (18, 18)
-    assert (c.content_covered, c.red_covered, c.nb_boxes) == ((4, 4), (4, 4), (3, 3))
+    assert c.evidence == (16, 16)  # the graded row's evidence too (ADR 0030)
+    assert c.references == (25, 25)
+    assert (c.content_covered, c.red_covered, c.nb_boxes) == ((5, 5), (6, 6), (3, 3))
     assert c.possible_graded == ()  # the graded walkthrough was found by segmentation
 
 
@@ -141,7 +142,7 @@ def edited(text: str | None, old: str, new: str) -> str:
 def test_map_file_shape(run: Run) -> None:
     row4 = next(line for line in (run.map_text or "").splitlines() if line.startswith("| §4 |"))
     dropped = run.check(map_text=edited(run.map_text, row4 + "\n", ""))
-    assert "map file: 7 table rows for 8 §" in dropped.failures
+    assert "map file: 8 table rows for 9 §" in dropped.failures
     relevelled = run.check(map_text=edited(run.map_text, row4, row4.replace("🔴", "🟡")))
     assert "map file: §4 level '🟡' is not the stored one" in relevelled.failures
 
@@ -152,35 +153,59 @@ def test_an_aligned_map_header_is_still_the_header(run: Run) -> None:
     assert run.check(map_text=edited(run.map_text, header, aligned)).failures == ()
 
 
-def test_red_line_on_the_map_file(run: Run) -> None:
-    leaked = edited(
-        run.map_text,
-        f"| Graded task walkthrough | Recording §{GRADED} |",
-        f"| Assignment 1 is due Friday | Recording §{GRADED} |",
+def test_a_graded_row_on_the_map_file(run: Run) -> None:
+    """ADR 0030 decision 7: 🔴, and marked. Reverse-verified: without either check this fails."""
+    assert not run.check().failures
+    row = next(line for line in run.map_text.splitlines() if line.startswith(f"| §{GRADED} |"))
+    unmarked = edited(run.map_text, row, row.replace(" (Graded) |", " |", 1))
+    assert f"map file: graded §{GRADED} is not marked as graded" in (
+        run.check(map_text=unmarked).failures
     )
-    assert any(f.startswith("red line: map file") for f in run.check(map_text=leaked).failures)
-    cited = edited(
-        run.map_text, "### 🫥 Easy to forget\n", f"### 🫥 Easy to forget\n\n- Hint (§{GRADED})\n"
+    yellow = [replace(r, level="yellow") if r.section == GRADED else r for r in run.rows]
+    assert f"map file: graded §{GRADED} is not 🔴" in run.check(rows=yellow).failures
+
+
+def test_a_graded_section_in_the_notes_file(run: Run) -> None:
+    """Decision 7: a graded § has notes, and each knowledge point from it is marked."""
+    taught = [p for p in run.points if p.first_section <= GRADED <= p.last_section]
+    assert taught
+    others = [p for p in run.points if p not in taught]
+    elsewhere = [n for n in run.logistics if n.section != GRADED]
+    assert f"notes file: nothing in the notes for graded §{GRADED}" in (
+        run.check(points=others, logistics=elsewhere).failures
     )
-    assert "red line: a key point in the map file cites a graded §" in (
-        run.check(map_text=cited).failures
+    marked = len(taught)
+    bare = run.notes_text.replace("* (Graded)\n", "*\n")
+    assert f"notes file: 0 points marked as graded for {marked} from graded §" in (
+        run.check(notes_text=bare).failures
+    )
+    extra = re.sub(
+        r"^(\*§4 · [^\n]*\*)$", r"\1 (Graded)", run.notes_text, count=1, flags=re.MULTILINE
+    )
+    assert extra != run.notes_text
+    assert f"notes file: {marked + 1} points marked as graded for {marked} from graded §" in (
+        run.check(notes_text=extra).failures
     )
 
 
-def test_red_line_on_the_notes_file(run: Run) -> None:
-    leaked = edited(
-        run.notes_text, "watch the recording.", "watch the recording.\n- It is due Friday (§6)"
-    )
-    assert any("red line: notes file" in f for f in run.check(notes_text=leaked).failures)
-    point = edited(run.notes_text, "*§4 · 🔴", f"*§{GRADED} · 🔴")
-    assert any("graded §6 only" in f for f in run.check(notes_text=point).failures)
+def test_a_graded_section_with_only_a_deadline_has_notes(run: Run) -> None:
+    """Decision 7: where the lecturer only gave a deadline, a logistics line is the notes."""
+    others = [p for p in run.points if not p.first_section <= GRADED <= p.last_section]
+    elsewhere = [n for n in run.logistics if n.section != GRADED]
+    due = LogisticsNote("Assignment 1 is due in week 4.", GRADED, ())
+    c = run.check(points=others, logistics=[*elsewhere, due])
+    assert not [f for f in c.failures if f"graded §{GRADED}" in f]
+    noted, red = c.red_covered
+    assert noted == red
+    assert run.check(points=others, logistics=elsewhere).red_covered == (red - 1, red)
 
 
 def test_notes_file_shape(run: Run) -> None:
     no_level = edited(run.notes_text, "*§4 · 🔴", "*§4")
     assert any("no level" in f for f in run.check(notes_text=no_level).failures)
+    n = len(run.points)
     one_less = run.check(points=run.points[:-1]).failures
-    assert "notes file: 4 point headings for 3 points" in one_less
+    assert f"notes file: {n} point headings for {n - 1} points" in one_less
     code = run.notes_text + "\n```python\n### a comment, not a heading\n```\n"
     assert not any("point headings" in f for f in run.check(notes_text=code).failures)
 
@@ -211,28 +236,30 @@ def test_unverified_evidence_and_references_are_counted(run: Run) -> None:
         replace(r, problems=("evidence: the quote is not on line 9",)) if r.section == 2 else r
         for r in run.rows
     ]
-    assert run.check(rows=rows).evidence == (10, 11)
+    assert run.check(rows=rows).evidence == (15, 16)
     rows = [
         replace(r, problems=("where: 'w1l2' has no page 9 (1..6)",)) if r.section == 2 else r
         for r in run.rows
     ]
     c = run.check(rows=rows)
-    assert (c.evidence, c.references) == ((11, 11), (17, 18))
+    assert (c.evidence, c.references) == ((16, 16), (24, 25))
     points = [replace(run.points[0], problems=("code: 1 of 2 lines not on the cited pages",))]
-    assert run.check(points=points + run.points[1:]).references == (17, 18)
+    assert run.check(points=points + run.points[1:]).references == (24, 25)
 
 
 def test_sections_without_notes(run: Run) -> None:
     c = run.check(points=[p for p in run.points if not p.first_section <= 4 <= p.last_section])
-    assert (c.content_covered, c.red_covered) == ((3, 4), (3, 4))
+    assert (c.content_covered, c.red_covered) == ((4, 5), (5, 6))
 
 
 def test_a_red_logistics_section_counts_as_noted_by_its_logistics_line(run: Run) -> None:
-    # §8 is logistics, yellow on the map, with one line in the notes' logistics
-    assert [n.section for n in run.logistics] == [8]
+    # §8 is logistics, yellow on the map, with a line in the notes' logistics
+    assert 8 in [n.section for n in run.logistics]
     rows = [replace(r, level="red") if r.section == 8 else r for r in run.rows]
-    assert run.check(rows=rows).red_covered == (5, 5)
-    assert run.check(rows=rows, logistics=[]).red_covered == (4, 5)
+    points = [p for p in run.points if not p.first_section <= 8 <= p.last_section]
+    assert run.check(rows=rows, points=points).red_covered == (7, 7)
+    elsewhere = [n for n in run.logistics if n.section != 8]
+    assert run.check(rows=rows, points=points, logistics=elsewhere).red_covered == (6, 7)
 
 
 def test_nb_box_left_out_of_easy_to_forget(run: Run) -> None:

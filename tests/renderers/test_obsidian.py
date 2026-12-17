@@ -96,9 +96,9 @@ def test_the_map_page() -> None:
     )
     table = [line for line in md.splitlines() if re.match(r"\| §\d", line)]
     assert len(table) == len(rows)
-    assert (
-        "| §6 | 01:56 | Graded task walkthrough | 🔴 | Assessment info "
-        "| Graded task walkthrough | Recording §6 |" in md
+    assert (  # the title is the model's, the mark the program's (ADR 0030 decision 4)
+        "| §6 | 01:56 | Assignment 1 (Graded) | 🔴 | Assessment info "
+        "| Assignment 1 | This row · [notes](w1l2-notes.md#assignment-1) |" in md
     )
     assert "| Past exam (past_exam) |" in md
     for heading in ("## 📌 Key points", "### 🫥 Easy to forget"):
@@ -107,14 +107,13 @@ def test_the_map_page() -> None:
     assert "Unverified references" not in md
 
 
-def test_a_point_spanning_a_graded_section_adds_no_link_to_its_row() -> None:
-    """Red line (ADR 0026): the graded row shows only its time. Reverse-verified: without the
-    graded check in ``render_map`` this test fails."""
+def test_a_point_spanning_a_graded_section_links_from_every_row_it_takes_in() -> None:
+    """A graded row is a row like the others (ADR 0030): its notes are linked from it."""
     lecture, inp, rows, key_points, _, points = demo("w1l2")
     points[0] = replace(points[0], first_section=5, last_section=7)
     md = render_map(lecture, inp.sections, rows, key_points, points)
-    assert re.search(r"^\| §6 .*\| Recording §6 \|$", md, re.MULTILINE)
-    assert re.search(r"^\| §5 .*\[notes\]", md, re.MULTILINE)  # its neighbours keep the link
+    for n in (5, 6):  # §7 is chatter, with nowhere to study it
+        assert re.search(rf"^\| §{n} .*\[notes\]\(w1l2-notes\.md#", md, re.MULTILINE), n
     assert map_file_failures(md, inp.sections, rows) == []
 
 
@@ -176,8 +175,9 @@ def test_the_notes_page() -> None:
     lecture, inp, rows, _, logistics, points = demo("w1l2")
     md = render_notes(lecture, inp.sections, rows, logistics, points)
     assert "## 0. Course logistics & assessment" in md
-    assert "- Graded task walkthrough at 01:56 (§6): not summarised; watch the recording." in md
-    assert "bike hire" not in md
+    assert "not summarised" not in md  # no fixed line for a graded § (ADR 0030)
+    # Written as taught, its § and level marked as graded (decision 4).
+    assert "### Assignment 1\n\n*§6 · 🔴* (Graded)\n\n" in md
     assert "### What a missing value is\n\n*§2 · 🔴 · slides w1l2 p.2 · related: lab2*" in md
 
 

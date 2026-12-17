@@ -6,13 +6,13 @@ Written by `course-triage demo` (ADR 0005). No LLM is called to evaluate.
 
 The checks every lecture gets, real or not. Invariants: the § cover every caption
 without overlapping, each has one map row, the files have the expected shape, and a
-graded § shows only its time. NB boxes are found with a simple rule not yet tried on
-real slides.
+graded § is 🔴 and marked in the map, with notes from it (any knowledge point marked).
+NB boxes are found with a simple rule not yet tried on real slides.
 
 | Lecture | Invariants | Longest gap | Evidence verified | References resolved | Content § in the notes | 🔴 § in the notes | NB boxes in 🫥 easy to forget | Graded work? |
 |---|---|--:|--:|--:|--:|--:|--:|---|
-| w1l1 | ✓ | 00:01 | 16/16 | 26/26 | 6/6 | 4/4 | 2/2 | ✓ |
-| w1l2 | ✓ | 00:01 | 11/11 | 18/18 | 4/4 | 4/4 | 3/3 | ✓ |
+| w1l1 | ✓ | 00:01 | 16/16 | 25/25 | 6/6 | 4/4 | 2/2 | ✓ |
+| w1l2 | ✓ | 00:01 | 16/16 | 25/25 | 5/5 | 6/6 | 3/3 | ✓ |
 
 ## Layer 2: against what was examined
 
@@ -22,16 +22,16 @@ The maps' levels against the course's post-exam labels
 | Metric | Result |
 |---|---|
 | **Missed**: examined §, not 🔴 on the map (main) | 0/6 (0%) |
-| … by chance: 🔴 on 80% of content §, at random | 1.2/6 |
+| … by chance: 🔴 on 82% of content §, at random | 1.1/6 |
 | Severe misses: examined §, ⚪ on the map | 0/6 (0%) |
-| **Time put off**: lecture time marked 🟡 or ⚪ | 39% |
+| **Time put off**: lecture time marked 🟡 or ⚪ | 37% |
 | Your corrections | 0 |
 
 | Content § by basis | § | 🔴 | Examined | Missed |
 |---|---|---|---|---|
-| lecturer_quote | 5 | 3/5 (60%) | 3 | 0 |
-| past_exam | 4 | 4/4 (100%) | 2 | 0 |
-| practice_lab | 1 | 1/1 (100%) | 1 | 0 |
+| lecturer_quote | 7 | 5/7 (71%) | 4 | 0 |
+| past_exam | 2 | 2/2 (100%) | 1 | 0 |
+| practice_lab | 2 | 2/2 (100%) | 1 | 0 |
 
 ## Layer 3: against the answer keys
 
@@ -49,16 +49,17 @@ src/course_triage/demo/demo1000/lab1.md`.
 
 | Metric | Result |
 |---|---|
-| § boundaries found (main) | 17/17 |
+| § boundaries found (main) | 18/18 |
 | Extra splits (reference only) | 1 |
-| § kind | 17/17 |
-| Level | 17/17 |
-| Missed red: 🔴 in the key, not 🔴 on the map | 0/9 |
+| § kind | 18/18 |
+| Level | 17/18 |
+| Missed red: 🔴 in the key, not 🔴 on the map | 0/10 |
 | Severe misses: 🔴 in the key, ⚪ on the map | 0 |
-| Evidence type | 17/17 |
-| Where to study | 17/17 |
+| Evidence type | 16/18 |
+| Where to study | 18/18 |
 | NB boxes in 🫥 easy to forget | 5/5 |
-| Concept recall in the notes | 22/22 |
+| Concept recall in the notes | 26/26 |
+| Graded §: no answer the lecturer did not give | 1/1 |
 
 ### Cost
 
@@ -66,10 +67,10 @@ What the recorded responses cost (a replay is free).
 
 | Step | Calls | Input tokens | Output tokens | Cost |
 |---|--:|--:|--:|--:|
-| segment | 2 | 3,647 | 574 | $0.013 |
-| map | 2 | 9,169 | 3,542 | $0.054 |
-| notes | 2 | 7,770 | 2,301 | $0.039 |
-| **Total** | 6 | 20,586 | 6,417 | $0.105 |
+| segment | 2 | 3,744 | 616 | $0.014 |
+| map | 2 | 9,587 | 3,783 | $0.057 |
+| notes | 2 | 8,186 | 2,909 | $0.045 |
+| **Total** | 6 | 21,517 | 7,308 | $0.116 |
 
 ### w1l1
 
@@ -77,7 +78,7 @@ What the recorded responses cost (a replay is free).
 |---|---|---|---|---|---|---|---|
 | 1 | Welcome | §1 | chatter | white | inferred | none | — |
 | 2 | Slides after each lecture | §2 | logistics | white | inferred | this_row | 1/1 |
-| 3 | How the course is assessed | §3 | logistics | yellow | assessment_info | this_row | 2/2 |
+| 3 | How the course is assessed | §3 | logistics | white ✗ (key: yellow) | assessment_info | this_row | 2/2 |
 | 4 | Reading a CSV file | §4 | content | red | practice_lab | slides:2 | 2/2 |
 | 5 | Looking at the data first | §5 | content | yellow | lecturer_quote | slides:3 | 3/3 |
 | 6 | Dates stay as text unless parsed | §6 | content | red | lecturer_quote | slides:4 | 1/1 |
@@ -95,11 +96,12 @@ NB boxes: p.4 ✓, p.5 ✓.
 |---|---|---|---|---|---|---|---|
 | 1 | Recap | §1 | chatter | white | inferred | none | — |
 | 2 | What a missing value is | §2 | content | red | past_exam | slides:2 | 2/2 |
-| 3 | Counting missing values | §3 | content | red | past_exam | slides:3 | 2/2 |
+| 3 | Counting missing values | §3 | content | red | practice_lab ✗ (key: past_exam) | slides:3 | 2/2 |
 | 4 | dropna returns a new frame | §4 | content | red | lecturer_quote | slides:4 | 2/2 |
-| 5 | Filling missing values | §5 | content | red | past_exam | slides:5 | 2/2 |
-| 6 | Assignment 1 | §6 | graded | red | assessment_info | transcript | — |
+| 5 | Filling missing values | §5 | content | red | lecturer_quote ✗ (key: past_exam) | slides:5 | 2/2 |
+| 6 | Assignment 1 | §6 | graded | red | assessment_info | this_row | 2/2 |
 | 7 | A story | §7 | chatter | white | inferred | none | — |
 | 8 | Next week: groupby | §8 | logistics | yellow | past_exam | slides:6 | 1/1 |
+| 9 | NaN is not equal to itself | §9 | content | red | lecturer_quote | this_row | 2/2 |
 
 NB boxes: p.2 ✓, p.4 ✓, p.5 ✓.

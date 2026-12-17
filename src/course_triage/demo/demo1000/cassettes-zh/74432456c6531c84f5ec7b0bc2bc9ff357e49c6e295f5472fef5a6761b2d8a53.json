@@ -1,0 +1,334 @@
+{
+  "request": {
+    "betas": [
+      "server-side-fallback-2026-07-01"
+    ],
+    "fallbacks": "default",
+    "max_tokens": 64000,
+    "messages": [
+      {
+        "content": "<slides name=\"w1l2\" pages=\"6\">\n--- page 1 ---\n# Week 1 · Missing values\n\nDEMO1000 Introduction to Data Wrangling\n--- page 2 ---\n# What is missing?\n\n- An empty cell is read as `NaN` (\"not a number\")\n- `NaN` is a float\n\n> NB: one NaN turns an integer column into floats.\n--- page 3 ---\n# Finding missing values\n\n```python\ndf.isna()  # True where missing\ndf.isna().sum()  # missing values per column\n```\n--- page 4 ---\n# Dropping\n\n```python\nclean = df.dropna()\n```\n\n> NB: dropna() returns a new DataFrame; the original is unchanged unless you assign it back.\n--- page 5 ---\n# Filling\n\n```python\ndf[\"price\"] = df[\"price\"].fillna(df[\"price\"].mean())\n```\n\n> NB: mean() skips NaN by default.\n--- page 6 ---\n# Next week\n\n- `groupby`: split, apply, combine\n</slides>\n\n<map>\n§1 white (none): 课程开场，回顾上节课加载数据和日期内容，并提到小测中有人在日期上出错。\n§2 red (w1l2 p.2): 缺失值在 pandas 中是 NaN（not a number，非数字），空单元格会被读成 NaN，NaN 是 float，所以含一个 NaN 的整数列会变成 float 列。\n§3 red (w1l2 p.3): 用 df.isna() 找出缺失位置（缺失处为 True），再用 df.isna().sum() 统计每列缺失值数量，这是处理新数据集的第一步。\n§4 red (w1l2 p.4): df.dropna() 返回新的 DataFrame，不会修改原 df；如果不把结果赋值回去，原数据不变，期末考试会考这一点。\n§5 red (w1l2 p.5): 用 fillna 填充缺失值，常用列的 mean() 来填；mean() 默认跳过 NaN，所以是已有数值的平均值，往年考试考过。\n§6 red (this_row): 作业一（Assignment 1，第 4 周截止）的任务二：清洗 bike hire 数据集并报告剩余多少次行程；老师不会说明该删哪些行，这需要自己判断；要仔细阅读说明，尤其是关于重复行程（duplicate trips）的部分。\n§7 white (none): 老师讲了自己第一份工作中因为一个缺失值误删半张客户表的故事，只是闲聊。\n§8 white (w1l2 p.6): 下周预告：groupby 可按类别汇总，例如每家 cafe 的总销售额，建议周一前先看slides。\n§9 red (this_row): NaN 不等于任何值，包括它自己，所以 x == NaN 的判断永远是 False；老师说这个也会考期末。\n§10 white (none): 结束语，感谢大家，仅提醒上一节的 NaN 内容也会考。\n</map>\n\n<course_documents>\noutline (outline)\npast_exam (past_exam)\nlab1 (practice)\nlab2 (practice)\n</course_documents>\n\n<transcript>\n§1 chatter: Recap and quiz remark（回顾与小测评论）\n[0] Okay, let's get started. Last time we loaded data and looked at it.\n[1] We also talked about dates, and I can see from the quiz that a few of you already got bitten.\n§2 content: Missing values, NaN（缺失值）\n[2] Today is all about missing values. In pandas a missing value is naan, which stands for not a number.\n[3] It shows up when a cell in the file is empty.\n[4] naan is a float, so an integer column with one missing value turns into floats.\n[5] You will see this in lab two, so watch for it.\n§3 content: Detecting missing values with isna（检测缺失值）\n[6] To find them, use is NA, it gives you True where the value is missing.\n[7] Chain it with sum and you get the number of missing values in each column.\n[8] That's the first thing to run on any new data set.\n§4 content: Dropping rows with dropna（删除缺失行）\n[9] If you decide to remove the rows with missing values, use drop in a.\n[10] Here is the trap.\n[11] drop in a does not change your data frame. It gives you a new one.\n[12] If you don't assign the result back, nothing happens, and you will wonder why.\n[13] This will be on the final, I promise you.\n§5 content: Filling with fillna and the mean（填充缺失值）\n[14] The other option is to fill them in, with fill in a.\n[15] A common choice is to fill with the mean of the column.\n[16] Remember, the mean skips missing values by default, so it is the mean of the values you actually have.\n[17] The past exam asked exactly this, what the mean is when some values are missing.\n§6 graded: Assignment 1, task 2（作业一任务二）\n[18] Now a few words about Assignment one, which is due in week four.\n[19] In task two you will clean the bike hire data set and report how many trips are left.\n[20] I won't tell you which rows to drop, deciding that is the point of the task.\n[21] Read the specification carefully, especially the part about duplicate trips.\n§7 chatter: Story about deleting a table（删表的故事）\n[22] Quick story. In my first job I deleted half a customer table because of one missing value.\n[23] My manager was very calm about it, which was somehow worse.\n[24] Anyway, that is why I care about this so much.\n§8 logistics: Next week: groupby preview（下周预告）\n[25] Next week we start group buy, which lets you summarise by category.\n[26] For example, total sales for each cafe.\n[27] Have a look at the slides before Monday if you can.\n§9 content: NaN is not equal to itself（NaN 不等于自身）\n[28] Oh, one more thing about missing values before you go.\n[29] naan is not equal to anything, not even itself, so a test like x double equals naan is always False.\n§10 chatter: Closing（结束语）\n[30] This one is on the final too. Okay, thanks everyone.\n</transcript>\n\nWrite the notes for this lecture.",
+        "role": "user"
+      }
+    ],
+    "model": "claude-sonnet-5-5",
+    "output_config": {
+      "format": {
+        "schema": {
+          "$defs": {
+            "Evidence": {
+              "additionalProperties": false,
+              "properties": {
+                "line": {
+                  "description": "A line number from this section",
+                  "title": "Line",
+                  "type": "integer"
+                },
+                "quote": {
+                  "description": "Short exact quote from that line, at most 15 words",
+                  "title": "Quote",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "line",
+                "quote"
+              ],
+              "title": "Evidence",
+              "type": "object"
+            },
+            "LogisticsOut": {
+              "additionalProperties": false,
+              "properties": {
+                "section": {
+                  "title": "Section",
+                  "type": "integer"
+                },
+                "text": {
+                  "title": "Text",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
+                "section"
+              ],
+              "title": "LogisticsOut",
+              "type": "object"
+            },
+            "PointOut": {
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "description": "Markdown",
+                  "title": "Body",
+                  "type": "string"
+                },
+                "evidence": {
+                  "$ref": "#/$defs/Evidence"
+                },
+                "first_section": {
+                  "title": "First Section",
+                  "type": "integer"
+                },
+                "last_section": {
+                  "title": "Last Section",
+                  "type": "integer"
+                },
+                "pages": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "title": "Pages",
+                  "type": "array"
+                },
+                "related": {
+                  "description": "Names of course documents, or empty",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Related",
+                  "type": "array"
+                },
+                "slides": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Slides"
+                },
+                "title": {
+                  "title": "Title",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title",
+                "first_section",
+                "last_section",
+                "slides",
+                "pages",
+                "body",
+                "evidence",
+                "related"
+              ],
+              "title": "PointOut",
+              "type": "object"
+            },
+            "TopicOut": {
+              "additionalProperties": false,
+              "properties": {
+                "points": {
+                  "items": {
+                    "$ref": "#/$defs/PointOut"
+                  },
+                  "title": "Points",
+                  "type": "array"
+                },
+                "title": {
+                  "title": "Title",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title",
+                "points"
+              ],
+              "title": "TopicOut",
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "logistics": {
+              "items": {
+                "$ref": "#/$defs/LogisticsOut"
+              },
+              "title": "Logistics",
+              "type": "array"
+            },
+            "topics": {
+              "description": "In lecture order",
+              "items": {
+                "$ref": "#/$defs/TopicOut"
+              },
+              "title": "Topics",
+              "type": "array"
+            }
+          },
+          "required": [
+            "logistics",
+            "topics"
+          ],
+          "title": "NotesOut",
+          "type": "object"
+        },
+        "type": "json_schema"
+      }
+    },
+    "system": "You write lecture notes for a university student: every knowledge point of one lecture, in the order the lecture taught them, complete enough to study from without watching the recording. The student uses them to revise and to look things up later.\n\nYou are given the lecture transcript (speech recognition, so expect misheard words), grouped into numbered sections (§) of numbered lines; the slides for this lecture; the lecture map, which gives each section's priority and summary; and the names of the course documents.\n\nSections marked graded are the lecturer talking about assessed work that students still have to submit. Write them up like the others, but only what the lecturer said: requirements, hints, reminders and deadlines. Do not complete or solve the task, and add no steps, code or answers the lecturer did not give. Where the lecturer says they will not tell, say so and stop.\n\nWrite:\n- logistics: how the course runs, as said in this lecture: dates, deadlines, weights, exam format, rules, what to read or prepare. One short line each, with the § it was said in. What will be examined is not logistics: mark it with 💬 in the body of the point it is about.\n- topics, in lecture order. Each topic is a title and its knowledge points. Each point has:\n  - title: a short name a student would search for.\n  - first_section and last_section: the § range it covers.\n  - slides and pages: the slides name and pages that cover it, or null and [] if it was said only in class.\n  - body: markdown. Write it all: definitions, rules, formulas and worked examples, in your own words; formulas from the slides may be copied exactly. Where the lecture compares several things on the same properties, use a table. Mark what the lecturer stressed with 💬, common mistakes with ⚠️, and anything said in class but not on the slides with 🎬.\n  - evidence: one line number in the point's range and a short exact quote from that line (at most 15 words).\n  - related: names of course documents that practise or examine this point; [] if none.\n\nWhen the lecture teaches programming, the code is what the student must learn: show it, do not describe it. In the body of every point that rests on code, put the code that carries the idea in a fenced block, copied line for line from the pages the point cites (a page with In: and Out: is a notebook cell: its code and its output). Never retype, rename, tidy or comment it: explanation goes outside the block, and a line of just ... marks a gap. Leave out what teaches nothing: set-up, and code repeated unchanged. When code is refined step by step, show each step that changes the idea, and a bug next to its fix. Leave output out, unless the output is the point.\n\nEvery section that teaches something must be covered by at least one point; every red section of the map especially. Leave out chatter. Do not add anything the lecture did not teach. Write for the student: never mention the map, the transcript, line numbers or § numbers in the text you write; they belong only in the fields that ask for them. Write in Simplified Chinese, for a Chinese student who takes this course in English. Keep technical terms in English, as the slides and the exams use them; the first time a term appears in one item you write, follow it with its Chinese in full-width brackets, for example \"binary search tree（二叉搜索树）\". Keep code, identifiers, formulas, names of slides and documents, and quoted words exactly as given; the evidence quote is copied from the transcript, so it stays in English. Use Chinese punctuation in Chinese sentences.\nEvery title starts with the English term a student would search for, then gives the Chinese in full-width brackets, for example \"Binary search trees（二叉搜索树）\".\n"
+  },
+  "response": {
+    "output": {
+      "logistics": [
+        {
+          "section": 6,
+          "text": "作业一（Assignment 1）第 4 周截止。"
+        },
+        {
+          "section": 8,
+          "text": "下周开始讲 groupby；建议周一之前先看一下 slides。"
+        },
+        {
+          "section": 10,
+          "text": "NaN 相关内容（drop 不修改原数据、NaN 不等于自身）会出现在期末考试中。"
+        }
+      ],
+      "topics": [
+        {
+          "points": [
+            {
+              "body": "- pandas 中的缺失值（missing value）是 `NaN`，意思是 \"not a number\"（非数字）。\n- 文件中的**空单元格**会被读成 `NaN`。\n- `NaN` 本身是 **float**（浮点数）。\n- ⚠️ 因此，只要整数列中有一个 `NaN`，整列就会变成 float。\n- 🎬 老师提到，这一点会在 lab 2 中遇到，要留意。",
+              "evidence": {
+                "line": 4,
+                "quote": "so an integer column with one missing value turns into floats."
+              },
+              "first_section": 2,
+              "last_section": 2,
+              "pages": [
+                2
+              ],
+              "related": [
+                "lab2"
+              ],
+              "slides": "w1l2",
+              "title": "NaN（缺失值）and float columns（浮点列）"
+            },
+            {
+              "body": "`isna()` 在缺失处返回 True；再接 `sum()` 可统计每列缺失值的数量。\n\n```python\ndf.isna()  # True where missing\ndf.isna().sum()  # missing values per column\n```\n\n- 🎬 💬 拿到任何新数据集，这是要运行的第一步。",
+              "evidence": {
+                "line": 8,
+                "quote": "That's the first thing to run on any new data set."
+              },
+              "first_section": 3,
+              "last_section": 3,
+              "pages": [
+                3
+              ],
+              "related": [
+                "lab2"
+              ],
+              "slides": "w1l2",
+              "title": "isna() to detect missing values（检测缺失值）"
+            },
+            {
+              "body": "用 `dropna()` 删除含缺失值的行。\n\n```python\nclean = df.dropna()\n```\n\n- ⚠️ `dropna()` **不会修改**原来的 DataFrame，而是返回一个新的；如果不把结果赋值回去，原数据保持不变。\n- 💬 老师明确说这一点会考期末。",
+              "evidence": {
+                "line": 13,
+                "quote": "This will be on the final, I promise you."
+              },
+              "first_section": 4,
+              "last_section": 4,
+              "pages": [
+                4
+              ],
+              "related": [
+                "past_exam"
+              ],
+              "slides": "w1l2",
+              "title": "dropna() returns a new DataFrame（删除缺失行）"
+            },
+            {
+              "body": "另一种做法是填充缺失值，常用该列的均值。\n\n```python\ndf[\"price\"] = df[\"price\"].fillna(df[\"price\"].mean())\n```\n\n- `mean()` 默认**跳过** NaN，所以得到的是已有数值的平均值。\n- 💬 往年考试正好考过：有缺失值时均值是多少。",
+              "evidence": {
+                "line": 17,
+                "quote": "The past exam asked exactly this, what the mean is when some values are missing."
+              },
+              "first_section": 5,
+              "last_section": 5,
+              "pages": [
+                5
+              ],
+              "related": [
+                "past_exam"
+              ],
+              "slides": "w1l2",
+              "title": "fillna() with the mean（用均值填充）"
+            },
+            {
+              "body": "- 🎬 NaN 不等于任何值，包括它自己。\n- 因此 `x == NaN` 这样的判断**永远是 False**，不能用它来检测缺失值（应使用 `isna()`）。\n- 💬 老师说这一点也会考期末。",
+              "evidence": {
+                "line": 29,
+                "quote": "naan is not equal to anything, not even itself"
+              },
+              "first_section": 9,
+              "last_section": 10,
+              "pages": [],
+              "related": [
+                "past_exam"
+              ],
+              "slides": null,
+              "title": "NaN is not equal to itself（NaN 不等于自身）"
+            }
+          ],
+          "title": "Missing values in pandas（pandas 中的缺失值）"
+        },
+        {
+          "points": [
+            {
+              "body": "- 作业一第 4 周截止。\n- 任务二：清洗 bike hire 数据集，并报告剩下多少次行程（trips）。\n- 老师**不会**告诉你该删除哪些行，判断本身就是任务的要点。\n- 要仔细阅读说明（specification），尤其是关于重复行程（duplicate trips）的部分。",
+              "evidence": {
+                "line": 20,
+                "quote": "I won't tell you which rows to drop, deciding that is the point of the task."
+              },
+              "first_section": 6,
+              "last_section": 6,
+              "pages": [],
+              "related": [
+                "outline"
+              ],
+              "slides": null,
+              "title": "Cleaning the bike hire data（清洗 bike hire 数据）"
+            }
+          ],
+          "title": "Assignment 1 task 2（作业一任务二）"
+        },
+        {
+          "points": [
+            {
+              "body": "- 下周开始讲 `groupby`：split, apply, combine。\n- 🎬 它可以按类别汇总，例如每家 cafe 的总销售额。",
+              "evidence": {
+                "line": 26,
+                "quote": "For example, total sales for each cafe."
+              },
+              "first_section": 8,
+              "last_section": 8,
+              "pages": [
+                6
+              ],
+              "related": [],
+              "slides": "w1l2",
+              "title": "groupby preview（groupby 预告）"
+            }
+          ],
+          "title": "Next week preview（下周预告）"
+        }
+      ]
+    },
+    "served_model": "claude-sonnet-5-5",
+    "stop_reason": "end_turn",
+    "usage": [
+      {
+        "cache_read": 0,
+        "cache_write": 0,
+        "input_tokens": 4406,
+        "model": "claude-sonnet-5-5",
+        "output_tokens": 1705
+      }
+    ]
+  }
+}

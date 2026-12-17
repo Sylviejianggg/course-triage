@@ -9,14 +9,14 @@ from course_triage.cli import EXIT_OK, run_all, run_eval
 from course_triage.config import Config, Course
 from course_triage.demo.build import cassette_dir, write_inbox
 from course_triage.evals.hits import BasisHits, Hits, LectureLabels, hits, render_hits
-from course_triage.models import GRADED_TITLE, Label, MapRow, Section
+from course_triage.models import Label, MapRow, Section
 
 # Five § of 10 s each: red, yellow, white, graded (always red), red.
 SECTIONS = [
     Section(1, 0, 10_000, "content", "a"),
     Section(2, 10_000, 20_000, "content", "b"),
     Section(3, 20_000, 30_000, "content", "c"),
-    Section(4, 30_000, 40_000, "graded", GRADED_TITLE),
+    Section(4, 30_000, 40_000, "graded", "Assignment 1 walkthrough"),
     Section(5, 40_000, 50_000, "content", "e"),
 ]
 

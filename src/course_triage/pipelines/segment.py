@@ -6,8 +6,8 @@ here, so the guarantees do not depend on the model:
 
 - Sections cover the lecture end to end with no overlap: each ends where the next one starts.
 - Times come from the lines, never from the model, which could invent them.
-- A ``graded`` section's title is always ``GRADED_TITLE`` (red line, design §9): the model's
-  title is thrown away, since describing the task could hint at how to do it.
+- A ``graded`` section is titled like any other: which assessed work, and which part of it
+  (ADR 0030 decision 1). The program marks it as graded wherever it is shown.
 
 An output that breaks the rules (first section not at line 0, start lines not increasing, a
 line that does not exist) raises ``SegmentationError``. Nothing is repaired: a silent fix would
@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field, create_model
 
 from course_triage.llm import LlmClient, LlmError, LlmRequest
 from course_triage.llm.models import Effort
-from course_triage.models import DEFAULT_LANGUAGE, GRADED_TITLE, Section, is_blank
+from course_triage.models import DEFAULT_LANGUAGE, Section, is_blank
 from course_triage.pipelines.clean import Cleaner
 from course_triage.pipelines.lines import Line, render, to_lines
 from course_triage.store import transaction
@@ -58,9 +58,9 @@ tutorials, announcements.
   - chatter: nothing to learn. Greetings, small talk, setting up, off-topic stories, and \
 short recaps of earlier lectures that add nothing new.
   - graded: the lecturer explains or works through assessed work that students still have \
-to submit (a graded quiz, assignment or project). Only the time of such a section is kept.
-- title: {title_rule}. For a graded section, write exactly "{graded_title}" and do not \
-describe the task.
+to submit (a graded quiz, assignment or project). Such a section is kept and marked as graded.
+- title: {title_rule}. For a graded section, name the assessed work and the part of it \
+discussed, for example "Assignment 1, task 2", without saying how to do it.
 
 When unsure between content and another kind, choose content: leaving out teaching costs \
 students more than keeping some chatter. When unsure whether a walkthrough is of assessed \
@@ -68,8 +68,7 @@ work, choose graded.
 """
 
 
-# The title rule, by output language (ADR 0023). A graded title is the fixed English one in
-# every language: it is what the database accepts; the renderers show it translated.
+# The title rule, by output language (ADR 0023).
 _TITLE_RULE = {
     "en": "a short English title for the topic, at most eight words",
     # The same form as the notes' titles (pipelines.language.CHINESE_TITLES), said for one title.
@@ -84,7 +83,7 @@ _TITLE_FIELD = {
 
 
 def system_prompt(language: str = DEFAULT_LANGUAGE) -> str:
-    return _SYSTEM.format(title_rule=_TITLE_RULE[language], graded_title=GRADED_TITLE)
+    return _SYSTEM.format(title_rule=_TITLE_RULE[language])
 
 
 SYSTEM = system_prompt()
@@ -157,7 +156,7 @@ def to_sections(out: SegmentationOut, lines: Sequence[Line]) -> list[Section]:
     for s in proposed:
         if not 0 <= s.start_line < len(lines):
             problems.append(f"line {s.start_line} does not exist (0..{len(lines) - 1})")
-        if s.kind != "graded" and is_blank(s.title):
+        if is_blank(s.title):
             problems.append(f"the section at line {s.start_line} has no title")
     if problems:
         raise SegmentationError(
@@ -190,7 +189,7 @@ def to_sections(out: SegmentationOut, lines: Sequence[Line]) -> list[Section]:
             start_ms=start,
             end_ms=end,
             kind=s.kind,
-            title=GRADED_TITLE if s.kind == "graded" else " ".join(s.title.split()),
+            title=" ".join(s.title.split()),
         )
         for i, (s, (start, end)) in enumerate(zip(proposed, times, strict=True))
     ]

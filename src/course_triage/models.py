@@ -72,8 +72,6 @@ class EdThread:
 
 
 SECTION_KINDS = ("content", "logistics", "chatter", "graded")
-# The title segmentation gives every 'graded' section.
-GRADED_TITLE = "Graded task walkthrough"
 # Languages the output can be written in (ADR 0023); the renderers have fixed text for each.
 LANGUAGES = ("en", "zh")
 DEFAULT_LANGUAGE = "en"
@@ -158,7 +156,7 @@ class MapRow:
     where_kind: str
     where_material: str | None
     where_pages: tuple[int, ...]
-    evidence_quote: str | None  # None only for the graded row the program writes
+    evidence_quote: str | None  # None only in a graded row written before ADR 0030
     evidence_ms: int | None  # start of the cited line
     problems: tuple[str, ...] = ()
 

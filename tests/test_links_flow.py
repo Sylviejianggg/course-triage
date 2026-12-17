@@ -36,7 +36,7 @@ def text(config: Config, name: str) -> str:
 
 
 def test_a_marked_map_takes_the_new_links(config: Config) -> None:
-    assert "w1l2-notes.md#missing-values-and-nan)" in text(config, "w1l2-map.md")
+    assert "w1l2-notes.md#what-a-missing-value-is-nan)" in text(config, "w1l2-map.md")
     set_level_cell(config, 3, "🟡")  # a correction: the map now differs in its Level column
     assert run_render(replace(config, links="obsidian")) == EXIT_OK
     map_md = text(config, "w1l2-map.md")

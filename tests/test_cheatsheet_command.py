@@ -25,7 +25,6 @@ from course_triage.renderers.cheatsheet import build_sheet, render_sheet, sheet_
 from course_triage.renderers.strings import EN, ZH
 from course_triage.store import connect, transaction
 from course_triage.store.labels import replace_labels
-from tests.renderers.test_cheatsheet import add_graded_point
 
 DEMO = Course("DEMO1000", "T1")
 
@@ -86,8 +85,8 @@ def test_writes_a_self_contained_a4_landscape_sheet(
     reds = demo_texts(config, "level = 'red' AND kind NOT IN ('logistics', 'graded')")
     whites = demo_texts(config, "level = 'white'")
     logistics = demo_texts(config, "kind = 'logistics'")
-    graded = demo_texts(config, "kind = 'graded'")  # none yet; ADR 0030 allows them
-    assert reds and logistics
+    graded = demo_texts(config, "kind = 'graded'")  # the recorded 📌 on graded §6
+    assert reds and graded  # no logistics 📌 in this recording: test_logistics_points_stay_off
     assert all(escape(t) in body for t in reds)
     assert not any(escape(t) in body for t in whites | logistics | graded)
 
@@ -175,12 +174,9 @@ def test_yellows_left_out_and_points_without_a_level_are_reported(
 def test_graded_points_are_left_off_and_reported(
     config: Config, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    conn = connect(config.db_path)
-    add_graded_point(conn, "Lecturer: drop the duplicate rows before you count")
-    conn.close()
     assert run_cheatsheet(config, "DEMO1000", (1, 1), 2) == EXIT_OK
     page = (config.output_dir / "DEMO1000" / sheet_name(1, 1)).read_text(encoding="utf-8")
-    assert "drop the duplicate rows" not in page
+    assert "will not say which rows to drop" not in page  # the recorded 📌 on graded §6
     assert "📌 from graded sections, left off: w1l2 1" in capsys.readouterr().out
 
 

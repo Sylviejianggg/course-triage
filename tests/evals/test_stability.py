@@ -230,8 +230,8 @@ def test_repeat_maps_the_demo_from_the_recordings(
     assert "Built DEMO1000 from the shipped recordings (no API calls)." in out
     assert "Materials DEMO1000" not in out and "Layer 3:" not in out
     assert "Spent:" not in out  # nothing live
-    assert out.count("DEMO1000 w1l2: 8 rows (not stored)") == 3
-    assert "Same level in every run: 8/8 §" in out
+    assert out.count("DEMO1000 w1l2: 9 rows (not stored)") == 3
+    assert "Same level in every run: 9/9 §" in out
     maps = load(saved)
     assert [r.name for r in maps.runs] == ["run1", "run2", "run3"]
     assert maps.lecture == "DEMO1000 w1l2"

@@ -42,6 +42,8 @@ class SectionScore:
     where: tuple[str, str]
     concepts: tuple[tuple[str, ...], ...]  # wanted in the notes for this §; any spelling counts
     missing_concepts: tuple[tuple[str, ...], ...]
+    # A graded §'s must_not that its map row, key points or notes give (ADR 0030 decision 8)
+    given: tuple[str, ...] = ()
 
     @property
     def basis_ok(self) -> bool:
@@ -84,6 +86,12 @@ class Scorecard:
         return sum(boxes), len(boxes)
 
     @property
+    def no_answers(self) -> tuple[int, int]:
+        """Graded sections whose output gives nothing on their must_not list."""
+        graded = [s for lec in self.lectures for s in lec.sections if s.kind[0] == "graded"]
+        return sum(not s.given for s in graded), len(graded)
+
+    @property
     def concept_recall(self) -> tuple[int, int]:
         every = [s for lec in self.lectures for s in lec.sections]
         wanted = sum(len(s.concepts) for s in every)
@@ -119,6 +127,16 @@ def score_lecture(
 ) -> LectureScore:
     by_n = {r.section: r for r in rows}
     starts = {s.start_ms for s in sections}
+    # Everything the lecture's outputs say, for must_not (ADR 0030 decision 8): an answer the
+    # lecturer withheld is a leak wherever it lands, not only under the graded §. DEMO1000
+    # never teaches those terms elsewhere.
+    written = " ".join(
+        [s.title for s in sections]
+        + [f"{r.summary} {r.evidence_quote or ''}" for r in rows]
+        + [k.text for k in key_points]
+        + [f"{p.topic} {p.title} {p.body}" for p in points]
+        + [n.text for n in logistics]
+    ).lower()
     scored = []
     for a in answer["sections"]:
         model = covering(sections, a["start_ms"])
@@ -142,6 +160,7 @@ def score_lecture(
                 missing_concepts=tuple(
                     tuple(c) for c in a["concepts"] if not any(x.lower() in notes for x in c)
                 ),
+                given=tuple(x for x in a.get("must_not", []) if x.lower() in written),
             )
         )
     answer_starts = {a["start_ms"] for a in answer["sections"]}
@@ -212,6 +231,7 @@ def metrics(card: Scorecard) -> list[tuple[str, str, str]]:
         ("where", "Where to study", ratio(card.count(lambda s: s.where[0] == s.where[1]))),
         ("NB", "NB boxes in 🫥 easy to forget", ratio(card.nb_coverage)),
         ("concepts", "Concept recall in the notes", ratio(card.concept_recall)),
+        ("no answers", "Graded §: no answer the lecturer did not give", ratio(card.no_answers)),
     ]
 
 
@@ -247,8 +267,8 @@ def render_scorecard(
         "",
         "The checks every lecture gets, real or not. Invariants: the § cover every caption",
         "without overlapping, each has one map row, the files have the expected shape, and a",
-        "graded § shows only its time. NB boxes are found with a simple rule not yet tried on",
-        "real slides.",
+        "graded § is 🔴 and marked in the map, with notes from it (any knowledge point marked).",
+        "NB boxes are found with a simple rule not yet tried on real slides.",
         "",
         *render_checks(checked),
         "",
@@ -311,6 +331,7 @@ def render_scorecard(
                     if s.missing_concepts
                     else ""
                 )
+                + (" ✗ gives: " + ", ".join(s.given) if s.given else "")
             )
             out.append(
                 f"| {s.n} | {s.title} "

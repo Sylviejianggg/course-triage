@@ -3,8 +3,9 @@
 Most references are already verified when the pipelines write them (the ``problems`` of each
 row and point); here they are counted. Three things are invariants rather than measurements, and
 any breach is a failure: the § cover the lecture and each has one map row; the rendered files
-have the expected shape; a graded § shows only its time (design §9), checked on the files
-themselves, the last place it could leak.
+have the expected shape; a graded § is 🔴 and marked as graded in the map, and has a marked
+knowledge point or a logistics line in the notes (ADR 0030 decision 7), checked on the files
+themselves.
 
 "Notes agree with the map" (design §7) is not checked: a point's level is computed from the map
 when it is rendered, and its § range is validated when it is written.
@@ -57,10 +58,6 @@ GRADED_CUES = re.compile(
     r"|\bhand(?:ed)? in\b",
     re.IGNORECASE,
 )
-# A citation such as "(§4)" in either kind of bracket: a Chinese file has full-width ones
-# (Strings.cite), and a check that knew only one kind would pass the other unread.
-_OPEN, _CLOSE = "[(\uff08]", "[)\uff09]"
-_CITATION_AT_END = rf"{_OPEN}([^()\uff08\uff09]*){_CLOSE}( ⚠️)?$"
 REFERENCE_PROBLEMS = ("basis:", "where:", "source:", "slides:", "related:", "code:")
 
 # An NB or Note box, as pypdf or markdown gives it: a line starting "NB:" / "N.B." / "Note -",
@@ -78,7 +75,7 @@ class LectureChecks:
     evidence: tuple[int, int]  # (verified, cited): map rows and knowledge points
     references: tuple[int, int]  # (resolved, items): map rows, key points, knowledge points
     content_covered: tuple[int, int]  # content § with a knowledge point
-    red_covered: tuple[int, int]  # red § (not graded) with a knowledge point
+    red_covered: tuple[int, int]  # red § with notes (graded too: ADR 0030)
     nb_boxes: tuple[int, int]  # NB boxes found on the slides that reached 🫥 easy to forget
     possible_graded: tuple[int, ...] = ()  # § not graded whose captions name assessed work
 
@@ -145,7 +142,7 @@ def map_file_failures(
     labels: Sequence[Label] = (),
     strings: Strings = EN,
 ) -> list[str]:
-    """Shape of the rendered map, and nothing but a time for a graded §.
+    """Shape of the rendered map; a graded § is 🔴 and marked (ADR 0030 decision 7).
 
     A Level cell shows the stored level, or the reader's correction and marks (``labels``).
     ``strings``: the fixed text of the lecture's language.
@@ -165,21 +162,15 @@ def map_file_failures(
         if len(cells) != 7:
             found.append(f"map file: §{s.n} has {len(cells)} columns, not 7")
             continue
-        n, time, topic, level, _, summary, where = cells
+        n, time, topic, level, *_ = cells
         if n != f"§{s.n}" or time != clock(s.start_ms):
             found.append(f"map file: row {n} {time} is not §{s.n} at {clock(s.start_ms)}")
         if s.n not in by_n or level != level_cell(by_n[s.n], labels):
             found.append(f"map file: §{s.n} level {level!r} is not the stored one")
-        if s.n in graded and (topic, summary, where) != (
-            strings.graded_title,
-            strings.graded_title,
-            strings.where_recording.format(n=s.n),
-        ):
-            found.append(f"red line: map file shows more than the time of graded §{s.n}")
-    for line in body.splitlines():
-        cited = re.search(_CITATION_AT_END, line) if line.startswith("- ") else None
-        if cited and graded & {int(n) for n in re.findall(r"§(\d+)", cited.group(1))}:
-            found.append("red line: a key point in the map file cites a graded §")
+        if s.n in graded and (s.n not in by_n or by_n[s.n].level != "red"):
+            found.append(f"map file: graded §{s.n} is not 🔴")
+        if s.n in graded and not topic.endswith(strings.graded_mark.strip()):
+            found.append(f"map file: graded §{s.n} is not marked as graded")
     return found
 
 
@@ -190,8 +181,9 @@ def notes_file_failures(
     strings: Strings = EN,
     logistics: Sequence[LogisticsNote] = (),
 ) -> list[str]:
-    """Shape of the rendered notes, in the order taught (ADR 0030 decision 11), and nothing
-    but a time for a graded §."""
+    """Shape of the rendered notes, in the order taught (ADR 0030 decision 11); a graded § has
+    a knowledge point or a logistics line, and each point taught in one is marked (decision 7).
+    A § where the lecturer only gave a deadline may be written up as logistics alone."""
     found = []
     body = split_front_matter(text)[1]
     # A comment in copied code can look like a heading.
@@ -207,16 +199,14 @@ def notes_file_failures(
         if len(parts) < 2 or parts[1] not in LEVEL_MARK.values():
             found.append(f"notes file: no level in {meta!r}")
     graded = {s.n for s in sections if s.kind == "graded"}
-    for s in sections:
-        if s.n not in graded:
-            continue
-        fixed = strings.graded_note.format(
-            title=strings.graded_title, time=clock(s.start_ms), n=s.n
-        )
-        if len(re.findall(rf"{_OPEN}§{s.n}{_CLOSE}", body)) != 1 or fixed not in body:
-            found.append(f"red line: notes file shows more than the time of graded §{s.n}")
-        if re.search(rf"^\*§{s.n} · ", body, re.MULTILINE):
-            found.append(f"red line: a knowledge point in the notes file is graded §{s.n} only")
+    noted = {n for p in points for n in range(p.first_section, p.last_section + 1)}
+    noted |= {line.section for line in logistics}
+    found += [f"notes file: nothing in the notes for graded §{n}" for n in sorted(graded - noted)]
+    taught = sum(bool(graded & set(range(p.first_section, p.last_section + 1))) for p in points)
+    mark = re.escape(strings.graded_mark)
+    marked = len(re.findall(rf"^\*§[^*\n]*\*{mark}", body, re.MULTILINE))
+    if marked != taught:
+        found.append(f"notes file: {marked} points marked as graded for {taught} from graded §")
     return found
 
 
@@ -251,11 +241,10 @@ def check_lecture(
     elif notes_text is not None:
         failures += notes_file_failures(notes_text, sections, points, lecture.strings, logistics)
 
-    cited = [r for r in rows if r.evidence_quote is not None]  # all but graded rows
+    cited = [r for r in rows if r.evidence_quote is not None]  # not old graded rows (ADR 0030)
     content, red = coverage_gaps(sections, rows, points, logistics)
     n_content = sum(s.kind == "content" for s in sections)
-    graded = {s.n for s in sections if s.kind == "graded"}
-    n_red = sum(r.level == "red" and r.section not in graded for r in rows)
+    n_red = sum(r.level == "red" for r in rows)  # graded § too (ADR 0030 decision 5)
     boxes = nb_boxes(slides)
     forgotten = {(k.material, k.page) for k in key_points if k.kind == "forget"}
     return LectureChecks(

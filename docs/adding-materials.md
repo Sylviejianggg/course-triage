@@ -96,8 +96,8 @@ to you; the folder says what the document is.
 | `docs/practice/` | Ungraded practice: tutorial problems, practice sets, lab exercises |
 
 **Never add graded work**: the specification of an assignment, project or quiz that counts
-towards your mark. Course Triage keeps graded work out of its maps and notes, and a graded task
-in `practice/` would undo that.
+towards your mark. Course Triage writes up only what the lecturer said about graded work, and
+never answers for it; a graded task in `practice/` would hand the model the task itself.
 
 ## 4. Check the import
 

@@ -4,7 +4,7 @@ from typing import get_args
 
 import pytest
 
-from course_triage.models import GRADED_TITLE, LANGUAGES
+from course_triage.models import LANGUAGES
 from course_triage.pipelines.map import KeyPointOut, RowOut
 from course_triage.renderers.strings import EN, STRINGS, Strings
 
@@ -17,7 +17,6 @@ TEMPLATES = {
     "study_in_notes": {"href"},
     "where_recording": {"n"},
     "triage_link": {"href"},
-    "graded_note": {"title", "time", "n"},
     "basis_with_source": {"name", "source"},
     "cite": {"x"},
     "slides_meta": {"pages"},
@@ -43,11 +42,6 @@ MAY_BE_EMPTY = {"html_fonts"}
 
 def test_every_language_has_fixed_text() -> None:
     assert set(STRINGS) == set(LANGUAGES)
-
-
-def test_english_graded_title_is_the_stored_one() -> None:
-    # The schema only accepts this title for a graded § (migration 003); English shows it as is.
-    assert EN.graded_title == GRADED_TITLE
 
 
 @pytest.mark.parametrize("language", LANGUAGES)

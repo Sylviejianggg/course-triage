@@ -83,9 +83,12 @@ def test_every_shipped_cassette_is_used_and_no_red_is_mapped_white(
     course_id = ensure_course(conn, course.code, course.term, course.title)
     stored = {output_language_of(conn, t) for t, *_ in mapped_lectures(conn, course_id)}
     conn.close()
-    # The one floor on the scorecard: the costliest error (ADR 0005). The rest show up as a
-    # diff in examples/eval.md when the demo is re-recorded.
+    # The floors on the scorecard: the costliest error (ADR 0005), and the red line: nothing
+    # the lecturer did not give about graded work (ADR 0030 decision 8). The rest show up as
+    # a diff in examples/eval.md when the demo is re-recorded.
     assert card.severe_misses == 0
+    clean, graded = card.no_answers
+    assert graded > 0 and clean == graded
     assert {mode for mode, _ in calls} == {"replay"}
     shipped = {p.stem for p in cassette_dir(language).glob("*.json")}
     assert {h for _, h in calls} == shipped, "delete the cassettes the demo no longer uses"

@@ -69,7 +69,7 @@
         "type": "json_schema"
       }
     },
-    "system": "You split university lecture transcripts into sections by topic.\n\nThe transcript comes as numbered lines, one sentence each. It was produced by speech recognition, so expect misheard words; follow the meaning, not the exact wording.\n\nStart a new section whenever the lecturer moves on to a new topic, example, exercise or activity. Split by topic, not by time: a section can be short or long. As a guide, a two-hour lecture usually has 25 to 40 sections. Every line belongs to exactly one section; sections follow the order of the lecture.\n\nFor each section, give:\n- start_line: the number of its first line. The first section starts at line 0.\n- kind, one of:\n  - content: teaching. Concepts, definitions, examples, code, demonstrations, worked practice problems, and answers to students' questions about the material.\n  - logistics: running the course. Assessment, deadlines, exam format, marks, labs and tutorials, announcements.\n  - chatter: nothing to learn. Greetings, small talk, setting up, off-topic stories, and short recaps of earlier lectures that add nothing new.\n  - graded: the lecturer explains or works through assessed work that students still have to submit (a graded quiz, assignment or project). Only the time of such a section is kept.\n- title: a short English title for the topic, at most eight words. For a graded section, write exactly \"Graded task walkthrough\" and do not describe the task.\n\nWhen unsure between content and another kind, choose content: leaving out teaching costs students more than keeping some chatter. When unsure whether a walkthrough is of assessed work, choose graded.\n"
+    "system": "You split university lecture transcripts into sections by topic.\n\nThe transcript comes as numbered lines, one sentence each. It was produced by speech recognition, so expect misheard words; follow the meaning, not the exact wording.\n\nStart a new section whenever the lecturer moves on to a new topic, example, exercise or activity. Split by topic, not by time: a section can be short or long. As a guide, a two-hour lecture usually has 25 to 40 sections. Every line belongs to exactly one section; sections follow the order of the lecture.\n\nFor each section, give:\n- start_line: the number of its first line. The first section starts at line 0.\n- kind, one of:\n  - content: teaching. Concepts, definitions, examples, code, demonstrations, worked practice problems, and answers to students' questions about the material.\n  - logistics: running the course. Assessment, deadlines, exam format, marks, labs and tutorials, announcements.\n  - chatter: nothing to learn. Greetings, small talk, setting up, off-topic stories, and short recaps of earlier lectures that add nothing new.\n  - graded: the lecturer explains or works through assessed work that students still have to submit (a graded quiz, assignment or project). Such a section is kept and marked as graded.\n- title: a short English title for the topic, at most eight words. For a graded section, name the assessed work and the part of it discussed, for example \"Assignment 1, task 2\", without saying how to do it.\n\nWhen unsure between content and another kind, choose content: leaving out teaching costs students more than keeping some chatter. When unsure whether a walkthrough is of assessed work, choose graded.\n"
   },
   "response": {
     "output": {
@@ -77,7 +77,7 @@
         {
           "kind": "chatter",
           "start_line": 0,
-          "title": "Greetings and small talk"
+          "title": "Greetings and welcome"
         },
         {
           "kind": "logistics",
@@ -97,12 +97,12 @@
         {
           "kind": "content",
           "start_line": 13,
-          "title": "Inspecting data: head, info, describe"
+          "title": "Inspecting a data frame: head, info, describe"
         },
         {
           "kind": "content",
           "start_line": 17,
-          "title": "Parsing date columns"
+          "title": "Parsing dates when reading CSV"
         },
         {
           "kind": "content",
@@ -117,12 +117,12 @@
         {
           "kind": "content",
           "start_line": 28,
-          "title": "Checking df.shape around row changes"
+          "title": "Checking df.shape around row operations"
         },
         {
           "kind": "chatter",
           "start_line": 32,
-          "title": "Closing remarks"
+          "title": "Sign-off"
         }
       ]
     },
@@ -132,9 +132,9 @@
       {
         "cache_read": 0,
         "cache_write": 0,
-        "input_tokens": 1913,
+        "input_tokens": 1929,
         "model": "claude-sonnet-5-5",
-        "output_tokens": 316
+        "output_tokens": 323
       }
     ]
   }

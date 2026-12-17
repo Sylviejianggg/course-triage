@@ -2,7 +2,7 @@ import sqlite3
 
 import pytest
 
-from course_triage.models import GRADED_TITLE, KeyPoint, MapRow, Section, Segment
+from course_triage.models import KeyPoint, MapRow, Section, Segment
 from course_triage.store import transaction
 from course_triage.store.courses import ensure_course, ensure_lecture
 from course_triage.store.maps import add_map, map_of, unmapped_transcripts
@@ -12,7 +12,7 @@ from tests.store.conftest import HASH_A
 
 SECTIONS = [
     Section(1, 0, 5000, "content", "Reading a CSV file"),
-    Section(2, 5000, 9000, "graded", GRADED_TITLE),
+    Section(2, 5000, 9000, "graded", "Assignment 1 walkthrough"),
 ]
 
 
@@ -35,7 +35,16 @@ def row(section: int, **changes: object) -> MapRow:
 
 
 GRADED_ROW = MapRow(
-    2, "red", "assessment_info", None, GRADED_TITLE, "transcript", None, (), None, None
+    2,
+    "red",
+    "assessment_info",
+    None,
+    "Assignment 1 walkthrough",
+    "transcript",
+    None,
+    (),
+    None,
+    None,
 )
 KEY_POINTS = [
     KeyPoint("forget", "Dates stay text unless parse_dates", None, "w1l1", 4),

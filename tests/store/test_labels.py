@@ -4,7 +4,7 @@ import sqlite3
 
 import pytest
 
-from course_triage.models import GRADED_TITLE, Label, Section, Segment
+from course_triage.models import Label, Section, Segment
 from course_triage.store import transaction
 from course_triage.store.courses import ensure_course, ensure_lecture
 from course_triage.store.labels import labels_of, replace_labels
@@ -14,7 +14,7 @@ from tests.store.conftest import HASH_A
 
 SECTIONS = [
     Section(1, 0, 5000, "content", "Reading a CSV file"),
-    Section(2, 5000, 9000, "graded", GRADED_TITLE),
+    Section(2, 5000, 9000, "graded", "Assignment 1 walkthrough"),
     Section(3, 9000, 12000, "content", "Dates"),
 ]
 

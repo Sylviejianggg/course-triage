@@ -22,7 +22,8 @@ it cannot mix two up):
   ``prompt-01.md``. An answer written from another lecture's prompt names that lecture and is
   rejected, so two lectures' answers cannot be swapped unnoticed.
 - A segment answer whose § names assessed work but is not ``graded`` is rejected, unless the
-  answer lists that § in ``confirmed_not_graded`` (design §9: graded work is a red line).
+  answer lists that § in ``confirmed_not_graded`` (design §9: a § about graded work must be
+  marked, so it is written only as the lecturer said it and always 🔴, ADR 0030).
 """
 
 import hashlib

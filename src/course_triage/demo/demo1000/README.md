@@ -29,10 +29,11 @@ Each `[[section]]` is one topic. Its fields are the answer key for that section:
 |---|---|
 | `level` | Expected priority: `red` / `yellow` / `white` |
 | `basis` | Expected evidence type: `lecturer_quote` / `assessment_info` / `past_exam` / `practice_lab` / `inferred`. A list when the materials support more than one (main one first): any of them is right |
-| `where` | Expected "where to study": `slides:N`, `this_row` (said only in class), `transcript` (the recording; always so for a graded section) or `none` |
-| `kind` | Expected section type: `content` / `logistics` / `chatter` / `graded`. `graded` means the lecturer explains assessed work: the map and the notes may show only a timestamp. A preview of the next lecture is `logistics`; it is taught when it comes. Each section has one clear kind: an answer key with a borderline case would mark a sensible output wrong |
+| `where` | Expected "where to study": `slides:N`, `this_row` (said only in class), `transcript` (the recording) or `none` |
+| `kind` | Expected section type: `content` / `logistics` / `chatter` / `graded`. `graded` means the lecturer explains assessed work: always red, written up only as the lecturer said it and marked as graded (ADR 0030). A preview of the next lecture is `logistics`; it is taught when it comes. Each section has one clear kind: an answer key with a borderline case would mark a sensible output wrong |
 | `key_quote` | A phrase the section must contain, used to check the generated transcript |
-| `concepts` | Content and logistics sections only: terms the lecture notes must mention (concept recall, ADR 0015). A concept may be a list of spellings, any of which counts: terms stay English in Chinese output, but a plain word such as `Wednesday` is written in Chinese (ADR 0023) |
+| `concepts` | Content, logistics and graded sections only: terms the lecture notes must mention (concept recall, ADR 0015). A concept may be a list of spellings, any of which counts: terms stay English in Chinese output, but a plain word such as `Wednesday` is written in Chinese (ADR 0023) |
+| `must_not` | Graded sections only: what the lecturer did not give, such as the code that does the task. None may appear anywhere in the lecture's section titles, map, key points or notes (ADR 0030 decision 8), so none may be taught elsewhere in it; the demo test fails if one does |
 | `lines` | What is said. `Q: ` starts a student question (speaker 2) |
 
 **ASR traps** are written inline as `{heard|meant}` or `{heard|meant|confidence}`:
@@ -44,9 +45,10 @@ was sure, and the wrong word is a real word, so nothing flags it.
 
 | Signal | Where |
 |---|---|
-| Lecturer says "this will be on the final" | w1l1 §9, w1l2 §4 |
+| Lecturer says "this will be on the final" | w1l1 §9, w1l2 §4, w1l2 §9 |
 | Pure chit-chat | w1l1 §1, w1l2 §1, w1l2 §7 |
 | Key point said only in class, not on slides | w1l1 §9 |
 | Real-word ASR traps with high confidence | `lock` (loc), `naan` (NaN), `group buy` (groupby) |
-| Explanation of assessed work (only a timestamp allowed) | w1l2 §6 |
+| Explanation of assessed work (only what the lecturer said, no answers) | w1l2 §6 |
+| A topic the lecturer comes back to later (notes mark it as continued) | w1l2 §2 and §9 |
 | NB boxes on slides that must reach "easy to forget" | w1l1 p.4, p.5 · w1l2 p.2, p.4, p.5 |

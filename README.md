@@ -70,11 +70,11 @@ lecture that works well. Course Triage is for doing it every week, the same way:
 ## Results
 
 On the fake course [DEMO1000](src/course_triage/demo/demo1000/) (two lectures with a known
-answer for every part), the current prompts find every section boundary (17/17), give the
-expected level to every section (17/17), miss none of the examined topics (0/6), recall every
-concept in the notes (22/22), and keep the graded assignment out. See
-[`examples/eval.md`](examples/eval.md). In Chinese the scores are the same, except one
-"where to study" answer (16/17): [`examples/zh/eval.md`](examples/zh/eval.md).
+answer for every part), the current prompts find every section boundary (18/18), give the
+expected level to all but one section (17/18), miss none of the examined topics (0/6), recall
+every concept in the notes (26/26), and give no answer for the graded assignment. See
+[`examples/eval.md`](examples/eval.md). In Chinese the scores above are the same, and one
+section points to a different place to study (17/18): [`examples/zh/eval.md`](examples/zh/eval.md).
 
 The fake course is easy on purpose; it tests the pipeline, not the predictions. Results on real
 courses will be added once a term's exams have been marked against the maps. What each kind of
@@ -168,7 +168,8 @@ lectures it cost $0.52 and $0.64, about the same as English. The fake course in 
 
 ## Where your data goes
 
-The three LLM steps send each lecture's transcript, the text of its slides, notebooks and course
+The three LLM steps send each lecture's transcript (including the parts about graded work), the
+text of its slides, notebooks and course
 documents, and (with Ed) anonymised staff posts, with the titles of the threads they answer
 (usually written by students, anonymised too), to the provider you configured. Before the
 scheduled job or `add` spends anything, it names that provider and its address. Nothing else
@@ -228,7 +229,9 @@ See [ADR 0019](docs/adr/0019-readers-without-obsidian.md) for why there is no Ob
 - Use it only for courses you are enrolled in and materials you are allowed to access. The
   repository contains no course materials, and the output is for your own study: do not share
   it.
-- It never touches graded quizzes or assignments, and never writes answers for them.
+- It never touches graded quizzes or assignments themselves, and never writes answers for them:
+  when a lecturer talks about one in class, the map and notes keep only what the lecturer said,
+  marked as graded.
 - It only reads from course sites: every request to them goes through one read-only,
   rate-limited client, limited to the sites and paths each source declares. The only other
   requests are the LLM calls (see [where your data goes](#where-your-data-goes)).
@@ -238,7 +241,8 @@ See [ADR 0019](docs/adr/0019-readers-without-obsidian.md) for why there is no Ob
 ## How it is built
 
 Python, SQLite and the Claude API (or another provider). Only three steps call the model; the
-program checks each result against the sources, and sections marked as graded are never sent to the later steps.
+program checks each result against the sources. Sections about graded work are written up only
+as the lecturer said them; the program marks them and keeps them red.
 
 ```mermaid
 flowchart TD

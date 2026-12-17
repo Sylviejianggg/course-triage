@@ -1,18 +1,20 @@
 """The lecture map: a priority for every §, and 📌 key points (design §6; ADR 0004, 0011, 0016).
 
-The model returns one row per non-graded section and a list of key points. The program then
-checks what it can, the same way segmentation does:
+The model returns one row per section and a list of key points. The program then checks what
+it can, the same way segmentation does:
 
-- **Structure** (raises ``MapError``): every non-graded § has exactly one row, no row names a §
-  that does not exist. A broken structure is not repaired.
+- **Structure** (raises ``MapError``): every § has exactly one row, no row names a § that does
+  not exist. A broken structure is not repaired.
 - **References** (recorded as ``problems``, never raised): the evidence quote is on the cited
   line and that line is in the row's §; slide names and pages exist; a basis that needs a
   source names a document, the lecture's slides (they can hold an exercise, a past exam
   question or assessment details) or an Ed thread the model was given. One wrong reference
   does not throw the map away: it is flagged, shown with ⚠️, and counted by the evaluation
   (design §7).
-- **Graded sections** never reach the model (``map_inputs``). Their row is written here: 🔴,
-  study it in the recording. A key point that cites a graded § is dropped.
+- **Graded sections** are written as the lecturer taught them (ADR 0030): the model writes
+  the row's summary, where to study it and its evidence, checked as any other; the program sets
+  the level to 🔴 and the basis to the assessment, as the rule is "always red" and the database
+  insists. Key points may cite a graded §; the cheat sheet leaves them off (``cheatsheet``).
 """
 
 import re
@@ -27,11 +29,9 @@ from course_triage.llm import LlmClient, LlmError, LlmRequest
 from course_triage.llm.models import Effort
 from course_triage.models import (
     DEFAULT_LANGUAGE,
-    GRADED_TITLE,
     KeyPoint,
     MapRow,
     Material,
-    Section,
     is_blank,
 )
 from course_triage.pipelines.clean import Cleaner
@@ -70,10 +70,11 @@ helps the student decide what to study first. It never tells them to skip anythi
 You are given the lecture transcript (speech recognition, so expect misheard words), grouped \
 into numbered sections (§) of numbered lines; the slides for this lecture; course documents \
 (outline, past exams, practice and lab tasks); and posts written by the course staff on the \
-Ed discussion board. Sections marked graded have been removed: you cannot see them and must \
-not write rows for them.
+Ed discussion board.
 
-For every other section, write one row:
+{graded_rule} A graded section's row is always red, with assessment_info as its basis.
+
+For every section, write one row:
 - section: the § number.
 - level:
   - red: likely to be examined; study it first. When unsure, choose red.
@@ -106,10 +107,22 @@ Then write key points, what to review before an exam:
 - forget: conditions and edge cases that are easy to forget (negative numbers, zero, empty, \
 endpoints, "always", "undefined", "even if", directions). Every NB or Note box on the slides \
 must become a forget key point.
-Each key point cites where it comes from: a slides name and page, or a § number, or both.
+Each key point cites where it comes from: a slides name and page, or a § number, or both. \
+A key point from a graded section always cites that section's § number.
 
 {language_rule}
 """
+
+# What the map and the notes may write about a graded § (ADR 0030 decision 2): only what the
+# lecturer said. The program cannot tell a paraphrase from a hint the lecturer never gave; what
+# it checks is that the evidence is on a line of the §, and DEMO1000's must_not (decision 8).
+GRADED_RULE = (
+    "Sections marked graded are the lecturer talking about assessed work that students still "
+    "have to submit. Write them up like the others, but only what the lecturer said: "
+    "requirements, hints, reminders and deadlines. Do not complete or solve the task, and add "
+    "no steps, code or answers the lecturer did not give. Where the lecturer says they will "
+    "not tell, say so and stop."
+)
 
 # The lines about the output language (ADR 0023); English as it always was.
 _LANGUAGE = {
@@ -123,7 +136,7 @@ _LANGUAGE = {
 
 
 def system_prompt(language: str = DEFAULT_LANGUAGE) -> str:
-    return _SYSTEM.format(**_LANGUAGE[language])
+    return _SYSTEM.format(graded_rule=GRADED_RULE, **_LANGUAGE[language])
 
 
 SYSTEM = system_prompt()
@@ -161,7 +174,7 @@ class KeyPointOut(BaseModel):
 
 
 class MapOut(BaseModel):
-    rows: list[RowOut] = Field(description="One row per section that is not graded, in order")
+    rows: list[RowOut] = Field(description="One row per section, in order")
     key_points: list[KeyPointOut]
 
 
@@ -228,12 +241,10 @@ def material_problems(
 def to_map(out: MapOut, inp: LectureInput) -> tuple[list[MapRow], list[KeyPoint]]:
     sections = {s.n: s for s in inp.sections}
     graded = {n for n, s in sections.items() if s.kind == "graded"}
-    expected = [n for n in sections if n not in graded]
+    expected = list(sections)
     rows_by_section: dict[int, RowOut] = {}
     problems = []
     for r in out.rows:
-        if r.section in graded:
-            continue  # the model cannot know anything about it; the program writes this row
         if r.section not in sections:
             problems.append(f"§{r.section} does not exist")
         elif r.section in rows_by_section:
@@ -250,7 +261,7 @@ def to_map(out: MapOut, inp: LectureInput) -> tuple[list[MapRow], list[KeyPoint]
             "run again with mode 'record' to ask the model again"
         )
 
-    visible = inp.visible_lines()
+    visible = inp.line_by_n()
     of = inp.section_of_line
     slides = {m.name: m for m in inp.slides}
     all_materials = slides | {m.name: m for m in inp.documents}
@@ -263,9 +274,6 @@ def to_map(out: MapOut, inp: LectureInput) -> tuple[list[MapRow], list[KeyPoint]
 
     rows = []
     for n in sections:
-        if n in graded:
-            rows.append(_graded_row(sections[n]))
-            continue
         r = rows_by_section[n]
         found: list[str] = []
         line = visible.get(r.evidence.line)
@@ -276,10 +284,14 @@ def to_map(out: MapOut, inp: LectureInput) -> tuple[list[MapRow], list[KeyPoint]
                 found.append(f"evidence: line {line.n} is in §{of[line.n]}, not §{n}")
             if not quote_on_line(r.evidence.quote, line.text):
                 found.append(f"evidence: the quote is not on line {line.n}")
-        basis_source = r.basis_source
-        if r.basis in SOURCED_BASES:
-            if basis_source not in sources[SOURCED_BASES[r.basis]]:
-                found.append(f"basis: {r.basis} source {basis_source!r} was not given")
+        level, basis, basis_source = r.level, r.basis, r.basis_source
+        if n in graded:
+            # ADR 0030 decision 3: always red, the assessment as the basis; set here, with no
+            # source to check (the database insists on all three).
+            level, basis, basis_source = "red", "assessment_info", None
+        elif basis in SOURCED_BASES:
+            if basis_source not in sources[SOURCED_BASES[basis]]:
+                found.append(f"basis: {basis} source {basis_source!r} was not given")
         else:
             basis_source = None
         where = r.where
@@ -292,8 +304,8 @@ def to_map(out: MapOut, inp: LectureInput) -> tuple[list[MapRow], list[KeyPoint]
         rows.append(
             MapRow(
                 section=n,
-                level=r.level,
-                basis=r.basis,
+                level=level,
+                basis=basis,
                 basis_source=basis_source,
                 summary=" ".join(r.summary.split()),
                 where_kind=where.kind,
@@ -307,8 +319,6 @@ def to_map(out: MapOut, inp: LectureInput) -> tuple[list[MapRow], list[KeyPoint]
 
     key_points = []
     for k in out.key_points:
-        if k.section in graded:
-            continue  # red line: nothing may be attributed to assessed work
         found = []
         if k.section is None and k.material is None:
             found.append("source: neither a § nor a material")
@@ -338,21 +348,6 @@ def to_map(out: MapOut, inp: LectureInput) -> tuple[list[MapRow], list[KeyPoint]
             )
         )
     return rows, key_points
-
-
-def _graded_row(section: Section) -> MapRow:
-    return MapRow(
-        section=section.n,
-        level="red",
-        basis="assessment_info",
-        basis_source=None,
-        summary=GRADED_TITLE,
-        where_kind="transcript",
-        where_material=None,
-        where_pages=(),
-        evidence_quote=None,
-        evidence_ms=None,
-    )
 
 
 def lecture_input(

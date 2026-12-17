@@ -345,7 +345,7 @@ def test_segment_says_which_section_to_check(
     out = capsys.readouterr().out
     assert "w1l1: 9 sections (6 content, 2 logistics, 1 chatter, 0 graded)\n" in out
     assert (
-        "w1l2: 8 sections (4 content, 2 logistics, 2 chatter, 0 graded); ⚠️ §6 names assessed "
+        "w1l2: 9 sections (5 content, 2 logistics, 2 chatter, 0 graded); ⚠️ §6 names assessed "
         "work but is not graded: check its map and notes" in out
     )
 

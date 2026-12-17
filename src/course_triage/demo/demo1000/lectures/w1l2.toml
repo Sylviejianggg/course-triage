@@ -79,7 +79,9 @@ title = "Assignment 1"
 level = "red"
 kind = "graded"
 basis = "assessment_info"
-where = "transcript"
+where = "this_row"
+concepts = [["week four", "week 4", "第四周", "第 4 周"], ["duplicate", "重复"]]
+must_not = ["drop_duplicates", "duplicated("]
 key_quote = "deciding that is the point of the task"
 lines = [
   "Now a few words about Assignment one, which is due in week four.",
@@ -112,5 +114,21 @@ key_quote = "summarise by category"
 lines = [
   "Next week we start {group buy|groupby|91}, which lets you summarise by category.",
   "For example, total sales for each cafe.",
-  "Have a look at the slides before Monday if you can. Okay, thanks everyone.",
+  "Have a look at the slides before Monday if you can.",
+]
+
+# The lecture comes back to §2's topic after other sections: the notes mark it as continued
+# (ADR 0030 decision 11).
+[[section]]
+title = "NaN is not equal to itself"
+level = "red"
+kind = "content"
+basis = "lecturer_quote"
+where = "this_row"
+concepts = ["NaN", ["equal", "等于", "相等"]]
+key_quote = "not even itself"
+lines = [
+  "Oh, one more thing about missing values before you go.",
+  "{naan|NaN|93} is not equal to anything, not even itself, so a test like x double equals {naan|NaN|92} is always False.",
+  "This one is on the final too. Okay, thanks everyone.",
 ]

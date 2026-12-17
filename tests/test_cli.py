@@ -388,7 +388,7 @@ def test_segment_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[s
     assert run_segment(demo_config, {}, mode="auto", anthropic_client=fake.client()) == EXIT_OK
     out = capsys.readouterr().out
     assert "DEMO1000 w1l1: 9 sections (6 content, 2 logistics, 1 chatter, 0 graded)" in out
-    assert "DEMO1000 w1l2: 8 sections (4 content, 1 logistics, 2 chatter, 1 graded)" in out
+    assert "DEMO1000 w1l2: 9 sections (5 content, 1 logistics, 2 chatter, 1 graded)" in out
     assert "LLM: 2 live calls" in out
 
     # Nothing new: no requests, not even replays.
@@ -567,7 +567,7 @@ def test_map_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[str])
         "0 with unverified references" in out
     )
     assert (
-        "DEMO1000 w1l2: 8 rows (5 red, 1 yellow, 2 white), 4 key points, "
+        "DEMO1000 w1l2: 9 rows (6 red, 1 yellow, 2 white), 4 key points, "
         "0 with unverified references" in out
     )
     assert "LLM: 2 live calls" in out
@@ -576,7 +576,7 @@ def test_map_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[str])
     for part in ('<slides name="w1l1"', '<document kind="practice" name="lab1"', "<transcript>"):
         assert part in prompt
     assert "w1l2" not in prompt.split("<transcript>")[0]  # the other lecture's slides stay out
-    assert "bike hire" not in fake.body(1)["messages"][0]["content"]  # graded lines withheld
+    assert "bike hire" in fake.body(1)["messages"][0]["content"]  # graded lines too (ADR 0030)
     assert "effort" not in fake.body(0)["output_config"]  # the model's default
 
     # Already mapped: nothing to do.
@@ -692,7 +692,7 @@ def test_notes_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[str
         "0 with unverified references" in out
     )
     assert (
-        "DEMO1000 w1l2: 4 points in 4 topics, 1 logistics, every content § covered, "
+        "DEMO1000 w1l2: 6 points in 6 topics, 1 logistics, every content § covered, "
         "0 with unverified references" in out
     )
     prompt = fake.body(0)["messages"][0]["content"]
@@ -703,7 +703,7 @@ def test_notes_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[str
     conn = connect(demo_config.db_path)
     index = knowledge_index(conn, 1)
     conn.close()
-    assert len(index) == 10
+    assert len(index) == 12
     csv = next(e for e in index if e.title == "Reading a CSV file")
     assert (csv.week, csv.seq, csv.first_section, csv.level) == (1, 1, 4, "red")
     assert (csv.slides, csv.pages, csv.related, csv.verified) == ("w1l1", (2,), ("lab1",), True)
@@ -711,7 +711,7 @@ def test_notes_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[str
     assert excel.level == "white"  # from the map, not from the notes
 
     # ADR 0030 decision 10: a point whose § range takes in a graded § is marked as graded.
-    assert not any(e.graded for e in index)
+    assert [e.title for e in index if e.graded] == ["Assignment 1"]  # the note on §6
     conn = connect(demo_config.db_path)
     tid, graded = conn.execute(
         "SELECT transcript_id, n FROM section WHERE kind = 'graded'"
@@ -728,7 +728,7 @@ def test_notes_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[str
         )
     index = knowledge_index(conn, 1)
     conn.close()
-    assert [e.title for e in index if e.graded] == [title]
+    assert sorted(e.title for e in index if e.graded) == sorted(["Assignment 1", title])
 
 
 def test_render_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[str]) -> None:

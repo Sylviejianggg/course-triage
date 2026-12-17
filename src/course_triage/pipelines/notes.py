@@ -1,7 +1,8 @@
 """Lecture notes: every knowledge point of one lecture, in lecture order (ADR 0015).
 
-The model is given the transcript (graded sections withheld, as for the map), this lecture's
-slides, this lecture's map, and the names of the course documents. It returns the logistics
+The model is given the transcript (graded sections too, written up only as the lecturer said
+them: ADR 0030), this lecture's slides, this lecture's map, and the names of the course
+documents. It returns the logistics
 said in this lecture and a two-level tree: topics, then knowledge points. The program:
 
 - rejects a broken structure (a § that does not exist, a range that runs backwards);
@@ -9,7 +10,6 @@ said in this lecture and a two-level tree: topics, then knowledge points. The pr
   range, a slide page or a related document that was not given), as the map does, code that is
   not on the pages the point cites, and text that talks about our own inputs ("the map says",
   "line 12") instead of the subject;
-- drops logistics, and points, attributed to graded sections only;
 - puts the points in § order (ADR 0030 decision 11); a lecture with logistics and no point
   still has notes (decision 13);
 - derives each point's level from the map, so notes and map always agree.
@@ -38,7 +38,13 @@ from course_triage.models import (
 )
 from course_triage.pipelines.clean import Cleaner
 from course_triage.pipelines.language import CHINESE, CHINESE_TITLES
-from course_triage.pipelines.map import Evidence, lecture_input, material_problems, quote_on_line
+from course_triage.pipelines.map import (
+    GRADED_RULE,
+    Evidence,
+    lecture_input,
+    material_problems,
+    quote_on_line,
+)
 from course_triage.pipelines.map_inputs import LectureInput, render_materials, render_transcript
 from course_triage.store import transaction
 from course_triage.store.maps import map_of
@@ -58,8 +64,9 @@ recording. The student uses them to revise and to look things up later.
 
 You are given the lecture transcript (speech recognition, so expect misheard words), grouped \
 into numbered sections (§) of numbered lines; the slides for this lecture; the lecture map, \
-which gives each section's priority and summary; and the names of the course documents. \
-Sections marked graded have been removed: you cannot see them, so write nothing about them.
+which gives each section's priority and summary; and the names of the course documents.
+
+{graded_rule}
 
 Write:
 - logistics: how the course runs, as said in this lecture: dates, deadlines, weights, exam \
@@ -102,7 +109,7 @@ _LANGUAGE_RULE = {
 
 
 def system_prompt(language: str = DEFAULT_LANGUAGE) -> str:
-    return _SYSTEM.format(language_rule=_LANGUAGE_RULE[language])
+    return _SYSTEM.format(graded_rule=GRADED_RULE, language_rule=_LANGUAGE_RULE[language])
 
 
 SYSTEM = system_prompt()
@@ -244,7 +251,6 @@ def notes_and_repeats(
 ) -> tuple[list[LogisticsNote], list[KnowledgePoint], int]:
     """The notes, and how many points the reply gave more than once (each shown once)."""
     sections = {s.n: s for s in inp.sections}
-    graded = {n for n, s in sections.items() if s.kind == "graded"}
     problems = []
     if not any(t.points for t in out.topics) and not out.logistics:
         problems.append("no knowledge points and no logistics")
@@ -274,14 +280,12 @@ def notes_and_repeats(
 
     logistics = []
     for item in out.logistics:
-        if item.section in graded:
-            continue  # red line: nothing may be attributed to assessed work
         flags = [] if item.section in sections else [f"§{item.section} does not exist"]
         flags += meta_problems(item.text, "text")
         if not is_blank(item.text):
             logistics.append(LogisticsNote(" ".join(item.text.split()), item.section, tuple(flags)))
 
-    visible = inp.visible_lines()
+    visible = inp.line_by_n()
     of = inp.section_of_line
     slides = {m.name: m for m in inp.slides}
     documents = {m.name for m in inp.documents}
@@ -289,8 +293,6 @@ def notes_and_repeats(
     topic_of: list[int] = []  # each point's topic, by position: two topics may share a title
     for i, t in enumerate(out.topics):
         for p in t.points:
-            if all(n in graded for n in range(p.first_section, p.last_section + 1)):
-                continue  # red line: the model cannot see a graded §, so this is not from it
             found: list[str] = []
             line = visible.get(p.evidence.line)
             if line is None:
@@ -330,10 +332,10 @@ def notes_and_repeats(
                 )
             )
     points, repeats = _ordered_once(list(zip(topic_of, points, strict=True)))
-    if not points and not logistics:  # stored empty, they would never be asked for again
+    if not points and not logistics:  # blank ones dropped: stored empty, never asked again
         raise NotesError(
-            "invalid notes: no knowledge points and no logistics outside graded sections. The "
-            "response is in the cassette; run again with mode 'record' to ask the model again"
+            "invalid notes: no knowledge points and no logistics. The response is in the "
+            "cassette; run again with mode 'record' to ask the model again"
         )
     return logistics, points, repeats
 
@@ -382,16 +384,18 @@ def coverage_gaps(
     """(content § with no point, red § with no notes): what "write it all" missed.
 
     A logistics § is written up as logistics lines, not points: a red one with a line from it
-    has notes, even in notes with no point (ADR 0030 decision 13). A content § needs a point,
+    has notes, even in notes with no point (ADR 0030 decision 13). So is a graded § where the
+    lecturer only gave a deadline (decision 7). A content § needs a point,
     whatever logistics were said in it. A line or point with problems still counts: it is in the
     notes, marked ⚠️ and listed as unverified."""
     covered = {n for p in points for n in range(p.first_section, p.last_section + 1)}
     content = [s.n for s in sections if s.kind == "content" and s.n not in covered]
     kind = {s.n: s.kind for s in sections}
-    noted = covered | {n.section for n in logistics if kind.get(n.section) == "logistics"}
-    red = {r.section for r in rows if r.level == "red"}
-    graded = {s.n for s in sections if s.kind == "graded"}
-    return content, sorted(n for n in red - graded if n not in noted)
+    noted = covered | {
+        n.section for n in logistics if kind.get(n.section) in ("logistics", "graded")
+    }
+    red = {r.section for r in rows if r.level == "red"}  # graded § too (ADR 0030 decision 5)
+    return content, sorted(n for n in red if n not in noted)
 
 
 def notes_transcript(

@@ -5,8 +5,9 @@ from typing import Any
 import pytest
 
 from course_triage.demo.build import answer_key
-from course_triage.models import GRADED_TITLE, Material
+from course_triage.models import Material
 from course_triage.pipelines.map import (
+    GRADED_RULE,
     PURPOSE,
     SYSTEM,
     Evidence,
@@ -57,8 +58,6 @@ def reference(key: str, inp: LectureInput) -> MapOut:
     of = inp.section_of_line
     rows = []
     for s in answer_key(BUILT[key])["sections"]:
-        if s["kind"] == "graded":
-            continue
         line = next(
             line
             for line in inp.lines
@@ -111,30 +110,40 @@ def test_the_answer_key_map_passes_every_check(key: str) -> None:
     assert [k.problems for k in key_points] == [()] * len(key_points)
 
 
-def test_the_graded_row_is_written_by_the_program() -> None:
+def test_the_graded_row_is_the_models_with_the_programs_level_and_basis() -> None:
+    """ADR 0030 decision 3. Reverse-verified: without the override the level stays yellow."""
     inp = full_input("w1l2")
-    out = reference("w1l2", inp)
-    sneaky = out.rows[0].model_copy(update={"section": 6, "summary": "Drop duplicate trips"})
-    rows, _ = to_map(out.model_copy(update={"rows": [*out.rows, sneaky]}), inp)
+    out = edit(
+        reference("w1l2", inp),
+        6,
+        level="yellow",
+        basis="past_exam",
+        basis_source="past_exam",
+        summary="Assignment 1 is due in week four; the lecturer will not say which rows to drop.",
+    )
+    rows, _ = to_map(out, inp)
     graded = rows[5]
-    assert (graded.section, graded.level, graded.summary, graded.where_kind) == (
+    assert (graded.section, graded.level, graded.basis, graded.basis_source) == (
         6,
         "red",
-        GRADED_TITLE,
-        "transcript",
+        "assessment_info",
+        None,
     )
-    assert graded.evidence_quote is None
-    assert all("duplicate" not in r.summary for r in rows)
+    assert graded.summary.startswith("Assignment 1 is due in week four")
+    assert graded.evidence_quote == "deciding that is the point of the task"
+    assert graded.problems == ()
 
 
-def test_a_key_point_about_a_graded_section_is_dropped() -> None:
+def test_a_key_point_about_a_graded_section_is_kept() -> None:
     inp = full_input("w1l2")
     out = reference("w1l2", inp)
-    leak = KeyPointOut(
-        kind="mistake", text="Task 2: count after dropping", section=6, material=None, page=None
+    said = KeyPointOut(
+        kind="forget", text="Assignment 1 is due in week four", section=6, material=None, page=None
     )
-    _, key_points = to_map(out.model_copy(update={"key_points": [*out.key_points, leak]}), inp)
-    assert all("Task 2" not in k.text for k in key_points)
+    _, key_points = to_map(out.model_copy(update={"key_points": [*out.key_points, said]}), inp)
+    assert [(k.text, k.section, k.problems) for k in key_points if k.section == 6] == [
+        ("Assignment 1 is due in week four", 6, ())
+    ]
 
 
 @pytest.mark.parametrize(
@@ -178,11 +187,11 @@ def test_evidence_from_another_section_is_flagged() -> None:
     )
 
 
-def test_evidence_from_a_graded_section_is_flagged() -> None:
+def test_evidence_from_a_graded_section_for_another_row_is_flagged() -> None:
     inp = full_input("w1l2")
-    hidden = next(n for n, s in inp.section_of_line.items() if s == 6)
-    found = problems_of("w1l2", 5, evidence=Evidence(line=hidden, quote="Assignment one"))
-    assert found == (f"evidence: line {hidden} is not in the transcript sent",)
+    line = next(n for n, s in inp.section_of_line.items() if s == 6)
+    found = problems_of("w1l2", 5, evidence=Evidence(line=line, quote="Assignment one"))
+    assert found == (f"evidence: line {line} is in §6, not §5",)
 
 
 def test_a_quote_that_is_not_on_the_line_is_flagged() -> None:
@@ -293,11 +302,12 @@ def test_quote_matching(quote: str, line: str, ok: bool) -> None:
     assert quote_on_line(quote, line) is ok
 
 
-def test_request_carries_everything_but_graded_lines() -> None:
+def test_request_carries_everything_graded_lines_too() -> None:
     inp = full_input("w1l2")
     request = build_request(inp)
     assert request.purpose == PURPOSE
     assert request.system == SYSTEM
     for part in ('<slides name="w1l2"', '<document kind="past_exam"', "<transcript>"):
         assert part in request.prompt
-    assert "bike hire" not in request.prompt and "duplicate trips" not in request.prompt
+    assert "bike hire" in request.prompt and "duplicate trips" in request.prompt  # ADR 0030
+    assert GRADED_RULE in request.system

@@ -53,21 +53,29 @@ the map, the notes follow.
 
 Every field the model does not write is a field that cannot be wrong in a way I have to detect.
 
-## A red line needs more than a prompt
+## Where the red line is
 
-The project has one rule that cannot be bent: when a lecturer walks through a graded assignment,
-nothing about it may reach the map or the notes. A prompt saying so is not enough.
+The project has one rule that cannot be bent: it never does graded work for the student. At first
+I drew the line wider. When a lecturer walked through a graded assignment, nothing about it could
+reach the map or the notes: the section's lines were never sent, a test confirmed the request held
+none of them, and database triggers accepted only a fixed row the program wrote.
 
-My first idea was to filter the output, but filtering cannot catch a paraphrase. A hint about the
-assignment could come back as an innocent-looking "common mistake". So a graded section's lines
-are never sent. The model sees one placeholder with no line numbers, and a test confirms the
-request contains none of those lines. The database backs this up: for a graded section, triggers
-accept only the fixed row the program writes, and refuse any key point or knowledge point.
+That kept answers out, but it also threw away what the lecturer chose to say to the whole class:
+the deadline, the requirements, the warning to read the part about duplicate trips. A student who
+missed the lecture lost exactly what everyone was meant to hear. So the line moved to where it
+belongs: write up what the lecturer said, and nothing they did not give.
+
+That line is harder to hold, because a program cannot tell a paraphrase from a hint. The prompt
+says to stop where the lecturer says they will not tell. The program does what it can: a graded
+section is always red with the assessment as its basis, set by the program and backed by a
+trigger; its row and notes carry a fixed "Graded" mark; every quote must be on that section's
+lines. On the fake course, the answer key lists what the lecturer withheld, such as the pandas call
+that does the task, and the demo fails if any of it appears.
 
 Comparing models showed where this was still weak. On the fake course, running every step on
-Haiku cost about a tenth as much, and Haiku labelled the assignment walkthrough as logistics. Its content
-reached the map and the notes. Everything after that point worked as designed, because the whole
-line rested on one model decision at the start.
+Haiku cost about a tenth as much, and Haiku labelled the assignment walkthrough as logistics. Its
+content reached the map and the notes unmarked. Everything after that point worked as designed,
+because the whole line rested on one model decision at the start.
 
 Two things changed. Segmentation, the cheapest step, stays on the stronger model. And a check that
 uses no LLM now looks for sections not marked graded whose captions say things like "assignment
@@ -131,7 +139,7 @@ It was easy on purpose: it tests the pipeline, not the predictions. Real problem
 from real data, so evaluation has three layers:
 
 1. **Deterministic checks**, with no answer key and no LLM: quotes and pages resolve, sections
-   cover every caption, a graded section shows only its time in the rendered files.
+   cover every caption, a graded section is red and marked as graded in the rendered files.
 2. **Hit rate on real exams**, local only: of what was examined, how much the map missed, and how
    much was missed badly (marked ⚪). Lecture time pushed back is reported beside it, because
    marking everything 🔴 would otherwise score perfectly. Missing something costs far more than

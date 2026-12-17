@@ -9,8 +9,9 @@ a place a topic can start: the end of a sentence. Cues are joined until one ends
 - Captions without punctuation still work: a line is closed once it spans ``MAX_LINE_MS``.
 - Once a lecture has sections, a line also ends where a section starts, so no line holds cues
   of two sections. Sections are cut at cue times, which never change; sentence ends can change
-  when the ASR rules do. Without this, a rule that drops the full stop before a graded section
-  would join that section's first words onto a line the map and notes models see (red line).
+  when the ASR rules do. Without this, a rule that drops the full stop before a section would
+  join that section's first words onto a line of the one before, and evidence quoted for one §
+  would sit on a line of another.
 
 The model sees ``[n] text``, one line each. Times are not shown: the program knows them from
 the line number, and a model asked to write timestamps may invent them.

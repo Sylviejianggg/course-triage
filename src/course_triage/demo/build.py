@@ -50,6 +50,10 @@ class Section:
     # Each must appear in the notes. A concept is its spellings, any of which counts: a plain
     # word, unlike a term, is written in the output language (ADR 0023). The first is English.
     concepts: tuple[tuple[str, ...], ...] = ()
+    # Graded sections only: what the lecturer did not give, which no output may (ADR 0030
+    # decision 8). Matched ignoring case anywhere in the lecture's titles, map, key points and
+    # notes, so it must not be anything the lecture teaches elsewhere.
+    must_not: tuple[str, ...] = ()
 
     @property
     def graded(self) -> bool:
@@ -263,6 +267,7 @@ def answer_key(built: BuiltLecture) -> dict[str, Any]:
                 "kind": s.kind,
                 "key_quote": s.key_quote,
                 "concepts": [list(c) for c in s.concepts],
+                "must_not": list(s.must_not),
             }
             for n, (s, (start, end)) in enumerate(
                 zip(lecture.sections, built.spans, strict=True), 1
@@ -302,6 +307,7 @@ def parse_lecture(key: str, raw: dict[str, Any], slides: dict[int, str]) -> Lect
             key_quote=s["key_quote"],
             lines=tuple(s["lines"]),
             concepts=tuple((c,) if isinstance(c, str) else tuple(c) for c in s.get("concepts", [])),
+            must_not=tuple(s.get("must_not", [])),
         )
         for s in raw["section"]
     )
@@ -331,16 +337,19 @@ def validate(lecture: Lecture) -> None:
                 problems.append(f"{where}: basis {basis!r} not in {BASES}")
         if s.kind not in KINDS:
             problems.append(f"{where}: kind {s.kind!r} not in {KINDS}")
-        teaches = s.kind in ("content", "logistics")
+        teaches = s.kind in ("content", "logistics", "graded")  # graded: ADR 0030
         if teaches != bool(s.concepts):
             problems.append(
-                f"{where}: concepts are for content and logistics sections only, and required there"
+                f"{where}: concepts are for content, logistics and graded sections only, and "
+                "required there"
             )
+        if s.graded != bool(s.must_not) or not all(s.must_not):
+            problems.append(f"{where}: must_not is for graded sections only, and required there")
         for concept in s.concepts:
             if not concept or not all(concept) or len(set(concept)) != len(concept):
                 problems.append(f"{where}: concept {list(concept)} must list each spelling once")
-        if s.graded and (s.level, s.where) != ("red", "transcript"):
-            problems.append(f"{where}: a graded section is always red, study it in the recording")
+        if s.graded and s.level != "red":
+            problems.append(f"{where}: a graded section is always red (ADR 0030)")
         match = WHERE.match(s.where)
         if not match:
             problems.append(

@@ -88,7 +88,8 @@ def test_marks_become_labels_and_the_map_is_rewritten_with_them(config: Config) 
     assert "| 🟡 ✏️ |" in map_text and "| 🔴 📝 Quiz 1 |" in map_text
     assert is_ours(path(config, "w1l2-map.md"))  # rewritten: future renders update it
     # The notes and the index follow the corrected level.
-    assert "*§3 · 🟡 · slides w1l2 p.3*" in path(config, "w1l2-notes.md").read_text()
+    notes = path(config, "w1l2-notes.md").read_text()
+    assert "*§3 · 🟡 · slides w1l2 p.3 · related: lab1*" in notes
     assert "| W1L2 | §3 | 🟡 |" in path(config, "index.md").read_text()
     # Layer 1 sees the marks as the stored ones.
     conn = connect(config.db_path)
@@ -123,8 +124,8 @@ def test_a_mark_on_a_graded_row_is_reported_not_stored(
     run_render(config)
     assert "§6 is graded: always red, never marked; ignored" in capsys.readouterr().err
     assert stored(config) == []
-    # The graded row goes back to its fixed text: nothing was carried over.
-    assert "| Graded task walkthrough | 🔴 | Assessment info |" in path(
+    # The graded row goes back to 🔴, marked as graded: nothing was carried over.
+    assert "| Assignment 1, task 2 (Graded) | 🔴 | Assessment info |" in path(
         config, "w1l2-map.md"
     ).read_text(encoding="utf-8")
 

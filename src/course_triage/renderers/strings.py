@@ -10,7 +10,7 @@ Templates are filled with ``str.format``; the names in braces are the only param
 
 from dataclasses import dataclass
 
-from course_triage.models import DEFAULT_LANGUAGE, GRADED_TITLE
+from course_triage.models import DEFAULT_LANGUAGE
 
 
 @dataclass(frozen=True)
@@ -34,11 +34,9 @@ class Strings:
     where_recording: str  # {n}
     notes_link: str
     key_points: str  # a heading; links to it use its slug
-    graded_title: str  # shown for a graded §, whatever is stored
     notes_logistics: str
     triage_link: str  # {href}
     no_logistics: str
-    graded_note: str  # {title} {time} {n}
     slides_meta: str  # {pages}
     related_meta: str  # {names}
     review_key_points: str  # {href}
@@ -51,7 +49,9 @@ class Strings:
     index_header: str
     index_lecture: str  # {week} {seq}
     index_lecture_number: str  # {week} {seq} {n}: which lecture of the course, from the timetable
-    graded_mark: str  # after a knowledge point taught in a graded § (ADR 0030 decision 4)
+    # After the title of a graded § in the map, a knowledge point's § and level in the notes,
+    # and its name in the index (ADR 0030 decision 4).
+    graded_mark: str
     # The notes in the order taught (ADR 0030 decisions 11-12)
     notes_logistics_block: str  # the heading of logistics lines where they were said
     logistics_at: str  # {time} {sections} {link}: a line of §0 saying where
@@ -116,11 +116,9 @@ comes from the lecture map.""",
     where_recording="Recording §{n}",
     notes_link="notes",
     key_points="📌 Key points",
-    graded_title=GRADED_TITLE,
     notes_logistics="0. Course logistics & assessment",
     triage_link="Triage it with the [lecture map]({href}).",
     no_logistics="Nothing about the course itself was said in this lecture.",
-    graded_note="- {title} at {time} (§{n}): not summarised; watch the recording.",
     slides_meta="slides {pages}",
     related_meta="related: {names}",
     review_key_points="Before an exam, review the [📌 key points]({href}).",
@@ -196,11 +194,9 @@ ZH = Strings(
     where_recording="录播 §{n}",
     notes_link="笔记",
     key_points="📌 本节要点",
-    graded_title="计分作业讲解",
     notes_logistics="0. 课程安排和考核",
     triage_link="先看[讲次地图]({href})，决定先学什么。",
     no_logistics="这节课没有讲课程安排。",
-    graded_note="- {title}，{time}（§{n}）：不做摘要，请看录播。",
     slides_meta="讲义 {pages}",
     related_meta="相关：{names}",
     review_key_points="考前复习[📌 本节要点]({href})。",

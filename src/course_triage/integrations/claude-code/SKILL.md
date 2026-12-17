@@ -86,8 +86,8 @@ not approved, the file is missing. `ingest` also reports any folder with no answ
   what the commands print. Do not open anything else for help: not the course-triage package's
   own files, its recorded responses, or the demo's answer keys. Answers must come from the
   request.
-- Graded work (a marked assignment or quiz) is never summarised or solved: do what `system.md`
-  says about it.
+- Graded work (a marked assignment or quiz) is written up only as the lecturer said it, never
+  solved: do what `system.md` says about it.
 - To the user, report how many answers were accepted, not the answers themselves.
 
 ## When ingest rejects an answer

@@ -5,7 +5,7 @@ import pytest
 
 from course_triage.demo.build import answer_key
 from course_triage.models import MapRow
-from course_triage.pipelines.map import Evidence, to_map
+from course_triage.pipelines.map import GRADED_RULE, Evidence, to_map
 from course_triage.pipelines.map_inputs import LectureInput
 from course_triage.pipelines.notes import (
     PURPOSE,
@@ -31,7 +31,8 @@ def map_rows(key: str, inp: LectureInput) -> list[MapRow]:
 
 
 def reference(key: str, inp: LectureInput) -> NotesOut:
-    """Notes that cover the answer key: one point per content section, logistics for the rest."""
+    """Notes that cover the answer key: one point per content and graded section (ADR 0030),
+    logistics for the logistics ones."""
     of = inp.section_of_line
     logistics, topics = [], []
     for s in answer_key(BUILT[key])["sections"]:
@@ -39,7 +40,7 @@ def reference(key: str, inp: LectureInput) -> NotesOut:
             logistics.append(
                 LogisticsOut(text=" ".join(c[0] for c in s["concepts"]), section=s["n"])
             )
-        if s["kind"] != "content":
+        if s["kind"] not in ("content", "graded"):
             continue
         line = next(
             line
@@ -398,18 +399,23 @@ def test_code_is_only_checked_against_exact_text() -> None:
     assert code_flags(changed, name=None, pages=()) == ()
 
 
-def test_nothing_comes_from_a_graded_section_alone() -> None:
-    """Red line: the model never saw §6 of w1l2, so anything it puts there is not from it."""
+def test_what_comes_from_a_graded_section_is_kept() -> None:
+    """ADR 0030 decision 2: the model saw §6 of w1l2 and writes it up as taught."""
     inp = full_input("w1l2")
     out = reference("w1l2", inp)
+    line = next(
+        line.n
+        for line in inp.lines
+        if inp.section_of_line[line.n] == 6 and "point of the task" in line.text
+    )
     invented = PointOut(
         title="Assignment 1 task 2",
         first_section=6,
         last_section=6,
         slides=None,
         pages=[],
-        body="Drop duplicate trips first.",
-        evidence=Evidence(line=0, quote="x"),
+        body="Due in week four. Read the part about duplicate trips.",
+        evidence=Evidence(line=line, quote="deciding that is the point of the task"),
         related=[],
     )
     across = (
@@ -426,14 +432,15 @@ def test_nothing_comes_from_a_graded_section_alone() -> None:
         }
     )
     logistics, points = to_notes(out, inp)
-    assert all("Assignment" not in n.text for n in logistics)
-    assert all("duplicate" not in p.body for p in points)
+    assert [n.section for n in logistics if "Assignment" in n.text] == [6]
+    (said,) = [p for p in points if p.title == "Assignment 1 task 2"]
+    assert said.problems == ()
     spanning = [p for p in points if p.title == "Across the walkthrough"]
     assert [(p.first_section, p.last_section) for p in spanning] == [(5, 8)]  # that is fine
 
 
-def test_notes_whose_points_are_all_on_graded_sections_are_rejected() -> None:
-    """Dropping them would leave empty notes, stored as done and never asked again."""
+def test_notes_whose_points_are_all_on_graded_sections_are_kept() -> None:
+    """ADR 0030: a graded § is taught like any other, so these are notes."""
     inp = full_input("w1l2")
     out = reference("w1l2", inp)
     on_graded = [
@@ -446,11 +453,8 @@ def test_notes_whose_points_are_all_on_graded_sections_are_rejected() -> None:
         )
         for t in out.topics
     ]
-    with pytest.raises(NotesError, match="no knowledge points and no logistics outside graded"):
-        to_notes(out.model_copy(update={"topics": on_graded, "logistics": []}), inp)
-    # With logistics from other sections, those are the notes (decision 13).
-    logistics, points = to_notes(out.model_copy(update={"topics": on_graded}), inp)
-    assert points == [] and logistics
+    logistics, points = to_notes(out.model_copy(update={"topics": on_graded, "logistics": []}), inp)
+    assert logistics == [] and {(p.first_section, p.last_section) for p in points} == {(6, 6)}
 
 
 def test_request_has_slides_map_and_document_names_only() -> None:
@@ -465,7 +469,8 @@ def test_request_has_slides_map_and_document_names_only() -> None:
     )
     assert "Question 1" not in request.prompt  # document contents stay out
     assert "<ed_thread" not in request.prompt
-    assert "bike hire" not in request.prompt  # graded lines withheld
+    assert "bike hire" in request.prompt  # graded lines sent too (ADR 0030)
+    assert GRADED_RULE in request.system
 
 
 def test_text_about_our_own_inputs_is_flagged() -> None:

@@ -1,0 +1,483 @@
+{
+  "request": {
+    "betas": [
+      "server-side-fallback-2026-07-01"
+    ],
+    "fallbacks": "default",
+    "max_tokens": 64000,
+    "messages": [
+      {
+        "content": "<slides name=\"w1l2\" pages=\"6\">\n--- page 1 ---\n# Week 1 · Missing values\n\nDEMO1000 Introduction to Data Wrangling\n--- page 2 ---\n# What is missing?\n\n- An empty cell is read as `NaN` (\"not a number\")\n- `NaN` is a float\n\n> NB: one NaN turns an integer column into floats.\n--- page 3 ---\n# Finding missing values\n\n```python\ndf.isna()  # True where missing\ndf.isna().sum()  # missing values per column\n```\n--- page 4 ---\n# Dropping\n\n```python\nclean = df.dropna()\n```\n\n> NB: dropna() returns a new DataFrame; the original is unchanged unless you assign it back.\n--- page 5 ---\n# Filling\n\n```python\ndf[\"price\"] = df[\"price\"].fillna(df[\"price\"].mean())\n```\n\n> NB: mean() skips NaN by default.\n--- page 6 ---\n# Next week\n\n- `groupby`: split, apply, combine\n</slides>\n\n<document kind=\"outline\" name=\"outline\" pages=\"1\">\n# DEMO1000 Course outline\n\n## Assessment\n\n| Item | Weight | Notes |\n|---|---|---|\n| Weekly quizzes | 20% | Close Wednesday 11:59 am. No extensions. |\n| Assignment 1 | 20% | Due week 4. Cleaning a real-world data set. |\n| Final exam | 60% | **Hurdle**: at least 40% of the exam is needed to pass the course. |\n\n## What the final exam covers\n\nWeeks 1 to 5. Expect short code-reading questions (\"what does this print?\") and short\ncode-writing questions. Past exams are a good guide to the style.\n\n## Labs\n\nLab 1: loading the cafe sales data. Lab 2: missing values in the same data.\n</document>\n\n<document kind=\"past_exam\" name=\"past_exam\" pages=\"1\">\n# DEMO1000 Final exam (previous year)\n\n**Question 1.** `df` has the index labels `10, 20, 30, 40`.\nHow many rows do `df.loc[10:30]` and `df.iloc[0:2]` return?\n\n**Question 2.** The column `price` holds `4.0, NaN, 6.0`.\nWhat is `df[\"price\"].mean()`?\n\n**Question 3.** After running the code below, does `df` still contain rows with missing values? Why?\n\n```python\ndf.dropna()\nprint(df.isna().sum().sum())\n```\n\n**Question 4.** Write one line that gives the total `sales` for each `cafe`.\n</document>\n\n<document kind=\"practice\" name=\"lab1\" pages=\"1\">\n# DEMO1000 Lab 1: Loading the cafe sales data\n\nPractice only, not assessed.\n\n1. Load `cafe_sales.csv` into a DataFrame with `pd.read_csv`.\n2. Sort the rows by `date`. Are they in date order? If not, why not?\n</document>\n\n<document kind=\"practice\" name=\"lab2\" pages=\"1\">\n# DEMO1000 Lab 2: Missing values\n\nPractice only, not assessed.\n\n1. Count the missing values in each column of the cafe sales data.\n2. Drop the rows with a missing `price`. How many rows are left in `df`? Check twice.\n3. Fill the missing `price` values with the column mean. Did the type of the column change?\n</document>\n\n<transcript>\n§1 chatter: Recap and quiz remark（回顾与小测评论）\n[0] Okay, let's get started. Last time we loaded data and looked at it.\n[1] We also talked about dates, and I can see from the quiz that a few of you already got bitten.\n§2 content: Missing values, NaN（缺失值）\n[2] Today is all about missing values. In pandas a missing value is naan, which stands for not a number.\n[3] It shows up when a cell in the file is empty.\n[4] naan is a float, so an integer column with one missing value turns into floats.\n[5] You will see this in lab two, so watch for it.\n§3 content: Detecting missing values with isna（检测缺失值）\n[6] To find them, use is NA, it gives you True where the value is missing.\n[7] Chain it with sum and you get the number of missing values in each column.\n[8] That's the first thing to run on any new data set.\n§4 content: Dropping rows with dropna（删除缺失行）\n[9] If you decide to remove the rows with missing values, use drop in a.\n[10] Here is the trap.\n[11] drop in a does not change your data frame. It gives you a new one.\n[12] If you don't assign the result back, nothing happens, and you will wonder why.\n[13] This will be on the final, I promise you.\n§5 content: Filling with fillna and the mean（填充缺失值）\n[14] The other option is to fill them in, with fill in a.\n[15] A common choice is to fill with the mean of the column.\n[16] Remember, the mean skips missing values by default, so it is the mean of the values you actually have.\n[17] The past exam asked exactly this, what the mean is when some values are missing.\n§6 graded: Assignment 1, task 2（作业一任务二）\n[18] Now a few words about Assignment one, which is due in week four.\n[19] In task two you will clean the bike hire data set and report how many trips are left.\n[20] I won't tell you which rows to drop, deciding that is the point of the task.\n[21] Read the specification carefully, especially the part about duplicate trips.\n§7 chatter: Story about deleting a table（删表的故事）\n[22] Quick story. In my first job I deleted half a customer table because of one missing value.\n[23] My manager was very calm about it, which was somehow worse.\n[24] Anyway, that is why I care about this so much.\n§8 logistics: Next week: groupby preview（下周预告）\n[25] Next week we start group buy, which lets you summarise by category.\n[26] For example, total sales for each cafe.\n[27] Have a look at the slides before Monday if you can.\n§9 content: NaN is not equal to itself（NaN 不等于自身）\n[28] Oh, one more thing about missing values before you go.\n[29] naan is not equal to anything, not even itself, so a test like x double equals naan is always False.\n§10 chatter: Closing（结束语）\n[30] This one is on the final too. Okay, thanks everyone.\n</transcript>\n\nWrite the map and the key points for this lecture.",
+        "role": "user"
+      }
+    ],
+    "model": "claude-sonnet-5-5",
+    "output_config": {
+      "format": {
+        "schema": {
+          "$defs": {
+            "Evidence": {
+              "additionalProperties": false,
+              "properties": {
+                "line": {
+                  "description": "A line number from this section",
+                  "title": "Line",
+                  "type": "integer"
+                },
+                "quote": {
+                  "description": "Short exact quote from that line, at most 15 words",
+                  "title": "Quote",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "line",
+                "quote"
+              ],
+              "title": "Evidence",
+              "type": "object"
+            },
+            "KeyPointOut": {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "formula",
+                    "mistake",
+                    "forget"
+                  ],
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "material": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Slides or document name, or null",
+                  "title": "Material"
+                },
+                "page": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Page in that material, or null",
+                  "title": "Page"
+                },
+                "section": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "§ number it comes from, or null",
+                  "title": "Section"
+                },
+                "text": {
+                  "title": "Text",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "text",
+                "section",
+                "material",
+                "page"
+              ],
+              "title": "KeyPointOut",
+              "type": "object"
+            },
+            "RowOut": {
+              "additionalProperties": false,
+              "properties": {
+                "basis": {
+                  "enum": [
+                    "lecturer_quote",
+                    "assessment_info",
+                    "past_exam",
+                    "practice_lab",
+                    "ed_staff",
+                    "inferred"
+                  ],
+                  "title": "Basis",
+                  "type": "string"
+                },
+                "basis_source": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Basis Source"
+                },
+                "evidence": {
+                  "$ref": "#/$defs/Evidence"
+                },
+                "level": {
+                  "enum": [
+                    "red",
+                    "yellow",
+                    "white"
+                  ],
+                  "title": "Level",
+                  "type": "string"
+                },
+                "section": {
+                  "title": "Section",
+                  "type": "integer"
+                },
+                "summary": {
+                  "title": "Summary",
+                  "type": "string"
+                },
+                "where": {
+                  "$ref": "#/$defs/Where"
+                }
+              },
+              "required": [
+                "section",
+                "level",
+                "basis",
+                "basis_source",
+                "summary",
+                "where",
+                "evidence"
+              ],
+              "title": "RowOut",
+              "type": "object"
+            },
+            "Where": {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "slides",
+                    "this_row",
+                    "transcript",
+                    "none"
+                  ],
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "material": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Slides name, for kind slides; otherwise null",
+                  "title": "Material"
+                },
+                "pages": {
+                  "description": "Page numbers, for kind slides; otherwise empty",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "title": "Pages",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kind",
+                "material",
+                "pages"
+              ],
+              "title": "Where",
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "key_points": {
+              "items": {
+                "$ref": "#/$defs/KeyPointOut"
+              },
+              "title": "Key Points",
+              "type": "array"
+            },
+            "rows": {
+              "description": "One row per section, in order",
+              "items": {
+                "$ref": "#/$defs/RowOut"
+              },
+              "title": "Rows",
+              "type": "array"
+            }
+          },
+          "required": [
+            "rows",
+            "key_points"
+          ],
+          "title": "MapOut",
+          "type": "object"
+        },
+        "type": "json_schema"
+      }
+    },
+    "system": "You make a lecture map for a university student: for every section of one lecture, how likely it is to be examined, why you think so, and where to study it. The map is a prediction that helps the student decide what to study first. It never tells them to skip anything.\n\nYou are given the lecture transcript (speech recognition, so expect misheard words), grouped into numbered sections (§) of numbered lines; the slides for this lecture; course documents (outline, past exams, practice and lab tasks); and posts written by the course staff on the Ed discussion board.\n\nSections marked graded are the lecturer talking about assessed work that students still have to submit. Write them up like the others, but only what the lecturer said: requirements, hints, reminders and deadlines. Do not complete or solve the task, and add no steps, code or answers the lecturer did not give. Where the lecturer says they will not tell, say so and stop. A graded section's row is always red, with assessment_info as its basis.\n\nFor every section, write one row:\n- section: the § number.\n- level:\n  - red: likely to be examined; study it first. When unsure, choose red.\n  - yellow: know the idea; go deeper if there is time.\n  - white: low priority; may still be examined, study it last. Use white for chatter.\n- basis, the strongest reason for the level:\n  - lecturer_quote: the lecturer says it matters, will be examined, or is a common mistake.\n  - assessment_info: the course outline or an assessment description covers it.\n  - past_exam: a past exam asks about it.\n  - practice_lab: a practice or lab task uses it.\n  - ed_staff: a staff post on Ed says it matters.\n  - inferred: your own judgement, with none of the above.\n- basis_source: for assessment_info, past_exam and practice_lab, the name of the document; for ed_staff, \"ed:\" and the thread id (for example \"ed:501\"); otherwise null.\n- summary: one sentence in Simplified Chinese saying what the section teaches, specific enough to study from (name the function, rule or definition). For logistics, state the facts (dates, weights, rules).\n- where, the best place to study it:\n  - slides: give the slides name and the page numbers that cover it.\n  - this_row: said only in class and not in the slides; the summary must then hold the whole point.\n  - transcript: only the recording does it justice (a long worked example, a demonstration).\n  - none: nothing to study (chatter).\n- evidence: one line number from this section and a short exact quote from that line (at most 15 words) that supports the summary or the level.\n\nThen write key points, what to review before an exam:\n- formula: formulas, theorems, definitions and rules to be able to use. Cite the slides page.\n- mistake: a common mistake, written as \"wrong → right\".\n- forget: conditions and edge cases that are easy to forget (negative numbers, zero, empty, endpoints, \"always\", \"undefined\", \"even if\", directions). Every NB or Note box on the slides must become a forget key point.\nEach key point cites where it comes from: a slides name and page, or a § number, or both. A key point from a graded section always cites that section's § number.\n\nWrite in Simplified Chinese, for a Chinese student who takes this course in English. Keep technical terms in English, as the slides and the exams use them; the first time a term appears in one item you write, follow it with its Chinese in full-width brackets, for example \"binary search tree（二叉搜索树）\". Keep code, identifiers, formulas, names of slides and documents, and quoted words exactly as given; the evidence quote is copied from the transcript, so it stays in English. Use Chinese punctuation in Chinese sentences.\n"
+  },
+  "response": {
+    "output": {
+      "key_points": [
+        {
+          "kind": "formula",
+          "material": "w1l2",
+          "page": 3,
+          "section": 3,
+          "text": "df.isna().sum() 统计每列缺失值个数；df.isna().sum().sum() 得到整个 DataFrame 的缺失值总数。"
+        },
+        {
+          "kind": "formula",
+          "material": "w1l2",
+          "page": 5,
+          "section": 5,
+          "text": "用均值填充：df[\"price\"] = df[\"price\"].fillna(df[\"price\"].mean())。"
+        },
+        {
+          "kind": "forget",
+          "material": "w1l2",
+          "page": 2,
+          "section": 2,
+          "text": "一个 NaN 会让整数列（integer column）变成 float 列，因为 NaN 是 float。"
+        },
+        {
+          "kind": "forget",
+          "material": "w1l2",
+          "page": 4,
+          "section": 4,
+          "text": "dropna() 返回新的 DataFrame，除非赋值回去，否则原 df 不变（过去试题 Question 3：df 仍含缺失行）。"
+        },
+        {
+          "kind": "forget",
+          "material": "w1l2",
+          "page": 5,
+          "section": 5,
+          "text": "mean() 默认跳过 NaN，所以 4.0、NaN、6.0 的均值是 5.0（过去试题 Question 2）。"
+        },
+        {
+          "kind": "forget",
+          "material": null,
+          "page": null,
+          "section": 9,
+          "text": "NaN 不等于任何值，包括它自己，所以 x == NaN 永远是 False，应该用 isna() 检测。"
+        },
+        {
+          "kind": "mistake",
+          "material": "w1l2",
+          "page": 4,
+          "section": 4,
+          "text": "直接调用 df.dropna() 却不赋值 → 要写 clean = df.dropna()，或把结果赋值回 df。"
+        },
+        {
+          "kind": "forget",
+          "material": null,
+          "page": null,
+          "section": 6,
+          "text": "作业一任务二：老师不会说明该删哪些行，需要自己判断；要仔细阅读说明中关于 duplicate trips 的部分。"
+        }
+      ],
+      "rows": [
+        {
+          "basis": "inferred",
+          "basis_source": null,
+          "evidence": {
+            "line": 1,
+            "quote": "a few of you already got bitten"
+          },
+          "level": "white",
+          "section": 1,
+          "summary": "课程开场，回顾上节课加载数据和日期内容，并提到小测中有人在日期上出错。",
+          "where": {
+            "kind": "none",
+            "material": null,
+            "pages": []
+          }
+        },
+        {
+          "basis": "practice_lab",
+          "basis_source": "lab2",
+          "evidence": {
+            "line": 4,
+            "quote": "so an integer column with one missing value turns into floats"
+          },
+          "level": "red",
+          "section": 2,
+          "summary": "缺失值在 pandas 中是 NaN（not a number，非数字），空单元格会被读成 NaN，NaN 是 float，所以含一个 NaN 的整数列会变成 float 列。",
+          "where": {
+            "kind": "slides",
+            "material": "w1l2",
+            "pages": [
+              2
+            ]
+          }
+        },
+        {
+          "basis": "past_exam",
+          "basis_source": "past_exam",
+          "evidence": {
+            "line": 7,
+            "quote": "Chain it with sum and you get the number of missing values in each column."
+          },
+          "level": "red",
+          "section": 3,
+          "summary": "用 df.isna() 找出缺失位置（缺失处为 True），再用 df.isna().sum() 统计每列缺失值数量，这是处理新数据集的第一步。",
+          "where": {
+            "kind": "slides",
+            "material": "w1l2",
+            "pages": [
+              3
+            ]
+          }
+        },
+        {
+          "basis": "lecturer_quote",
+          "basis_source": null,
+          "evidence": {
+            "line": 13,
+            "quote": "This will be on the final, I promise you."
+          },
+          "level": "red",
+          "section": 4,
+          "summary": "df.dropna() 返回新的 DataFrame，不会修改原 df；如果不把结果赋值回去，原数据不变，期末考试会考这一点。",
+          "where": {
+            "kind": "slides",
+            "material": "w1l2",
+            "pages": [
+              4
+            ]
+          }
+        },
+        {
+          "basis": "past_exam",
+          "basis_source": "past_exam",
+          "evidence": {
+            "line": 17,
+            "quote": "The past exam asked exactly this, what the mean is when some values are missing."
+          },
+          "level": "red",
+          "section": 5,
+          "summary": "用 fillna 填充缺失值，常用列的 mean() 来填；mean() 默认跳过 NaN，所以是已有数值的平均值，往年考试考过。",
+          "where": {
+            "kind": "slides",
+            "material": "w1l2",
+            "pages": [
+              5
+            ]
+          }
+        },
+        {
+          "basis": "assessment_info",
+          "basis_source": "outline",
+          "evidence": {
+            "line": 20,
+            "quote": "I won't tell you which rows to drop, deciding that is the point of the task."
+          },
+          "level": "red",
+          "section": 6,
+          "summary": "作业一（Assignment 1，第 4 周截止）的任务二：清洗 bike hire 数据集并报告剩余多少次行程；老师不会说明该删哪些行，这需要自己判断；要仔细阅读说明，尤其是关于重复行程（duplicate trips）的部分。",
+          "where": {
+            "kind": "this_row",
+            "material": null,
+            "pages": []
+          }
+        },
+        {
+          "basis": "inferred",
+          "basis_source": null,
+          "evidence": {
+            "line": 22,
+            "quote": "I deleted half a customer table because of one missing value."
+          },
+          "level": "white",
+          "section": 7,
+          "summary": "老师讲了自己第一份工作中因为一个缺失值误删半张客户表的故事，只是闲聊。",
+          "where": {
+            "kind": "none",
+            "material": null,
+            "pages": []
+          }
+        },
+        {
+          "basis": "inferred",
+          "basis_source": null,
+          "evidence": {
+            "line": 26,
+            "quote": "For example, total sales for each cafe."
+          },
+          "level": "white",
+          "section": 8,
+          "summary": "下周预告：groupby 可按类别汇总，例如每家 cafe 的总销售额，建议周一前先看slides。",
+          "where": {
+            "kind": "slides",
+            "material": "w1l2",
+            "pages": [
+              6
+            ]
+          }
+        },
+        {
+          "basis": "lecturer_quote",
+          "basis_source": null,
+          "evidence": {
+            "line": 30,
+            "quote": "This one is on the final too."
+          },
+          "level": "red",
+          "section": 9,
+          "summary": "NaN 不等于任何值，包括它自己，所以 x == NaN 的判断永远是 False；老师说这个也会考期末。",
+          "where": {
+            "kind": "this_row",
+            "material": null,
+            "pages": []
+          }
+        },
+        {
+          "basis": "inferred",
+          "basis_source": null,
+          "evidence": {
+            "line": 30,
+            "quote": "Okay, thanks everyone."
+          },
+          "level": "white",
+          "section": 10,
+          "summary": "结束语，感谢大家，仅提醒上一节的 NaN 内容也会考。",
+          "where": {
+            "kind": "none",
+            "material": null,
+            "pages": []
+          }
+        }
+      ]
+    },
+    "served_model": "claude-sonnet-5-5",
+    "stop_reason": "end_turn",
+    "usage": [
+      {
+        "cache_read": 0,
+        "cache_write": 0,
+        "input_tokens": 4893,
+        "model": "claude-sonnet-5-5",
+        "output_tokens": 2076
+      }
+    ]
+  }
+}

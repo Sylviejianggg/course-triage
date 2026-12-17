@@ -870,7 +870,8 @@ is rejected three times, stop and tell the user what the message says.
 
 - Use only the files in these folders. Do not read the program's other files, its recorded
   responses or any answer keys.
-- Graded work (a marked assignment or quiz) is never summarised: follow `system.md`.
+- Graded work (a marked assignment or quiz) is written up only as the lecturer said it, never
+  solved: follow `system.md`.
 """
 
 
@@ -1496,7 +1497,7 @@ RUN_NOTICES = {
     EXIT_LOGIN_EXPIRED: "A run stopped: a login or API key was rejected; update .env.",
     EXIT_OUT_OF_CREDIT: "A run stopped: the LLM account is out of credit; top up, then run again.",
 }
-GRADED_NOTICE = "A new lecture may summarise graded work; see the log."
+GRADED_NOTICE = "A new lecture may talk about graded work without marking it; see the log."
 DATABASE_NOTICE = "A run stopped: the database needs you; see the log."
 BUSY = "Another run is in progress; nothing done."
 BUSY_NOTICE = "A run was skipped: another run was in progress."
@@ -1598,8 +1599,8 @@ def run_all(
     carry on with what is ready; a configuration error, a rejected credential or an empty
     LLM account does, as it needs the user. Returns the first failure's exit code, unless a
     later one needs the user;
-    ``notify`` hears about it, and then about a lecture segmented this run that may summarise
-    graded work.
+    ``notify`` hears about it, and then about a lecture segmented this run that may talk about
+    graded work without marking it.
     ``sync=False`` is for a caller that has just synced (``add``, ADR 0021 revision).
     While another run holds the lock, does nothing and returns ``EXIT_FAILED``.
     """
@@ -2268,8 +2269,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--notify",
         action="store_true",
-        help="show a macOS notification if the run fails, or if a new lecture may summarise "
-        "graded work",
+        help="show a macOS notification if the run fails, or if a new lecture may talk about "
+        "graded work without marking it",
     )
     schedule = sub.add_parser("schedule", help="run every step after each lecture (launchd)")
     schedule.add_argument("action", choices=("show", "install", "uninstall"))

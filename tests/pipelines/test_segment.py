@@ -7,7 +7,7 @@ import pytest
 
 from course_triage.demo.build import answer_key, build_lecture, load_course, to_echo360_json
 from course_triage.llm import LlmClient
-from course_triage.models import GRADED_TITLE, SECTION_KINDS, Section
+from course_triage.models import SECTION_KINDS, Section
 from course_triage.pipelines.clean import Cleaner
 from course_triage.pipelines.lines import Line, render, to_lines
 from course_triage.pipelines.segment import (
@@ -79,13 +79,17 @@ def test_sections_cover_every_line_in_order() -> None:
     ]
 
 
-def test_a_graded_section_never_keeps_the_models_title() -> None:
-    """Red line (design §9). Reverse-verified: without the override this test fails."""
-    hint = "Task 2: drop duplicate trips before counting"
-    sections = to_sections(out((0, "content", "Intro"), (5, "graded", hint)), LINES)
-    assert sections[1].kind == "graded"
-    assert sections[1].title == GRADED_TITLE
-    assert all(hint not in s.title for s in sections)
+def test_a_graded_section_keeps_the_models_title() -> None:
+    """ADR 0030 decision 1: the title says which assessed work; the program marks it."""
+    sections = to_sections(
+        out((0, "content", "Intro"), (5, "graded", " Assignment 1,  task 2 ")), LINES
+    )
+    assert (sections[1].kind, sections[1].title) == ("graded", "Assignment 1, task 2")
+
+
+def test_a_graded_section_needs_a_title_too() -> None:
+    with pytest.raises(SegmentationError, match="no title"):
+        to_sections(out((0, "content", "Intro"), (5, "graded", " ")), LINES)
 
 
 def test_titles_are_tidied() -> None:
@@ -157,7 +161,8 @@ def test_request() -> None:
     assert f"numbered 0 to {len(LINES) - 1}" in request.prompt
     for kind in SECTION_KINDS:
         assert f"  - {kind}:" in SYSTEM
-    assert GRADED_TITLE in SYSTEM
+    assert "name the assessed work and the part of it" in SYSTEM
+    assert "write exactly" not in SYSTEM  # no fixed title (ADR 0030)
 
 
 # ------------------------------------------------------------------ end to end, fake API
@@ -215,8 +220,6 @@ def test_segment_a_stored_transcript_once(conn: sqlite3.Connection, tmp_path: Pa
 
     expected = [
         Section(s["n"], s["start_ms"], s["end_ms"], s["kind"], s["title"])
-        if s["kind"] != "graded"
-        else Section(s["n"], s["start_ms"], s["end_ms"], "graded", GRADED_TITLE)
         for s in answer_key(BUILT["w1l2"])["sections"]
     ]
     assert sections == expected

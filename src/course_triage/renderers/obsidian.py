@@ -402,12 +402,11 @@ def render_map(
             for i, p in enumerate(points)
             if p.first_section <= r.section <= p.last_section
         ]
-        # A graded row shows only its time, by § kind: its where_kind is "transcript" too, and a
-        # knowledge point may span it (§5-§7 around a graded §6).
-        if links and r.where_kind != "none" and not graded:
+        if links and r.where_kind != "none":
             where += " · " + " ".join(dict.fromkeys(links))
-        title = S.graded_title if graded else cell(s.title)
-        summary = (S.graded_title if graded else cell(r.summary)) + (" ⚠️" if r.problems else "")
+        # The mark is the program's, by § kind: the title is the model's (ADR 0030 decision 4).
+        title = cell(s.title) + (S.graded_mark if graded else "")
+        summary = cell(r.summary) + (" ⚠️" if r.problems else "")
         out.append(
             f"| §{r.section} | {clock(s.start_ms)} | {title} | {level_cell(r, labels)} "
             f"| {basis} | {summary} | {where} |"
@@ -467,9 +466,9 @@ def render_notes(
         "",
     ]
     unverified = []
-    graded = [s for s in sections if s.kind == "graded"]
+    graded = {s.n for s in sections if s.kind == "graded"}
     said = [b for b in blocks if b.kind == "logistics"]
-    if not said and not graded:
+    if not said:
         out.append(S.no_logistics)
     for b in said:
         first = min(n.section for n in b.lines)
@@ -480,8 +479,6 @@ def render_notes(
                 link=link(b, b.heading if b.parent is None else b.parent.heading),
             )
         )
-    for s in graded:
-        out.append(S.graded_note.format(title=S.graded_title, time=clock(s.start_ms), n=s.n))
     for b in blocks:
         out += ["", f"{'#' * b.level} {b.heading}"]
         if b.kind == "topic":
@@ -512,9 +509,11 @@ def render_notes(
                 meta.append(S.slides_meta.format(pages=_pages(p.slides, p.pages)))
             if p.related:
                 meta.append(S.related_meta.format(names=", ".join(p.related)))
+            # Taught in a graded §: the program's mark, after the § and level (decision 4).
+            mark = S.graded_mark if graded & set(range(p.first_section, p.last_section + 1)) else ""
             out += [
                 "",
-                f"*{' · '.join(meta)}*" + (" ⚠️" if p.problems else ""),
+                f"*{' · '.join(meta)}*{mark}" + (" ⚠️" if p.problems else ""),
                 "",
                 p.body,
             ]

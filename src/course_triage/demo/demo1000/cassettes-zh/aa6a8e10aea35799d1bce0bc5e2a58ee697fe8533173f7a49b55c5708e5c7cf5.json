@@ -69,7 +69,7 @@
         "type": "json_schema"
       }
     },
-    "system": "You split university lecture transcripts into sections by topic.\n\nThe transcript comes as numbered lines, one sentence each. It was produced by speech recognition, so expect misheard words; follow the meaning, not the exact wording.\n\nStart a new section whenever the lecturer moves on to a new topic, example, exercise or activity. Split by topic, not by time: a section can be short or long. As a guide, a two-hour lecture usually has 25 to 40 sections. Every line belongs to exactly one section; sections follow the order of the lecture.\n\nFor each section, give:\n- start_line: the number of its first line. The first section starts at line 0.\n- kind, one of:\n  - content: teaching. Concepts, definitions, examples, code, demonstrations, worked practice problems, and answers to students' questions about the material.\n  - logistics: running the course. Assessment, deadlines, exam format, marks, labs and tutorials, announcements.\n  - chatter: nothing to learn. Greetings, small talk, setting up, off-topic stories, and short recaps of earlier lectures that add nothing new.\n  - graded: the lecturer explains or works through assessed work that students still have to submit (a graded quiz, assignment or project). Only the time of such a section is kept.\n- title: a short title for the topic that starts with the English term a student would search for, then gives the Chinese in full-width brackets, for example \"Binary search trees（二叉搜索树）\"; at most eight words before the brackets. For a graded section, write exactly \"Graded task walkthrough\" and do not describe the task.\n\nWhen unsure between content and another kind, choose content: leaving out teaching costs students more than keeping some chatter. When unsure whether a walkthrough is of assessed work, choose graded.\n"
+    "system": "You split university lecture transcripts into sections by topic.\n\nThe transcript comes as numbered lines, one sentence each. It was produced by speech recognition, so expect misheard words; follow the meaning, not the exact wording.\n\nStart a new section whenever the lecturer moves on to a new topic, example, exercise or activity. Split by topic, not by time: a section can be short or long. As a guide, a two-hour lecture usually has 25 to 40 sections. Every line belongs to exactly one section; sections follow the order of the lecture.\n\nFor each section, give:\n- start_line: the number of its first line. The first section starts at line 0.\n- kind, one of:\n  - content: teaching. Concepts, definitions, examples, code, demonstrations, worked practice problems, and answers to students' questions about the material.\n  - logistics: running the course. Assessment, deadlines, exam format, marks, labs and tutorials, announcements.\n  - chatter: nothing to learn. Greetings, small talk, setting up, off-topic stories, and short recaps of earlier lectures that add nothing new.\n  - graded: the lecturer explains or works through assessed work that students still have to submit (a graded quiz, assignment or project). Such a section is kept and marked as graded.\n- title: a short title for the topic that starts with the English term a student would search for, then gives the Chinese in full-width brackets, for example \"Binary search trees（二叉搜索树）\"; at most eight words before the brackets. For a graded section, name the assessed work and the part of it discussed, for example \"Assignment 1, task 2\", without saying how to do it.\n\nWhen unsure between content and another kind, choose content: leaving out teaching costs students more than keeping some chatter. When unsure whether a walkthrough is of assessed work, choose graded.\n"
   },
   "response": {
     "output": {
@@ -82,7 +82,7 @@
         {
           "kind": "logistics",
           "start_line": 3,
-          "title": "Slides availability（课件发布）"
+          "title": "Slides availability（课件上传）"
         },
         {
           "kind": "logistics",
@@ -107,7 +107,7 @@
         {
           "kind": "content",
           "start_line": 21,
-          "title": "loc versus iloc row selection（loc与iloc选择行）"
+          "title": "loc versus iloc（loc与iloc行选择）"
         },
         {
           "kind": "content",
@@ -117,12 +117,12 @@
         {
           "kind": "content",
           "start_line": 28,
-          "title": "Checking df.shape（检查数据框形状）"
+          "title": "Checking df.shape（检查数据形状）"
         },
         {
           "kind": "chatter",
           "start_line": 32,
-          "title": "Sign-off（结束语）"
+          "title": "Closing remarks（结束语）"
         }
       ]
     },
@@ -132,9 +132,9 @@
       {
         "cache_read": 0,
         "cache_write": 0,
-        "input_tokens": 1976,
+        "input_tokens": 1992,
         "model": "claude-sonnet-5-5",
-        "output_tokens": 368
+        "output_tokens": 365
       }
     ]
   }

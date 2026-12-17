@@ -2,18 +2,29 @@
 
 import pytest
 
-from course_triage.models import GRADED_TITLE, Label, MapRow, RowMarks, Section
+from course_triage.models import Label, MapRow, RowMarks, Section
 from course_triage.pipelines.labels import corrected, to_labels
 from course_triage.renderers.obsidian import level_cell, only_level_cells_differ, read_marks
 
 SECTIONS = [
     Section(1, 0, 5000, "content", "Reading a CSV file"),
-    Section(2, 5000, 9000, "graded", GRADED_TITLE),
+    Section(2, 5000, 9000, "graded", "Assignment 1 walkthrough"),
     Section(3, 9000, 12000, "content", "Dates"),
 ]
 ROWS = [
     MapRow(1, "yellow", "inferred", None, "read_csv", "this_row", None, (), "q", 0),
-    MapRow(2, "red", "assessment_info", None, GRADED_TITLE, "transcript", None, (), None, None),
+    MapRow(
+        2,
+        "red",
+        "assessment_info",
+        None,
+        "Assignment 1 walkthrough",
+        "transcript",
+        None,
+        (),
+        None,
+        None,
+    ),
     MapRow(3, "red", "inferred", None, "dates", "this_row", None, (), "q", 9000),
 ]
 

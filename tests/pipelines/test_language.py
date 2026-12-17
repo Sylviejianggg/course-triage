@@ -7,7 +7,7 @@ change to an English request, since cassettes are named by its hash.
 import anthropic
 import pytest
 
-from course_triage.models import DEFAULT_LANGUAGE, GRADED_TITLE, LANGUAGES
+from course_triage.models import DEFAULT_LANGUAGE, LANGUAGES
 from course_triage.pipelines import map as map_
 from course_triage.pipelines import notes, segment
 from course_triage.pipelines.language import CHINESE, CHINESE_TITLES
@@ -50,7 +50,7 @@ def test_what_the_chinese_prompts_ask_for() -> None:
     assert CHINESE in map_.system_prompt("zh")
     assert CHINESE in notes.system_prompt("zh") and CHINESE_TITLES in notes.system_prompt("zh")
     seg = segment.system_prompt("zh")
-    assert "二叉搜索树" in seg and f'write exactly "{GRADED_TITLE}"' in seg
+    assert "二叉搜索树" in seg and "name the assessed work and the part of it" in seg
 
 
 def test_only_the_segment_title_description_changes() -> None:
@@ -76,10 +76,12 @@ def test_requests_carry_the_language() -> None:
     assert en.prompt == zh.prompt and en.hash() != zh.hash()  # the same lecture, asked differently
 
 
-def test_a_graded_title_stays_the_stored_one_in_chinese() -> None:
+def test_a_graded_title_is_the_models_in_chinese_too() -> None:
+    """ADR 0030 decision 1: no fixed title in any language; the renderers add the mark."""
+    title = "第一次测验 Quiz 1"
     out = segment.output_type("zh").model_validate(
-        {"sections": [{"start_line": 0, "kind": "graded", "title": "计分作业讲解"}]}
+        {"sections": [{"start_line": 0, "kind": "graded", "title": title}]}
     )
     lines = [segment.Line(0, 0, 1000, "Let us go through quiz one.", range(1))]
     (section,) = segment.to_sections(out, lines)
-    assert section.title == GRADED_TITLE
+    assert section.title == title
