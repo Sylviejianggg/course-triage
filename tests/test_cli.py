@@ -710,6 +710,26 @@ def test_notes_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[str
     excel = next(e for e in index if e.title == "Question: Excel files")
     assert excel.level == "white"  # from the map, not from the notes
 
+    # ADR 0030 decision 10: a point whose § range takes in a graded § is marked as graded.
+    assert not any(e.graded for e in index)
+    conn = connect(demo_config.db_path)
+    tid, graded = conn.execute(
+        "SELECT transcript_id, n FROM section WHERE kind = 'graded'"
+    ).fetchone()
+    title = conn.execute(
+        "SELECT title FROM knowledge_point WHERE transcript_id = ? AND first_section < ? "
+        "ORDER BY idx LIMIT 1",
+        (tid, graded),
+    ).fetchone()[0]
+    with transaction(conn):
+        conn.execute(
+            "UPDATE knowledge_point SET last_section = ? WHERE transcript_id = ? AND title = ?",
+            (graded, tid, title),
+        )
+    index = knowledge_index(conn, 1)
+    conn.close()
+    assert [e.title for e in index if e.graded] == [title]
+
 
 def test_render_end_to_end(demo_config: Config, capsys: pytest.CaptureFixture[str]) -> None:
     mapped(demo_config)

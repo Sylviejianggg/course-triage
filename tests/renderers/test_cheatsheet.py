@@ -1,3 +1,4 @@
+import shutil
 import sqlite3
 from pathlib import Path
 
@@ -201,12 +202,12 @@ def test_demo1000_sheet(demo_db: Path) -> None:
     sheet = build_sheet(points, 2)
     placed = {e.text for b in sheet.blocks for e in b.entries}
 
-    reds = demo_rows(conn, "WHERE m.level = 'red' AND s.kind <> 'logistics'")
+    reds = demo_rows(conn, "WHERE m.level = 'red' AND s.kind NOT IN ('logistics', 'graded')")
     logistics = demo_rows(conn, "WHERE s.kind = 'logistics'")
+    graded = demo_rows(conn, "WHERE s.kind = 'graded'")  # none yet; ADR 0030 allows them
     assert reds and logistics
     assert reds <= placed
-    assert not logistics & placed
-    assert "Graded task walkthrough" not in placed
+    assert not (logistics | graded) & placed
     assert sheet.no_level == ()
     assert [b.lecture for b in sheet.blocks] == ["w1l1", "w1l2"]
 
@@ -226,12 +227,45 @@ def test_demo1000_sheet(demo_db: Path) -> None:
     conn.close()
 
 
-def test_demo1000_graded_section_gives_nothing(demo_db: Path) -> None:
-    conn = connect(demo_db)
+def test_graded_points_stay_off_and_are_counted() -> None:
+    # ADR 0030 decision 10: a 📌 may quote a graded §, but the cheat sheet never carries it.
+    points = [
+        point("assignment hint", section_kind="graded"),
+        point("a formula", idx=1),
+        point("another hint", "yellow", idx=0, seq=2, section_kind="graded"),
+    ]
+    sheet = build_sheet(points, 2)
+    assert [e.text for b in sheet.blocks for e in b.entries] == ["a formula"]
+    assert sheet.graded == (("w1l1", 1), ("w1l2", 1))
+
+
+def add_graded_point(conn: sqlite3.Connection, text: str) -> None:
+    """A 📌 on DEMO1000's graded §, as the map may write one under ADR 0030."""
+    tid, n = conn.execute("SELECT transcript_id, n FROM section WHERE kind = 'graded'").fetchone()
+    idx = conn.execute(
+        "SELECT max(idx) + 1 FROM key_point WHERE transcript_id = ?", (tid,)
+    ).fetchone()[0]
+    with transaction(conn):
+        conn.execute(
+            "INSERT INTO key_point (transcript_id, idx, kind, text, section) "
+            "VALUES (?, ?, 'mistake', ?, ?)",
+            (tid, idx, text, n),
+        )
+
+
+def test_demo1000_graded_point_stays_off(demo_db: Path, tmp_path: Path) -> None:
+    db = tmp_path / "triage.db"
+    shutil.copy(demo_db, db)
+    conn = connect(db)
+    add_graded_point(conn, "Lecturer: drop the duplicate rows before you count")
     course = course_id_of(conn, "DEMO1000", "T1")
     assert course is not None
     points = sheet_points(conn, course, 0, 20)
-    graded = conn.execute("SELECT count(*) FROM section WHERE kind = 'graded'").fetchone()[0]
     conn.close()
-    assert graded >= 1
-    assert points and all(p.section_kind != "graded" for p in points)
+    graded = [p for p in points if p.section_kind == "graded"]
+    assert [(p.text, p.level) for p in graded] == [
+        ("Lecturer: drop the duplicate rows before you count", "red")
+    ]
+    sheet = build_sheet(points, 2)
+    assert graded[0].text not in {e.text for b in sheet.blocks for e in b.entries}
+    assert sheet.graded == (("w1l2", 1),)

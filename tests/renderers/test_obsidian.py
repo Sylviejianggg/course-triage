@@ -181,7 +181,7 @@ def test_the_notes_page() -> None:
     assert "### What a missing value is\n\n*§2 · 🔴 · slides w1l2 p.2 · related: lab2*" in md
 
 
-def test_the_index_is_sorted_and_links_to_the_notes() -> None:
+def test_the_index_is_grouped_by_topic_and_links_to_the_notes() -> None:
     entries, notes = [], {}
     for key in ("w1l1", "w1l2"):
         lecture, inp, rows, _, logistics, points = demo(key)
@@ -203,15 +203,47 @@ def test_the_index_is_sorted_and_links_to_the_notes() -> None:
             for p in points
         ]
     entries[0] = replace(entries[0], verified=False)
+    entries[1] = replace(entries[1], graded=True)
     md = render_index("DEMO1000", entries)
-    titles = re.findall(r"^\| \[([^\]]+)\]", md, re.MULTILINE)
-    assert titles == sorted(titles, key=str.casefold)
+    rows = re.findall(r"^\| ([^|]+) \| \[([^\]]+)\]", md, re.MULTILINE)
+    assert len(rows) == len(entries)
+    topics = [topic for topic, _ in rows]
+    assert topics == sorted(topics, key=str.casefold)
     for key in ("w1l1", "w1l2"):
         assert set(links_into(md, f"{key}-notes.md")) <= anchors_of(notes[key])
     assert md.count(" ⚠️ |") == 1
+    assert md.count(" (Graded)") == 1
+    assert f"[{entries[1].title}](" in md.split(" (Graded)")[0].rsplit("\n", 1)[1]
     assert "| W1L2 |" in md  # no timetable: no lecture number
     numbered = render_index("DEMO1000", entries, lecture_number=lambda w, s: 10 * w + s)
     assert "| W1L2 (Lecture 12) |" in numbered and "| W1L2 |" not in numbered
+
+
+def test_the_index_groups_a_topic_across_lectures_in_lecture_order() -> None:
+    """ADR 0030 decision 11: topics A to Z, the same topic (ignoring case) together, and in a
+    topic the points in the order they were taught; points taught together keep notes order."""
+
+    def entry(topic: str, title: str, week: int, seq: int, section: int) -> IndexEntry:
+        return IndexEntry(title, topic, week, seq, section, section, "red", None, (), (), True)
+
+    entries = [
+        entry("Missing values", "Zeta", 1, 2, 3),
+        entry("Joins", "Inner join", 2, 1, 1),
+        entry("Missing values", "Alpha", 1, 2, 5),
+        entry("Missing values", "Beta", 1, 2, 5),
+        entry("missing Values", "Gamma", 1, 1, 7),
+        entry("Joins", "Anti join", 2, 1, 4),
+    ]
+    md = render_index("DEMO1000", entries)
+    rows = re.findall(r"^\| ([^|]+) \| \[([^\]]+)\]", md, re.MULTILINE)
+    assert rows == [
+        ("Joins", "Inner join"),
+        ("Joins", "Anti join"),
+        ("missing Values", "Gamma"),
+        ("Missing values", "Zeta"),
+        ("Missing values", "Alpha"),
+        ("Missing values", "Beta"),
+    ]
 
 
 def test_write_file_keeps_what_the_reader_edited(tmp_path: Path) -> None:

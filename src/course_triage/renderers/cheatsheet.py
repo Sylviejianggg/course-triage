@@ -4,7 +4,9 @@ Pure functions, no LLM and no database: the points come from ``store.cheatsheet`
 is fixed in code (decision 4): all 🔴 first; if they do not fit, shrink the layout in the order
 font size → columns → margins, down to a floor; if 🔴 still do not fit, raise ``SheetOverflow``
 saying by how much (never drop a 🔴). Then add 🟡 in lecture order until the next one does not
-fit. ⚪ never goes on. A point with no level to take (no §, a § that does not exist, or a §
+fit. ⚪ never goes on, nor a point from a logistics § or a graded § (ADR 0030 decision 10: a
+📌 may quote what the lecturer said about graded work, but a cheat sheet is no place for it;
+those left off are counted). A point with no level to take (no §, a § that does not exist, or a §
 without a map row: in practice one cited only from the slides) counts as 🟡, except a 🫥, which
 stays off: slide asides (NB boxes) land there and are rarely examined. Both are reported.
 Whether points fit is an estimate (characters per page, 10% kept free), not a PDF.
@@ -101,6 +103,7 @@ class Sheet:
     blocks: tuple[Block, ...]
     no_level: tuple[str, ...]  # 'w1l1 #3': points with no § to take a level from
     left_out: tuple[tuple[str, int], ...]  # ('w1l2', 2): 🟡 that did not fit, per lecture
+    graded: tuple[tuple[str, int], ...]  # ('w1l2', 1): points from a graded §, per lecture
     used: int  # estimated characters, out of
     room: int  # what the pages hold at this layout, less the spare 10%
 
@@ -153,7 +156,8 @@ def build_sheet(points: Sequence[SheetPoint], pages: int) -> Sheet:
     """Choose the layout and the points for ``pages`` pages. Raises ``SheetOverflow``."""
     if pages < 1:
         raise ValueError("a cheat sheet needs at least one page")
-    usable = [p for p in points if p.section_kind != "logistics"]  # decision 2
+    usable = [p for p in points if p.section_kind not in ("logistics", "graded")]  # decision 2
+    graded = _per_lecture(p for p in points if p.section_kind == "graded")
     ordered = sorted(usable, key=lambda p: (p.week, p.seq, p.idx))
     reds = [p for p in ordered if level_of(p) == "red"]
     yellows = [p for p in ordered if level_of(p) == "yellow"]  # ⚪: never (decision 4.5)
@@ -177,19 +181,25 @@ def build_sheet(points: Sequence[SheetPoint], pages: int) -> Sheet:
             break
         chosen.append(p)
 
-    left_out: dict[str, int] = {}
-    for p in left:
-        key = lecture_key(p.week, p.seq)
-        left_out[key] = left_out.get(key, 0) + 1
     return Sheet(
         layout=layout,
         pages=pages,
         blocks=_blocks(chosen),
         no_level=no_level,
-        left_out=tuple(left_out.items()),
+        left_out=_per_lecture(left),
+        graded=graded,
         used=cost(chosen),
         room=space,
     )
+
+
+def _per_lecture(points: Iterable[SheetPoint]) -> tuple[tuple[str, int], ...]:
+    """How many of ``points`` each lecture has, in lecture order."""
+    counts: dict[str, int] = {}
+    for p in sorted(points, key=lambda p: (p.week, p.seq, p.idx)):
+        key = lecture_key(p.week, p.seq)
+        counts[key] = counts.get(key, 0) + 1
+    return tuple(counts.items())
 
 
 def _blocks(points: Iterable[SheetPoint]) -> tuple[Block, ...]:

@@ -51,6 +51,7 @@ class Strings:
     index_header: str
     index_lecture: str  # {week} {seq}
     index_lecture_number: str  # {week} {seq} {n}: which lecture of the course, from the timetable
+    graded_mark: str  # after a knowledge point taught in a graded § (ADR 0030 decision 4)
     unverified_heading: str
     unverified_text: str
     unverified_logistics: str  # {n} {problem}
@@ -85,8 +86,9 @@ slides and the recording for anything that matters.
 > 💬 stressed by the lecturer · ⚠️ common mistake · 🎬 said in class, not on the slides""",
     index_note="""\
 > [!NOTE]
-> Every knowledge point of the lectures that have notes, A to Z. Search with your editor's \
-search; each name links to its notes. The level comes from the lecture map.""",
+> Every knowledge point of the lectures that have notes, by topic A to Z, and within a topic \
+in the order taught. Search with your editor's search; each name links to its notes. The level \
+comes from the lecture map.""",
     basis_name={
         "lecturer_quote": "Lecturer",
         "assessment_info": "Assessment info",
@@ -121,9 +123,10 @@ search; each name links to its notes. The level comes from the lecture map.""",
     list_separator=", ",
     index_title="{course} · Knowledge index",
     index_link="Knowledge index",
-    index_header="| Knowledge point | Lecture | § | Level | Slides | Related |",
+    index_header="| Topic | Knowledge point | Lecture | § | Level | Slides | Related |",
     index_lecture="W{week}L{seq}",
     index_lecture_number="W{week}L{seq} (Lecture {n})",
+    graded_mark=" (Graded)",
     unverified_heading="Unverified references",
     unverified_text="The program could not check these; read them with care.",
     unverified_logistics="§{n} logistics: {problem}",
@@ -159,7 +162,7 @@ ZH = Strings(
 > 💬 讲师强调 · ⚠️ 易错 · 🎬 课上讲了、讲义上没有""",
     index_note="""\
 > [!NOTE]
-> 已有笔记的讲次里的全部知识点，按 A–Z 排列。用编辑器的搜索查找；\
+> 已有笔记的讲次里的全部知识点，按主题 A–Z 排列，同一主题内按讲课顺序。用编辑器的搜索查找；\
 点名字跳到笔记。级别来自讲次地图。""",
     basis_name={
         "lecturer_quote": "讲师原话",
@@ -195,9 +198,10 @@ ZH = Strings(
     list_separator="、",
     index_title="{course} · 知识点索引",
     index_link="知识点索引",
-    index_header="| 知识点 | 讲次 | § | 级别 | 讲义 | 相关 |",
+    index_header="| 主题 | 知识点 | 讲次 | § | 级别 | 讲义 | 相关 |",
     index_lecture="W{week}L{seq}",
     index_lecture_number="W{week}L{seq}（Lecture {n}）",
+    graded_mark="（计分）",
     unverified_heading="未核对的引用",
     unverified_text="程序没能核对下面这些（原因保持英文），阅读时请留意。",
     unverified_logistics="§{n} 课程安排：{problem}",

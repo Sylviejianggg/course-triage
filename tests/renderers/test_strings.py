@@ -66,14 +66,17 @@ def test_templates_take_only_their_parameters(language: str) -> None:
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
-def test_tables_have_seven_and_six_columns(language: str) -> None:
+def test_tables_have_seven_columns(language: str) -> None:
     s = STRINGS[language]
     assert s.map_header.count("|") == 8
-    assert s.index_header.count("|") == 7
+    assert s.index_header.count("|") == 8
     assert s.map_header.startswith("| § |")
 
 
 def test_the_index_note_claims_only_the_lectures_that_have_notes() -> None:
     # The index is built from stored notes: a lecture without notes has no entries in it.
-    assert "> Every knowledge point of the lectures that have notes, A to Z." in EN.index_note
+    assert (
+        "> Every knowledge point of the lectures that have notes, by topic A to Z, and within a"
+        " topic in the order taught." in EN.index_note
+    )
     assert "> 已有笔记的讲次里的全部知识点" in STRINGS["zh"].index_note

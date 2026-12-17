@@ -15,7 +15,7 @@ in one item you write, follow it with its Chinese in full-width brackets, for ex
 documents, and quoted words exactly as given; the evidence quote is copied from the transcript, \
 so it stays in English. Use Chinese punctuation in Chinese sentences."""
 
-# Titles start in English: the index sorts them A to Z, and a student can search either way.
+# Titles start in English: the index sorts topics A to Z, and a student can search either way.
 CHINESE_TITLES = """\
 Every title starts with the English term a student would search for, then gives the Chinese in \
 full-width brackets, for example "Binary search trees（二叉搜索树）"."""

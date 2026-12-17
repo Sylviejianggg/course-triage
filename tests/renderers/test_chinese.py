@@ -159,15 +159,17 @@ def index_entries() -> tuple[list[IndexEntry], dict[str, str]]:
     return entries, notes
 
 
-def test_the_index_is_sorted_and_links_to_the_notes() -> None:
+def test_the_index_is_grouped_by_topic_and_links_to_the_notes() -> None:
     entries, notes = index_entries()
     md = render_index("DEMO1000", entries, "zh")
     assert md.startswith("# DEMO1000 · 知识点索引\n") and ZH.index_header in md
     # Brackets as a Chinese input method types them (the English index has half-width ones)
     numbered = render_index("DEMO1000", entries, "zh", lecture_number=lambda w, s: s)
     assert "| W1L2（Lecture 2） |" in numbered
-    titles = re.findall(r"^\| \[([^\]]+)\]", md, re.MULTILINE)
-    assert titles == sorted(titles, key=str.casefold)  # titles start in English
+    topics = re.findall(r"^\| ([^|]+) \| \[", md, re.MULTILINE)
+    assert topics and topics == sorted(topics, key=str.casefold)  # topics start in English
+    marked = render_index("DEMO1000", [replace(entries[0], graded=True)], "zh")
+    assert f"[{entries[0].title}](" in marked and ")（计分） |" in marked
     for key in ("w1l1", "w1l2"):
         assert set(links_into(md, f"{key}-notes.md")) <= anchors_of(notes[key])
 

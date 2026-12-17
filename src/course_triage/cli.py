@@ -1472,6 +1472,11 @@ def run_cheatsheet(config: Config, code: str, weeks: tuple[int, int], pages: int
         )
     if sheet.left_out:
         print("🟡 left out for room: " + ", ".join(f"{key} {n}" for key, n in sheet.left_out))
+    if sheet.graded:  # ADR 0030 decision 10
+        print(
+            "📌 from graded sections, left off: "
+            + ", ".join(f"{key} {n}" for key, n in sheet.graded)
+        )
     if absent:  # a lecture missing from the sheet must not look like one with nothing on it
         print(
             f"Not on the sheet (no map yet): {', '.join(absent)}."

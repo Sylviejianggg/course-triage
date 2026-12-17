@@ -422,7 +422,11 @@ def render_index(
     links: str = "github",
     lecture_number: Callable[[int, int], int | None] | None = None,
 ) -> str:
-    """``lecture_number`` gives which lecture of the course a week and seq is (Course does)."""
+    """``lecture_number`` gives which lecture of the course a week and seq is (Course does).
+
+    Topics A to Z, the same topic (ignoring case) together across lectures; within a topic, in
+    the order taught (ADR 0030 decision 11). Each lecture names its own topics: the program
+    does not guess which differently worded ones are the same."""
     S = strings_for(language)
 
     def lecture(week: int, seq: int) -> str:
@@ -437,7 +441,7 @@ def render_index(
         S.index_note,
         "",
         S.index_header,
-        "|---|---|---|---|---|---|",
+        "|---|---|---|---|---|---|---|",
     ]
     by_lecture: dict[tuple[int, int], list[IndexEntry]] = {}
     for e in entries:
@@ -450,11 +454,16 @@ def render_index(
         linked += [
             (e, f"w{week}l{seq}-notes.md#{a}") for e, a in zip(lecture_entries, slugs, strict=True)
         ]
-    for e, href in sorted(linked, key=lambda x: (x[0].title.casefold(), x[0].week, x[0].seq)):
+
+    def taught(e: IndexEntry) -> tuple[str, int, int, int]:
+        return e.topic.casefold(), e.week, e.seq, e.first_section
+
+    # sorted() is stable: points that start in the same § keep the notes' order.
+    for e, href in sorted(linked, key=lambda x: taught(x[0])):
         span = section_span(e.first_section, e.last_section)
-        flag = "" if e.verified else " ⚠️"
+        flag = (S.graded_mark if e.graded else "") + ("" if e.verified else " ⚠️")
         out.append(
-            f"| [{cell(e.title)}]({href}){flag} | {lecture(e.week, e.seq)} "
+            f"| {cell(e.topic)} | [{cell(e.title)}]({href}){flag} | {lecture(e.week, e.seq)} "
             f"| {span} "
             f"| {LEVEL_MARK[e.level]} | {_pages(e.slides, e.pages) or '—'} "
             f"| {', '.join(e.related) or '—'} |"
