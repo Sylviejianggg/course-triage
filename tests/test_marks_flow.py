@@ -89,7 +89,7 @@ def test_marks_become_labels_and_the_map_is_rewritten_with_them(config: Config) 
     assert is_ours(path(config, "w1l2-map.md"))  # rewritten: future renders update it
     # The notes and the index follow the corrected level.
     notes = path(config, "w1l2-notes.md").read_text()
-    assert "*§3 · 🟡 · slides w1l2 p.3 · related: lab1*" in notes
+    assert "*§3 · 🟡 · slides w1l2 p.3 · related: lab2*" in notes
     assert "| W1L2 | §3 | 🟡 |" in path(config, "index.md").read_text()
     # Layer 1 sees the marks as the stored ones.
     conn = connect(config.db_path)

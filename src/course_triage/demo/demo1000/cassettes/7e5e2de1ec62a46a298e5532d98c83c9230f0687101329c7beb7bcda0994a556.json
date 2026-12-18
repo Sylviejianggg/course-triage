@@ -170,32 +170,28 @@
         "type": "json_schema"
       }
     },
-    "system": "You write lecture notes for a university student: every knowledge point of one lecture, in the order the lecture taught them, complete enough to study from without watching the recording. The student uses them to revise and to look things up later.\n\nYou are given the lecture transcript (speech recognition, so expect misheard words), grouped into numbered sections (§) of numbered lines; the slides for this lecture; the lecture map, which gives each section's priority and summary; and the names of the course documents.\n\nSections marked graded are the lecturer talking about assessed work that students still have to submit. Write them up like the others, but only what the lecturer said: requirements, hints, reminders and deadlines. Do not complete or solve the task, and add no steps, code or answers the lecturer did not give. Where the lecturer says they will not tell, say so and stop.\n\nWrite:\n- logistics: how the course runs, as said in this lecture: dates, deadlines, weights, exam format, rules, what to read or prepare. One short line each, with the § it was said in. What will be examined is not logistics: mark it with 💬 in the body of the point it is about.\n- topics, in lecture order. Each topic is a title and its knowledge points. Each point has:\n  - title: a short name a student would search for.\n  - first_section and last_section: the § range it covers.\n  - slides and pages: the slides name and pages that cover it, or null and [] if it was said only in class.\n  - body: markdown. Write it all: definitions, rules, formulas and worked examples, in your own words; formulas from the slides may be copied exactly. Where the lecture compares several things on the same properties, use a table. Mark what the lecturer stressed with 💬, common mistakes with ⚠️, and anything said in class but not on the slides with 🎬.\n  - evidence: one line number in the point's range and a short exact quote from that line (at most 15 words).\n  - related: names of course documents that practise or examine this point; [] if none.\n\nWhen the lecture teaches programming, the code is what the student must learn: show it, do not describe it. In the body of every point that rests on code, put the code that carries the idea in a fenced block, copied line for line from the pages the point cites (a page with In: and Out: is a notebook cell: its code and its output). Never retype, rename, tidy or comment it: explanation goes outside the block, and a line of just ... marks a gap. Leave out what teaches nothing: set-up, and code repeated unchanged. When code is refined step by step, show each step that changes the idea, and a bug next to its fix. Leave output out, unless the output is the point.\n\nEvery section that teaches something must be covered by at least one point; every red section of the map especially. Leave out chatter. Do not add anything the lecture did not teach. Write for the student: never mention the map, the transcript, line numbers or § numbers in the text you write; they belong only in the fields that ask for them. Write in English; keep code, identifiers and quoted words exactly as given.\n"
+    "system": "You write lecture notes for a university student: every knowledge point of one lecture, in the order the lecture taught them, complete enough to study from without watching the recording. The student uses them to revise and to look things up later.\n\nYou are given the lecture transcript (speech recognition, so expect misheard words), grouped into numbered sections (§) of numbered lines; the slides for this lecture; the lecture map, which gives each section's priority and summary; and the names of the course documents.\n\nSections marked graded are the lecturer talking about assessed work that students still have to submit. Write them up like the others, but only what the lecturer said: requirements, hints, reminders and deadlines. Do not complete or solve the task, and add no steps, code or answers the lecturer did not give. Where the lecturer says they will not tell, say so and stop.\n\nWrite:\n- logistics: how the course runs, as said in this lecture: dates, deadlines, weights, exam format, rules, what to read or prepare. One short line each, with the § it was said in. What will be examined is not logistics: mark it with 💬 in the body of the point it is about. Say each thing once: dates, deadlines and weights go in logistics; what a task asks for, hints and reminders go in the body of the point they are about. A logistics line never repeats a point, and a point never repeats a logistics line.\n- topics, in lecture order. Each topic is a title and its knowledge points. Each point has:\n  - title: a short name a student would search for.\n  - first_section and last_section: the § range it covers.\n  - slides and pages: the slides name and pages that cover it, or null and [] if it was said only in class.\n  - body: markdown. Write it all: definitions, rules, formulas and worked examples, in your own words; formulas from the slides may be copied exactly. Where the lecture compares several things on the same properties, use a table. Mark what the lecturer stressed with 💬, common mistakes with ⚠️, and anything said in class but not on the slides with 🎬.\n  - evidence: one line number in the point's range and a short exact quote from that line (at most 15 words).\n  - related: names of course documents that practise or examine this point; [] if none.\n\nWhen the lecture teaches programming, the code is what the student must learn: show it, do not describe it. In the body of every point that rests on code, put the code that carries the idea in a fenced block, copied line for line from the pages the point cites (a page with In: and Out: is a notebook cell: its code and its output). Never retype, rename, tidy or comment it: explanation goes outside the block, and a line of just ... marks a gap. Leave out what teaches nothing: set-up, and code repeated unchanged. When code is refined step by step, show each step that changes the idea, and a bug next to its fix. Leave output out, unless the output is the point.\n\nEvery section that teaches something must be covered by at least one point; every red section of the map especially. Leave out chatter. Do not add anything the lecture did not teach. Write for the student: never mention the map, the transcript, line numbers or § numbers in the text you write; they belong only in the fields that ask for them. Write in English; keep code, identifiers and quoted words exactly as given.\n"
   },
   "response": {
     "output": {
       "logistics": [
         {
           "section": 6,
-          "text": "Assignment 1 is due in week 4 (worth 20%). Read the specification carefully, especially the part about duplicate trips."
+          "text": "Assignment 1 is due in week 4 and is worth 20%."
         },
         {
           "section": 8,
-          "text": "Next week's topic is groupby; look at the slides before Monday if you can."
-        },
-        {
-          "section": 2,
-          "text": "Lab 2 will show the integer-to-float effect of NaN, so watch for it."
+          "text": "Look at the slides on groupby before Monday, ahead of next week's lecture."
         }
       ],
       "topics": [
         {
           "points": [
             {
-              "body": "- An empty cell in the file is read by pandas as `NaN` (\"not a number\").\n- `NaN` is a float.\n- ⚠️ Because `NaN` is a float, **one** missing value turns an integer column into floats.\n- 🎬 You will see this in lab 2, so watch for it.",
+              "body": "- An empty cell in the file is read by pandas as `NaN` (\"not a number\").\n- `NaN` is a float.\n- So one `NaN` in an integer column turns the whole column into floats.\n- 🎬 You will meet this in lab 2, so watch for it.",
               "evidence": {
                 "line": 4,
-                "quote": "an integer column with one missing value turns into floats"
+                "quote": "naan is a float, so an integer column with one missing value turns into floats."
               },
               "first_section": 2,
               "last_section": 2,
@@ -209,6 +205,26 @@
               "title": "What a missing value is: NaN"
             },
             {
+              "body": "- `NaN` is not equal to anything, not even itself.\n- So a test like `x == NaN` is always `False`. 💬 Lecturer said this is on the final.\n- ⚠️ Do not use `==` to look for missing values; use `isna` instead (see the point on finding missing values).",
+              "evidence": {
+                "line": 29,
+                "quote": "a test like x double equals naan is always False"
+              },
+              "first_section": 9,
+              "last_section": 9,
+              "pages": [],
+              "related": [
+                "past_exam"
+              ],
+              "slides": null,
+              "title": "NaN is not equal to anything"
+            }
+          ],
+          "title": "Missing values in pandas"
+        },
+        {
+          "points": [
+            {
               "body": "```python\ndf.isna()  # True where missing\ndf.isna().sum()  # missing values per column\n```\n\n- `df.isna()` gives `True` where a value is missing.\n- Chaining `.sum()` counts the missing values in each column.\n- 🎬 This is the first thing to run on any new data set.",
               "evidence": {
                 "line": 8,
@@ -220,13 +236,18 @@
                 3
               ],
               "related": [
-                "lab1"
+                "lab2"
               ],
               "slides": "w1l2",
               "title": "Finding missing values with isna"
-            },
+            }
+          ],
+          "title": "Detecting missing values"
+        },
+        {
+          "points": [
             {
-              "body": "```python\nclean = df.dropna()\n```\n\n- `dropna()` removes the rows with missing values.\n- ⚠️ It returns a **new** DataFrame and does not change the original. If you don't assign the result back, nothing happens.\n- 💬 This will be on the final exam.",
+              "body": "```python\nclean = df.dropna()\n```\n\n- `dropna()` removes rows with missing values.\n- ⚠️ It returns a new DataFrame and does not change the original. If you do not assign the result back, nothing happens.\n- 💬 Lecturer said this will be on the final.",
               "evidence": {
                 "line": 11,
                 "quote": "drop in a does not change your data frame. It gives you a new one."
@@ -243,7 +264,7 @@
               "title": "Dropping rows with dropna"
             },
             {
-              "body": "```python\ndf[\"price\"] = df[\"price\"].fillna(df[\"price\"].mean())\n```\n\n- `fillna` fills missing values instead of removing them; a common choice is the column mean.\n- `mean()` skips `NaN` by default, so it is the mean of the values actually present.\n- 💬 The past exam asked exactly this: what the mean is when some values are missing.",
+              "body": "```python\ndf[\"price\"] = df[\"price\"].fillna(df[\"price\"].mean())\n```\n\n- `fillna` fills missing values instead of removing them.\n- A common choice is the column mean.\n- `mean()` skips `NaN` by default, so it is the mean of the values actually present.\n- 💬 The past exam asked exactly this: what the mean is when some values are missing.",
               "evidence": {
                 "line": 16,
                 "quote": "the mean skips missing values by default"
@@ -257,30 +278,15 @@
                 "past_exam"
               ],
               "slides": "w1l2",
-              "title": "Filling missing values with fillna and the mean"
-            },
-            {
-              "body": "- 🎬 `NaN` is not equal to anything, not even itself.\n- So a test like `x == NaN` is always `False`; use `isna()` to detect missing values instead.\n- 💬 This is on the final exam.",
-              "evidence": {
-                "line": 29,
-                "quote": "not equal to anything, not even itself"
-              },
-              "first_section": 9,
-              "last_section": 9,
-              "pages": [],
-              "related": [
-                "past_exam"
-              ],
-              "slides": null,
-              "title": "NaN is not equal to itself"
+              "title": "Filling with fillna and the column mean"
             }
           ],
-          "title": "Missing values"
+          "title": "Handling missing values"
         },
         {
           "points": [
             {
-              "body": "- Assignment 1 is due in week 4.\n- In task 2 you clean the bike hire data set and report how many trips are left.\n- The lecturer will not say which rows to drop: deciding that is the point of the task.\n- Read the specification carefully, especially the part about duplicate trips.",
+              "body": "- In task 2 you clean the bike hire data set and report how many trips are left.\n- The lecturer will not say which rows to drop: deciding that is the point of the task.\n- Read the specification carefully, especially the part about duplicate trips.",
               "evidence": {
                 "line": 20,
                 "quote": "I won't tell you which rows to drop"
@@ -288,22 +294,20 @@
               "first_section": 6,
               "last_section": 6,
               "pages": [],
-              "related": [
-                "outline"
-              ],
+              "related": [],
               "slides": null,
               "title": "Assignment 1 task 2: cleaning the bike hire data"
             }
           ],
-          "title": "Assignment 1, task 2 (cleaning)"
+          "title": "Assignment 1, task 2"
         },
         {
           "points": [
             {
-              "body": "- Next week: `groupby` (split, apply, combine), which summarises by category.\n- Example: total sales for each cafe.",
+              "body": "- Next week covers `groupby` (split, apply, combine), which summarises by category.\n- Example: total sales for each cafe.",
               "evidence": {
-                "line": 26,
-                "quote": "total sales for each cafe"
+                "line": 25,
+                "quote": "lets you summarise by category"
               },
               "first_section": 8,
               "last_section": 8,
@@ -325,9 +329,9 @@
       {
         "cache_read": 0,
         "cache_write": 0,
-        "input_tokens": 3942,
+        "input_tokens": 4014,
         "model": "claude-sonnet-5-5",
-        "output_tokens": 1472
+        "output_tokens": 1451
       }
     ]
   }

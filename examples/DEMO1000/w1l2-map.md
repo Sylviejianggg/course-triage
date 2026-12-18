@@ -3,7 +3,7 @@ course: DEMO1000
 lecture: w1l2
 kind: map
 generated_by: course-triage
-content_hash: 8c7655f5c7f1b6a2e78f4856ad3bee692a65518b28af7bd57795ef64980a0dce
+content_hash: b1f9f148e8cd34f1a9f4a909614eddfcdc8bc7e156c70a67d302b9fdce13e074
 ---
 # DEMO1000 · Week 1, lecture 2: map
 
@@ -21,11 +21,11 @@ Study it in the [lecture notes](w1l2-notes.md).
 | §2 | 00:18 | Missing values and NaN in pandas | 🔴 | Past exam (past_exam) | A missing value (empty cell) is read as NaN, which is a float, so one NaN turns an integer column into floats. | w1l2 p.2 · [notes](w1l2-notes.md#what-a-missing-value-is-nan) |
 | §3 | 00:44 | Detecting missing values with isna | 🔴 | Practice/lab (lab2) | df.isna() gives True where a value is missing, and df.isna().sum() counts missing values per column; run it first on any new data set. | w1l2 p.3 · [notes](w1l2-notes.md#finding-missing-values-with-isna) |
 | §4 | 01:03 | Removing rows with dropna | 🔴 | Lecturer | df.dropna() returns a new DataFrame and does not change the original, so you must assign the result back. | w1l2 p.4 · [notes](w1l2-notes.md#dropping-rows-with-dropna) |
-| §5 | 01:29 | Filling missing values with fillna and mean | 🔴 | Lecturer | fillna fills missing values, commonly with the column mean, and mean() skips NaN by default so it is the mean of the values present. | w1l2 p.5 · [notes](w1l2-notes.md#filling-missing-values-with-fillna-and-the-mean) |
+| §5 | 01:29 | Filling missing values with fillna and mean | 🔴 | Lecturer | fillna fills missing values, commonly with the column mean, and mean() skips NaN by default so it is the mean of the values present. | w1l2 p.5 · [notes](w1l2-notes.md#filling-with-fillna-and-the-column-mean) |
 | §6 | 01:56 | Assignment 1, task 2 (Graded) | 🔴 | Assessment info | Assignment 1 (due week 4, worth 20%): in task 2 you clean the bike hire data set and report how many trips are left; the lecturer will not say which rows to drop, as deciding that is the point of the task, and says to read the specification carefully, especially the part about duplicate trips. | This row · [notes](w1l2-notes.md#assignment-1-task-2-cleaning-the-bike-hire-data) |
 | §7 | 02:22 | Story about deleting a customer table | ⚪ | Inferred | Personal story about deleting half a customer table because of one missing value; no exam content. | — |
 | §8 | 02:39 | Next week: groupby and slides | 🟡 | Past exam (past_exam) | Next week covers groupby, which summarises by category (for example total sales for each cafe); look at the slides before Monday. | w1l2 p.6 · [notes](w1l2-notes.md#preview-groupby) |
-| §9 | 02:54 | NaN is not equal to itself | 🔴 | Lecturer | NaN is not equal to anything, not even itself, so a test like x == NaN is always False. | This row · [notes](w1l2-notes.md#nan-is-not-equal-to-itself) |
+| §9 | 02:54 | NaN is not equal to itself | 🔴 | Lecturer | NaN is not equal to anything, not even itself, so a test like x == NaN is always False. | This row · [notes](w1l2-notes.md#nan-is-not-equal-to-anything) |
 
 ## 📌 Key points
 

@@ -3,7 +3,7 @@ course: DEMO1000
 lecture: w1l1
 kind: map
 generated_by: course-triage
-content_hash: 3aeb81a71a22edf86852ac9dc481723c338d25f2df5bce7520ac294aee0b0724
+content_hash: 1e4186d1fbd2f525b432bb3171730a7680cfee8e2a4224a07655d85713179214
 ---
 # DEMO1000 · 第 1 周第 1 讲 · 讲次地图
 
@@ -20,12 +20,12 @@ content_hash: 3aeb81a71a22edf86852ac9dc481723c338d25f2df5bce7520ac294aee0b0724
 | §1 | 00:03 | Welcome and greetings（欢迎与问候） | ⚪ | 推断 | 开场问候，介绍课程 DEMO1000 Introduction to Data Wrangling，并闲聊了下雨天，没有学习内容。 | — |
 | §2 | 00:19 | Slides availability（课件上传） | ⚪ | 推断 | 课件会在每次课后上传到课程页面。 | — |
 | §3 | 00:30 | Course assessment（课程考核） | 🟡 | 考核说明（outline） | 考核方式：每周 quiz 占 20%，周三上午 11:59 截止且不延期；Assignment 1 占 20%，第 4 周截止；期末考试占 60%，是 hurdle（门槛），考试成绩至少要拿到 40% 才能通过课程。 | 本行 |
-| §4 | 00:58 | Loading data with read_csv（用read_csv读取数据） | 🔴 | 讲师原话 | 用 pandas 的 pd.read_csv 读取 CSV 文件，传入路径，返回 DataFrame（数据框）；默认文件第一行成为列名（header=0）。 | w1l1 p.2 · [笔记](w1l1-notes.md#read_csv-loading-a-csv-file用-read_csv-读取-csv-文件) |
-| §5 | 01:27 | Inspecting a data frame（查看数据框） | 🟡 | 讲师原话 | 加载数据后先查看：df.head() 显示前五行，df.info() 显示列类型和非空值数量，df.describe() 给出数值列的汇总统计；只需知道这些方法存在，不必记住所有选项。 | w1l1 p.3 · [笔记](w1l1-notes.md#inspecting-a-dataframe-head-info-describe查看数据框) |
-| §6 | 01:51 | Parsing dates（解析日期） | 🔴 | 讲师原话 | 读取 CSV 时日期列默认是纯文本，必须用 parse_dates=["date"] 指定解析；否则按日期排序会变成按字母顺序排序，结果出错。 | w1l1 p.4 · [笔记](w1l1-notes.md#parse_dates-parsing-date-columns解析日期列) |
+| §4 | 00:58 | Loading data with read_csv（用read_csv读取数据） | 🔴 | 讲师原话 | 用 pandas 的 pd.read_csv 读取 CSV 文件，传入路径，返回 DataFrame（数据框）；默认文件第一行成为列名（header=0）。 | w1l1 p.2 · [笔记](w1l1-notes.md#read_csv-and-dataframe用-read_csv-读取-csv得到数据框) |
+| §5 | 01:27 | Inspecting a data frame（查看数据框） | 🟡 | 讲师原话 | 加载数据后先查看：df.head() 显示前五行，df.info() 显示列类型和非空值数量，df.describe() 给出数值列的汇总统计；只需知道这些方法存在，不必记住所有选项。 | w1l1 p.3 · [笔记](w1l1-notes.md#head-info-describe加载后先查看数据) |
+| §6 | 01:51 | Parsing dates（解析日期） | 🔴 | 讲师原话 | 读取 CSV 时日期列默认是纯文本，必须用 parse_dates=["date"] 指定解析；否则按日期排序会变成按字母顺序排序，结果出错。 | w1l1 p.4 · [笔记](w1l1-notes.md#parse_dates解析日期列) |
 | §7 | 02:17 | loc versus iloc（loc与iloc行选择） | 🔴 | 往年考题（past_exam） | df.loc 按 label（标签）选行，切片包含末端；df.iloc 按 position（位置）选行，切片不包含末端；去年的期末考试 Question 1 就考了这一区别。 | w1l1 p.5 · [笔记](w1l1-notes.md#loc-vs-iloc按标签与按位置选行) |
-| §8 | 02:44 | Reading Excel files（读取Excel文件） | ⚪ | 讲师原话 | read_excel 的用法与 read_csv 类似，但需要额外安装包；本课程所有数据集都是 CSV，所以无需担心。 | 本行 · [笔记](w1l1-notes.md#read_excel-for-spreadsheets读取-excel-文件) |
-| §9 | 03:03 | Checking df.shape（检查数据形状） | 🔴 | 讲师原话 | 在任何会改变行数的操作前后都要检查 df.shape；如果行数出现意料之外的变化，要停下来查明原因。这点不在课件上，但老师明确说会考。 | 本行 · [笔记](w1l1-notes.md#checking-dfshape-around-row-changing-operations用-dfshape-检查行数) |
+| §8 | 02:44 | Reading Excel files（读取Excel文件） | ⚪ | 讲师原话 | read_excel 的用法与 read_csv 类似，但需要额外安装包；本课程所有数据集都是 CSV，所以无需担心。 | 本行 · [笔记](w1l1-notes.md#read_excel读取-excel-文件) |
+| §9 | 03:03 | Checking df.shape（检查数据形状） | 🔴 | 讲师原话 | 在任何会改变行数的操作前后都要检查 df.shape；如果行数出现意料之外的变化，要停下来查明原因。这点不在课件上，但老师明确说会考。 | 本行 · [笔记](w1l1-notes.md#checking-dfshape用-dfshape-检查行数) |
 | §10 | 03:24 | Closing remarks（结束语） | ⚪ | 推断 | 结束语，下次课在周四。 | — |
 
 ## 📌 本节要点

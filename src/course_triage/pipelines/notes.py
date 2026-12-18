@@ -71,7 +71,10 @@ which gives each section's priority and summary; and the names of the course doc
 Write:
 - logistics: how the course runs, as said in this lecture: dates, deadlines, weights, exam \
 format, rules, what to read or prepare. One short line each, with the § it was said in. What \
-will be examined is not logistics: mark it with 💬 in the body of the point it is about.
+will be examined is not logistics: mark it with 💬 in the body of the point it is about. \
+Say each thing once: dates, deadlines and weights go in logistics; what a task asks for, \
+hints and reminders go in the body of the point they are about. A logistics line never \
+repeats a point, and a point never repeats a logistics line.
 - topics, in lecture order. Each topic is a title and its knowledge points. Each point has:
   - title: a short name a student would search for.
   - first_section and last_section: the § range it covers.

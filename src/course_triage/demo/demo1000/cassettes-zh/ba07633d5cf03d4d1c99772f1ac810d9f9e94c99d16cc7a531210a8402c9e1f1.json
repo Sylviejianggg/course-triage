@@ -170,7 +170,7 @@
         "type": "json_schema"
       }
     },
-    "system": "You write lecture notes for a university student: every knowledge point of one lecture, in the order the lecture taught them, complete enough to study from without watching the recording. The student uses them to revise and to look things up later.\n\nYou are given the lecture transcript (speech recognition, so expect misheard words), grouped into numbered sections (§) of numbered lines; the slides for this lecture; the lecture map, which gives each section's priority and summary; and the names of the course documents.\n\nSections marked graded are the lecturer talking about assessed work that students still have to submit. Write them up like the others, but only what the lecturer said: requirements, hints, reminders and deadlines. Do not complete or solve the task, and add no steps, code or answers the lecturer did not give. Where the lecturer says they will not tell, say so and stop.\n\nWrite:\n- logistics: how the course runs, as said in this lecture: dates, deadlines, weights, exam format, rules, what to read or prepare. One short line each, with the § it was said in. What will be examined is not logistics: mark it with 💬 in the body of the point it is about.\n- topics, in lecture order. Each topic is a title and its knowledge points. Each point has:\n  - title: a short name a student would search for.\n  - first_section and last_section: the § range it covers.\n  - slides and pages: the slides name and pages that cover it, or null and [] if it was said only in class.\n  - body: markdown. Write it all: definitions, rules, formulas and worked examples, in your own words; formulas from the slides may be copied exactly. Where the lecture compares several things on the same properties, use a table. Mark what the lecturer stressed with 💬, common mistakes with ⚠️, and anything said in class but not on the slides with 🎬.\n  - evidence: one line number in the point's range and a short exact quote from that line (at most 15 words).\n  - related: names of course documents that practise or examine this point; [] if none.\n\nWhen the lecture teaches programming, the code is what the student must learn: show it, do not describe it. In the body of every point that rests on code, put the code that carries the idea in a fenced block, copied line for line from the pages the point cites (a page with In: and Out: is a notebook cell: its code and its output). Never retype, rename, tidy or comment it: explanation goes outside the block, and a line of just ... marks a gap. Leave out what teaches nothing: set-up, and code repeated unchanged. When code is refined step by step, show each step that changes the idea, and a bug next to its fix. Leave output out, unless the output is the point.\n\nEvery section that teaches something must be covered by at least one point; every red section of the map especially. Leave out chatter. Do not add anything the lecture did not teach. Write for the student: never mention the map, the transcript, line numbers or § numbers in the text you write; they belong only in the fields that ask for them. Write in Simplified Chinese, for a Chinese student who takes this course in English. Keep technical terms in English, as the slides and the exams use them; the first time a term appears in one item you write, follow it with its Chinese in full-width brackets, for example \"binary search tree（二叉搜索树）\". Keep code, identifiers, formulas, names of slides and documents, and quoted words exactly as given; the evidence quote is copied from the transcript, so it stays in English. Use Chinese punctuation in Chinese sentences.\nEvery title starts with the English term a student would search for, then gives the Chinese in full-width brackets, for example \"Binary search trees（二叉搜索树）\".\n"
+    "system": "You write lecture notes for a university student: every knowledge point of one lecture, in the order the lecture taught them, complete enough to study from without watching the recording. The student uses them to revise and to look things up later.\n\nYou are given the lecture transcript (speech recognition, so expect misheard words), grouped into numbered sections (§) of numbered lines; the slides for this lecture; the lecture map, which gives each section's priority and summary; and the names of the course documents.\n\nSections marked graded are the lecturer talking about assessed work that students still have to submit. Write them up like the others, but only what the lecturer said: requirements, hints, reminders and deadlines. Do not complete or solve the task, and add no steps, code or answers the lecturer did not give. Where the lecturer says they will not tell, say so and stop.\n\nWrite:\n- logistics: how the course runs, as said in this lecture: dates, deadlines, weights, exam format, rules, what to read or prepare. One short line each, with the § it was said in. What will be examined is not logistics: mark it with 💬 in the body of the point it is about. Say each thing once: dates, deadlines and weights go in logistics; what a task asks for, hints and reminders go in the body of the point they are about. A logistics line never repeats a point, and a point never repeats a logistics line.\n- topics, in lecture order. Each topic is a title and its knowledge points. Each point has:\n  - title: a short name a student would search for.\n  - first_section and last_section: the § range it covers.\n  - slides and pages: the slides name and pages that cover it, or null and [] if it was said only in class.\n  - body: markdown. Write it all: definitions, rules, formulas and worked examples, in your own words; formulas from the slides may be copied exactly. Where the lecture compares several things on the same properties, use a table. Mark what the lecturer stressed with 💬, common mistakes with ⚠️, and anything said in class but not on the slides with 🎬.\n  - evidence: one line number in the point's range and a short exact quote from that line (at most 15 words).\n  - related: names of course documents that practise or examine this point; [] if none.\n\nWhen the lecture teaches programming, the code is what the student must learn: show it, do not describe it. In the body of every point that rests on code, put the code that carries the idea in a fenced block, copied line for line from the pages the point cites (a page with In: and Out: is a notebook cell: its code and its output). Never retype, rename, tidy or comment it: explanation goes outside the block, and a line of just ... marks a gap. Leave out what teaches nothing: set-up, and code repeated unchanged. When code is refined step by step, show each step that changes the idea, and a bug next to its fix. Leave output out, unless the output is the point.\n\nEvery section that teaches something must be covered by at least one point; every red section of the map especially. Leave out chatter. Do not add anything the lecture did not teach. Write for the student: never mention the map, the transcript, line numbers or § numbers in the text you write; they belong only in the fields that ask for them. Write in Simplified Chinese, for a Chinese student who takes this course in English. Keep technical terms in English, as the slides and the exams use them; the first time a term appears in one item you write, follow it with its Chinese in full-width brackets, for example \"binary search tree（二叉搜索树）\". Keep code, identifiers, formulas, names of slides and documents, and quoted words exactly as given; the evidence quote is copied from the transcript, so it stays in English. Use Chinese punctuation in Chinese sentences.\nEvery title starts with the English term a student would search for, then gives the Chinese in full-width brackets, for example \"Binary search trees（二叉搜索树）\".\n"
   },
   "response": {
     "output": {
@@ -181,21 +181,21 @@
         },
         {
           "section": 8,
-          "text": "下周开始讲 groupby；建议周一之前先看一下 slides。"
+          "text": "下周开始 groupby，建议周一前先看 slides。"
         },
         {
-          "section": 10,
-          "text": "NaN 相关内容（drop 不修改原数据、NaN 不等于自身）会出现在期末考试中。"
+          "section": 2,
+          "text": "lab2 中会遇到整数列因 NaN 变成 float 的情况，需留意。"
         }
       ],
       "topics": [
         {
           "points": [
             {
-              "body": "- pandas 中的缺失值（missing value）是 `NaN`，意思是 \"not a number\"（非数字）。\n- 文件中的**空单元格**会被读成 `NaN`。\n- `NaN` 本身是 **float**（浮点数）。\n- ⚠️ 因此，只要整数列中有一个 `NaN`，整列就会变成 float。\n- 🎬 老师提到，这一点会在 lab 2 中遇到，要留意。",
+              "body": "- pandas 中缺失值记为 `NaN`（not a number，非数字）。\n- 文件中的空单元格会被读成 `NaN`。\n- `NaN` 是 float 类型。\n- ⚠️ 只要整数列里有一个 `NaN`，整列就会变成 float。\n- 🎬 老师提示：这一点会在 lab2 中遇到。",
               "evidence": {
                 "line": 4,
-                "quote": "so an integer column with one missing value turns into floats."
+                "quote": "an integer column with one missing value turns into floats"
               },
               "first_section": 2,
               "last_section": 2,
@@ -206,10 +206,10 @@
                 "lab2"
               ],
               "slides": "w1l2",
-              "title": "NaN（缺失值）and float columns（浮点列）"
+              "title": "NaN（缺失值的表示）"
             },
             {
-              "body": "`isna()` 在缺失处返回 True；再接 `sum()` 可统计每列缺失值的数量。\n\n```python\ndf.isna()  # True where missing\ndf.isna().sum()  # missing values per column\n```\n\n- 🎬 💬 拿到任何新数据集，这是要运行的第一步。",
+              "body": "`isna()` 在缺失处返回 True；链接 `sum()` 可得到每列缺失值的数量。\n\n```python\ndf.isna()  # True where missing\ndf.isna().sum()  # missing values per column\n```\n\n- 🎬 拿到任何新数据集，这是第一件要运行的检查。",
               "evidence": {
                 "line": 8,
                 "quote": "That's the first thing to run on any new data set."
@@ -219,14 +219,12 @@
               "pages": [
                 3
               ],
-              "related": [
-                "lab2"
-              ],
+              "related": [],
               "slides": "w1l2",
-              "title": "isna() to detect missing values（检测缺失值）"
+              "title": "isna（检测缺失值）"
             },
             {
-              "body": "用 `dropna()` 删除含缺失值的行。\n\n```python\nclean = df.dropna()\n```\n\n- ⚠️ `dropna()` **不会修改**原来的 DataFrame，而是返回一个新的；如果不把结果赋值回去，原数据保持不变。\n- 💬 老师明确说这一点会考期末。",
+              "body": "`dropna()` 删除含缺失值的行，但返回的是**新的** DataFrame，原 df 不变。\n\n```python\nclean = df.dropna()\n```\n\n- ⚠️ 如果不把结果赋值回去，原数据什么都不会变。\n- 💬 老师明确说这点会考期末。",
               "evidence": {
                 "line": 13,
                 "quote": "This will be on the final, I promise you."
@@ -240,10 +238,10 @@
                 "past_exam"
               ],
               "slides": "w1l2",
-              "title": "dropna() returns a new DataFrame（删除缺失行）"
+              "title": "dropna（删除缺失行）"
             },
             {
-              "body": "另一种做法是填充缺失值，常用该列的均值。\n\n```python\ndf[\"price\"] = df[\"price\"].fillna(df[\"price\"].mean())\n```\n\n- `mean()` 默认**跳过** NaN，所以得到的是已有数值的平均值。\n- 💬 往年考试正好考过：有缺失值时均值是多少。",
+              "body": "另一种做法是填充缺失值，常用该列的均值。\n\n```python\ndf[\"price\"] = df[\"price\"].fillna(df[\"price\"].mean())\n```\n\n- `mean()` 默认跳过 NaN，所以得到的是已有数值的平均值。\n- 💬 往年考试正好考过：有缺失值时均值是多少。",
               "evidence": {
                 "line": 17,
                 "quote": "The past exam asked exactly this, what the mean is when some values are missing."
@@ -257,10 +255,10 @@
                 "past_exam"
               ],
               "slides": "w1l2",
-              "title": "fillna() with the mean（用均值填充）"
+              "title": "fillna（用均值填充缺失值）"
             },
             {
-              "body": "- 🎬 NaN 不等于任何值，包括它自己。\n- 因此 `x == NaN` 这样的判断**永远是 False**，不能用它来检测缺失值（应使用 `isna()`）。\n- 💬 老师说这一点也会考期末。",
+              "body": "- 🎬 `NaN` 不等于任何值，包括它自己。\n- 因此 `x == NaN` 这样的判断永远是 False。\n- 💬 老师说这也会考期末。",
               "evidence": {
                 "line": 29,
                 "quote": "naan is not equal to anything, not even itself"
@@ -272,15 +270,15 @@
                 "past_exam"
               ],
               "slides": null,
-              "title": "NaN is not equal to itself（NaN 不等于自身）"
+              "title": "NaN 不等于自身（NaN is not equal to itself）"
             }
           ],
-          "title": "Missing values in pandas（pandas 中的缺失值）"
+          "title": "Missing values（缺失值）"
         },
         {
           "points": [
             {
-              "body": "- 作业一第 4 周截止。\n- 任务二：清洗 bike hire 数据集，并报告剩下多少次行程（trips）。\n- 老师**不会**告诉你该删除哪些行，判断本身就是任务的要点。\n- 要仔细阅读说明（specification），尤其是关于重复行程（duplicate trips）的部分。",
+              "body": "- 任务二：清洗 bike hire 数据集，并报告剩余多少次行程（trips）。\n- 老师不会说明该删除哪些行，这需要自己判断，正是任务的重点。\n- 要仔细阅读说明，尤其是关于重复行程（duplicate trips）的部分。",
               "evidence": {
                 "line": 20,
                 "quote": "I won't tell you which rows to drop, deciding that is the point of the task."
@@ -288,9 +286,7 @@
               "first_section": 6,
               "last_section": 6,
               "pages": [],
-              "related": [
-                "outline"
-              ],
+              "related": [],
               "slides": null,
               "title": "Cleaning the bike hire data（清洗 bike hire 数据）"
             }
@@ -300,7 +296,7 @@
         {
           "points": [
             {
-              "body": "- 下周开始讲 `groupby`：split, apply, combine。\n- 🎬 它可以按类别汇总，例如每家 cafe 的总销售额。",
+              "body": "- 下周学习 `groupby`：split, apply, combine。\n- 作用：按类别汇总，例如每家 cafe 的总销售额。",
               "evidence": {
                 "line": 26,
                 "quote": "For example, total sales for each cafe."
@@ -315,7 +311,7 @@
               "title": "groupby preview（groupby 预告）"
             }
           ],
-          "title": "Next week preview（下周预告）"
+          "title": "Next week preview: groupby（下周预告）"
         }
       ]
     },
@@ -325,9 +321,9 @@
       {
         "cache_read": 0,
         "cache_write": 0,
-        "input_tokens": 4406,
+        "input_tokens": 4478,
         "model": "claude-sonnet-5-5",
-        "output_tokens": 1705
+        "output_tokens": 1563
       }
     ]
   }
