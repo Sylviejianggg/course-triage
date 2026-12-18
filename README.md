@@ -77,16 +77,17 @@ every concept in the notes (26/26), and give no answer for the graded assignment
 section points to a different place to study (17/18): [`examples/zh/eval.md`](examples/zh/eval.md).
 
 The fake course is easy on purpose; it tests the pipeline, not the predictions. Results on real
-courses will be added once a term's exams have been marked against the maps. What each kind of
+courses will be added once there are enough of them to report. What each kind of
 check shows:
 
-- **The tests** (more than 800, offline in CI) show the program does what it is written to do,
+- **The tests** (more than 1,400, offline in CI) show the program does what it is written to do,
   not that a map is right.
 - **The DEMO numbers** come from one recorded run that `course-triage demo` replays offline. A
   new run can differ, and the answer keys were corrected after the first runs (`eval.md` says
   where).
-- **The predictions** on real courses are not measured yet: read the basis before you rely on a
-  level. [Why full marks on a fake course prove less than they seem
+- **The predictions** on real courses have no published score. One course's exam was compared
+  privately, to find bugs, and one course is too few to report. Read the basis before you rely
+  on a level. [Why full marks on a fake course prove less than they seem
   to](docs/design-article.md#full-marks-on-a-fake-course-prove-less-than-they-seem-to).
 
 ## What it costs
@@ -96,13 +97,14 @@ A Claude Pro subscription does not include API use.
 
 | | Cost |
 |---|--:|
-| One two-hour lecture (three measured) | $0.50–0.55 |
+| One two-hour lecture (three lectures, one run each) | $0.49–0.57 |
 | Three courses, two lectures a week each, ten weeks | $30–35 |
 | The offline demo | free |
 
 Course Triage records what every call cost and stops calling the API once $30 has been spent
 in a month; `monthly_budget_usd` in the config changes that. Set a limit in the Console as well; that one is enforced by Anthropic. Cheaper models and lower effort
-were tried and rejected: they marked fewer parts 🔴 (see [design §10](docs/01-设计.md)).
+were tried and rejected: they marked fewer parts 🔴. Each was run once, so this is a leaning, not
+a measurement (see [design §10](docs/01-设计.md)).
 
 ## Using it for your own courses
 

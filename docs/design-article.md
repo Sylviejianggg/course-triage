@@ -185,14 +185,16 @@ run does not prove noise, and writing that down matters more than the change its
 The checks show the sources are real and the output is well formed. They do not show that the
 predictions are good.
 
-- **The maps have not been scored against an exam.** The hit-rate tooling exists, and the fake
-  course runs through it, but the real numbers have to wait for a term's exams to be marked.
+- **There is no published score against a real exam.** The hit-rate tooling exists, and the
+  fake course runs through it. I compared one course's exam privately, to find bugs, but one
+  course is too few to report a number.
 - **Course documents may make the model too cautious.** On one real lecture, adding the outline
   took 🔴 from 85% of the lecture to 59%. That could be the model getting more precise, or sections
   that matter losing their level because the outline does not mention them. The prototype cannot
   settle this, because it had no outline either. Exam results will.
-- **Runs vary.** The same input run twice gave one section a different level, and most of the
-  experiments here were run once. I can trust large changes, not small ones.
+- **Runs vary.** Running the same input again changes some levels, on the fake course and more
+  so on real lectures, and most of the experiments here were run once. I can trust large
+  changes, not small ones.
 - **One promise is not built yet.** The design says material marked as not to be copied gets page
   numbers only. Nothing enforces that yet; the docs now say so.
 
