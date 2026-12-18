@@ -73,8 +73,8 @@ On the fake course [DEMO1000](src/course_triage/demo/demo1000/) (two lectures wi
 answer for every part), the current prompts find every section boundary (18/18), give the
 expected level to all but one section (17/18), miss none of the examined topics (0/6), recall
 every concept in the notes (26/26), and give no answer for the graded assignment. See
-[`examples/eval.md`](examples/eval.md). In Chinese the scores above are the same, and one
-section points to a different place to study (17/18): [`examples/zh/eval.md`](examples/zh/eval.md).
+[`examples/eval.md`](examples/eval.md). In Chinese the scores above are the same:
+[`examples/zh/eval.md`](examples/zh/eval.md).
 
 The fake course is easy on purpose; it tests the pipeline, not the predictions. Results on real
 courses will be added once there are enough of them to report. What each kind of
@@ -160,9 +160,10 @@ For UNSW students: recordings from Echo360, and optionally the course's Ed discu
 The output is in `data/out/<COURSE>/`, or wherever `output_dir` points.
 
 **Output in Simplified Chinese.** Set `language = "zh"` in your config, and new lectures get
-their maps, notes and index in Simplified Chinese. Terms stay in English, with the Chinese in
-brackets the first time, and headings start in English, so the index keeps its A–Z order and
-the terms match the slides. Quotes from the lecture stay in English, so they can still be
+their maps, notes and index in Simplified Chinese. Terms are written in Chinese with the
+English term in brackets the first time, as in 二叉搜索树（binary search tree）, so the notes still
+match the slides and the exams. Headings do the same, and the index sorts them A–Z by the
+English term. Quotes from the lecture stay in English, so they can still be
 checked against the transcript. A lecture keeps the language it was first processed in:
 changing the setting does not redo, or re-bill, the lectures you already have. On two real
 lectures it cost $0.52 and $0.64, about the same as English. The fake course in Chinese is in

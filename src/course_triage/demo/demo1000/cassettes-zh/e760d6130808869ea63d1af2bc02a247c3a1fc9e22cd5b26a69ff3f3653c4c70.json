@@ -35,7 +35,7 @@
                   "type": "integer"
                 },
                 "title": {
-                  "description": "Short title: the English term, then the Chinese in full-width brackets",
+                  "description": "Short title: Chinese, then the English term in full-width brackets",
                   "title": "Title",
                   "type": "string"
                 }
@@ -69,7 +69,7 @@
         "type": "json_schema"
       }
     },
-    "system": "You split university lecture transcripts into sections by topic.\n\nThe transcript comes as numbered lines, one sentence each. It was produced by speech recognition, so expect misheard words; follow the meaning, not the exact wording.\n\nStart a new section whenever the lecturer moves on to a new topic, example, exercise or activity. Split by topic, not by time: a section can be short or long. As a guide, a two-hour lecture usually has 25 to 40 sections. Every line belongs to exactly one section; sections follow the order of the lecture.\n\nFor each section, give:\n- start_line: the number of its first line. The first section starts at line 0.\n- kind, one of:\n  - content: teaching. Concepts, definitions, examples, code, demonstrations, worked practice problems, and answers to students' questions about the material.\n  - logistics: running the course. Assessment, deadlines, exam format, marks, labs and tutorials, announcements.\n  - chatter: nothing to learn. Greetings, small talk, setting up, off-topic stories, and short recaps of earlier lectures that add nothing new.\n  - graded: the lecturer explains or works through assessed work that students still have to submit (a graded quiz, assignment or project). Such a section is kept and marked as graded.\n- title: a short title for the topic that starts with the English term a student would search for, then gives the Chinese in full-width brackets, for example \"Binary search trees（二叉搜索树）\"; at most eight words before the brackets. For a graded section, name the assessed work and the part of it discussed, for example \"Assignment 1, task 2\", without saying how to do it.\n\nWhen unsure between content and another kind, choose content: leaving out teaching costs students more than keeping some chatter. When unsure whether a walkthrough is of assessed work, choose graded.\n"
+    "system": "You split university lecture transcripts into sections by topic.\n\nThe transcript comes as numbered lines, one sentence each. It was produced by speech recognition, so expect misheard words; follow the meaning, not the exact wording.\n\nStart a new section whenever the lecturer moves on to a new topic, example, exercise or activity. Split by topic, not by time: a section can be short or long. As a guide, a two-hour lecture usually has 25 to 40 sections. Every line belongs to exactly one section; sections follow the order of the lecture.\n\nFor each section, give:\n- start_line: the number of its first line. The first section starts at line 0.\n- kind, one of:\n  - content: teaching. Concepts, definitions, examples, code, demonstrations, worked practice problems, and answers to students' questions about the material.\n  - logistics: running the course. Assessment, deadlines, exam format, marks, labs and tutorials, announcements.\n  - chatter: nothing to learn. Greetings, small talk, setting up, off-topic stories, and short recaps of earlier lectures that add nothing new.\n  - graded: the lecturer explains or works through assessed work that students still have to submit (a graded quiz, assignment or project). Such a section is kept and marked as graded.\n- title: a short Chinese title for the topic, then the English term a student would search for in full-width brackets, for example \"二叉搜索树（Binary search trees）\"; at most eight English words in the brackets. For a graded section, name the assessed work and the part of it discussed, for example \"Assignment 1, task 2\", without saying how to do it.\n\nWhen unsure between content and another kind, choose content: leaving out teaching costs students more than keeping some chatter. When unsure whether a walkthrough is of assessed work, choose graded.\n"
   },
   "response": {
     "output": {
@@ -77,52 +77,52 @@
         {
           "kind": "chatter",
           "start_line": 0,
-          "title": "Recap and quiz remark（回顾与小测评论）"
+          "title": "开场与上节回顾（Opening and recap）"
         },
         {
           "kind": "content",
           "start_line": 2,
-          "title": "Missing values, NaN（缺失值）"
+          "title": "缺失值 NaN 的含义（Missing values and NaN）"
         },
         {
           "kind": "content",
           "start_line": 6,
-          "title": "Detecting missing values with isna（检测缺失值）"
+          "title": "检测缺失值 isna（Detecting missing values）"
         },
         {
           "kind": "content",
           "start_line": 9,
-          "title": "Dropping rows with dropna（删除缺失行）"
+          "title": "删除缺失值 dropna（Dropping missing values）"
         },
         {
           "kind": "content",
           "start_line": 14,
-          "title": "Filling with fillna and the mean（填充缺失值）"
+          "title": "填充缺失值 fillna（Filling missing values）"
         },
         {
           "kind": "graded",
           "start_line": 18,
-          "title": "Assignment 1, task 2（作业一任务二）"
+          "title": "Assignment 1, task 2"
         },
         {
           "kind": "chatter",
           "start_line": 22,
-          "title": "Story about deleting a table（删表的故事）"
+          "title": "工作中的小故事（Personal anecdote）"
         },
         {
           "kind": "logistics",
           "start_line": 25,
-          "title": "Next week: groupby preview（下周预告）"
+          "title": "下周预告与幻灯片（Next week preview）"
         },
         {
           "kind": "content",
           "start_line": 28,
-          "title": "NaN is not equal to itself（NaN 不等于自身）"
+          "title": "NaN 不等于自身（NaN equality comparison）"
         },
         {
           "kind": "chatter",
           "start_line": 30,
-          "title": "Closing（结束语）"
+          "title": "结束语（Closing）"
         }
       ]
     },
@@ -132,9 +132,9 @@
       {
         "cache_read": 0,
         "cache_write": 0,
-        "input_tokens": 1878,
+        "input_tokens": 1871,
         "model": "claude-sonnet-5-5",
-        "output_tokens": 384
+        "output_tokens": 382
       }
     ]
   }

@@ -1,0 +1,316 @@
+{
+  "request": {
+    "betas": [
+      "server-side-fallback-2026-07-01"
+    ],
+    "fallbacks": "default",
+    "max_tokens": 64000,
+    "messages": [
+      {
+        "content": "<slides name=\"w1l1\" pages=\"6\">\n--- page 1 ---\n# Week 1 · Loading and inspecting data\n\nDEMO1000 Introduction to Data Wrangling\n--- page 2 ---\n# Reading a CSV file\n\n```python\nimport pandas as pd\n\ndf = pd.read_csv(\"cafe_sales.csv\")\n```\n\n- Returns a `DataFrame`\n- The first row becomes the column names (`header=0`)\n--- page 3 ---\n# Look before you leap\n\n- `df.head()` — first five rows\n- `df.info()` — column types and non-null counts\n- `df.describe()` — summary statistics of numeric columns\n--- page 4 ---\n# Dates\n\n```python\ndf = pd.read_csv(\"cafe_sales.csv\", parse_dates=[\"date\"])\n```\n\n> Note: date columns stay as text unless you pass parse_dates.\n--- page 5 ---\n# Selecting rows\n\n| | selects by | end of slice |\n|---|---|---|\n| `df.loc[a:b]` | label | included |\n| `df.iloc[a:b]` | position | excluded |\n\n> NB: loc slices include the end label; iloc slices do not.\n--- page 6 ---\n# Summary\n\n- `read_csv` → `DataFrame`\n- Look at the data first\n- Parse dates explicitly\n- `loc` for labels, `iloc` for positions\n</slides>\n\n<map>\n§1 white (none): 开场问候和欢迎来到 DEMO1000，没有课程内容。\n§2 white (this_row): 每次课后课件都会上传到课程网页。\n§3 yellow (this_row): 考核方式：每周小测占 20%，周三上午 11:59 截止，不延期；期末考试占 60%，是及格门槛（hurdle），考试成绩至少要达到 40% 才能通过课程。\n§4 red (w1l1 p.2): 用 pandas 的 read_csv 读取 CSV 文件，返回数据框（DataFrame），默认第一行作为列名（header=0）；Lab 1 要求用它加载 cafe_sales.csv。\n§5 yellow (w1l1 p.3): 读入数据后先查看：df.head() 显示前五行，df.info() 显示列类型和非空计数，df.describe() 给出数值列的汇总统计；讲师说只需知道它们存在，不必记住所有选项。\n§6 red (w1l1 p.4): 日期列读入后默认是文本，需要用 parse_dates=[\"date\"] 解析；忘记的话按日期排序会变成按字母顺序排序，结果出错，这是每年都有人犯的错误。\n§7 red (w1l1 p.5): 用 df.loc 按标签选行、df.iloc 按位置选行；loc 切片包含末端标签，iloc 切片不包含末端位置；去年期末考试有题直接考这个区别。\n§8 white (this_row): read_excel 用法与 read_csv 类似，但需要额外安装包；本课程所有数据集都是 CSV，所以不必担心。\n§9 red (this_row): 在任何会改变行数的操作前后都要检查 df.shape；如果行数出现意料之外的变化，要停下来查明原因；此内容不在课件上，讲师明确说会考。\n§10 white (none): 下课道别，周四再见。\n</map>\n\n<course_documents>\noutline (outline)\npast_exam (past_exam)\nlab1 (practice)\nlab2 (practice)\n</course_documents>\n\n<transcript>\n§1 chatter: 问候与开场（Greetings and welcome）\n[0] Okay, good morning everyone, can you hear me at the back?\n[1] Great. Welcome to DEMO1000, Introduction to Data Wrangling.\n[2] Before we start, did anyone else get caught in the rain this morning? I'm still drying out.\n§2 logistics: 课件上传（Slides availability）\n[3] Will the slides be uploaded after the lecture?\n[4] Yes, the slides go up on the course page after every lecture.\n§3 logistics: 课程考核方式（Course assessment）\n[5] Let me go through how the course is assessed.\n[6] There is a quiz every week, and it closes on Wednesday at eleven fifty nine in the morning.\n[7] The final exam is worth sixty percent, and it is a hurdle, you need forty percent of the exam to pass the course.\n[8] All of this is in the course outline, so please read it this week.\n§4 content: 用 pandas 读取 CSV（Loading data with read_csv）\n[9] So let's load our first data set. We use pandas, and the function is read CSV.\n[10] You give it a path, and it gives you back a data frame.\n[11] In lab one you will load the cafe sales file this way, so make sure you can do it without looking.\n[12] By default the first row of the file becomes the column names.\n§5 content: 查看数据概况（Inspecting data: head, info, describe）\n[13] Once it is loaded, look at it before you do anything else.\n[14] df dot head shows the first five rows, and df dot info shows the types and how many values are missing.\n[15] Describe gives you quick statistics for the numeric columns.\n[16] You don't need to memorise every option here, just know these exist.\n§6 content: 日期解析（Parsing dates）\n[17] Now, dates. This one catches people every single year.\n[18] When you read a CSV, a date column stays as plain text unless you ask pandas to parse it.\n[19] So you pass pass dates with the name of the column.\n[20] If you forget, sorting by date sorts the text alphabetically, and your answer will be wrong.\n§7 content: 按行选择：loc 与 iloc（Selecting rows with loc and iloc）\n[21] Next, selecting rows. There are two ways, lock and I lock.\n[22] lock uses the labels, I lock uses the positions, zero, one, two and so on.\n[23] Last year's exam had a question that only made sense if you knew this difference.\n[24] And note that with lock, the end of a slice is included. With I lock, it is not.\n§8 content: 读取 Excel 文件（Reading Excel files）\n[25] Can we use read Excel instead if the data is in a spreadsheet?\n[26] Yes, read Excel works the same way, but you need an extra package installed.\n[27] In this course every data set will be CSV, so don't worry about it.\n§9 content: 用 shape 检查行数（Checking df.shape）\n[28] One last thing, and it is not on the slides.\n[29] Before and after any operation that changes the rows, check df dot shape.\n[30] If the number of rows changes and you did not expect it, stop and find out why.\n[31] I mean it, this will be on the final.\n§10 chatter: 下课道别（Closing）\n[32] Okay, see you on Thursday.\n</transcript>\n\nWrite the notes for this lecture.",
+        "role": "user"
+      }
+    ],
+    "model": "claude-sonnet-5-5",
+    "output_config": {
+      "format": {
+        "schema": {
+          "$defs": {
+            "Evidence": {
+              "additionalProperties": false,
+              "properties": {
+                "line": {
+                  "description": "A line number from this section",
+                  "title": "Line",
+                  "type": "integer"
+                },
+                "quote": {
+                  "description": "Short exact quote from that line, at most 15 words",
+                  "title": "Quote",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "line",
+                "quote"
+              ],
+              "title": "Evidence",
+              "type": "object"
+            },
+            "LogisticsOut": {
+              "additionalProperties": false,
+              "properties": {
+                "section": {
+                  "title": "Section",
+                  "type": "integer"
+                },
+                "text": {
+                  "title": "Text",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
+                "section"
+              ],
+              "title": "LogisticsOut",
+              "type": "object"
+            },
+            "PointOut": {
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "description": "Markdown",
+                  "title": "Body",
+                  "type": "string"
+                },
+                "evidence": {
+                  "$ref": "#/$defs/Evidence"
+                },
+                "first_section": {
+                  "title": "First Section",
+                  "type": "integer"
+                },
+                "last_section": {
+                  "title": "Last Section",
+                  "type": "integer"
+                },
+                "pages": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "title": "Pages",
+                  "type": "array"
+                },
+                "related": {
+                  "description": "Names of course documents, or empty",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Related",
+                  "type": "array"
+                },
+                "slides": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Slides"
+                },
+                "title": {
+                  "title": "Title",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title",
+                "first_section",
+                "last_section",
+                "slides",
+                "pages",
+                "body",
+                "evidence",
+                "related"
+              ],
+              "title": "PointOut",
+              "type": "object"
+            },
+            "TopicOut": {
+              "additionalProperties": false,
+              "properties": {
+                "points": {
+                  "items": {
+                    "$ref": "#/$defs/PointOut"
+                  },
+                  "title": "Points",
+                  "type": "array"
+                },
+                "title": {
+                  "title": "Title",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title",
+                "points"
+              ],
+              "title": "TopicOut",
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "logistics": {
+              "items": {
+                "$ref": "#/$defs/LogisticsOut"
+              },
+              "title": "Logistics",
+              "type": "array"
+            },
+            "topics": {
+              "description": "In lecture order",
+              "items": {
+                "$ref": "#/$defs/TopicOut"
+              },
+              "title": "Topics",
+              "type": "array"
+            }
+          },
+          "required": [
+            "logistics",
+            "topics"
+          ],
+          "title": "NotesOut",
+          "type": "object"
+        },
+        "type": "json_schema"
+      }
+    },
+    "system": "You write lecture notes for a university student: every knowledge point of one lecture, in the order the lecture taught them, complete enough to study from without watching the recording. The student uses them to revise and to look things up later.\n\nYou are given the lecture transcript (speech recognition, so expect misheard words), grouped into numbered sections (§) of numbered lines; the slides for this lecture; the lecture map, which gives each section's priority and summary; and the names of the course documents.\n\nSections marked graded are the lecturer talking about assessed work that students still have to submit. Write them up like the others, but only what the lecturer said: requirements, hints, reminders and deadlines. Do not complete or solve the task, and add no steps, code or answers the lecturer did not give. Where the lecturer says they will not tell, say so and stop.\n\nWrite:\n- logistics: how the course runs, as said in this lecture: dates, deadlines, weights, exam format, rules, what to read or prepare. One short line each, with the § it was said in. What will be examined is not logistics: mark it with 💬 in the body of the point it is about. Say each thing once: dates, deadlines and weights go in logistics; what a task asks for, hints and reminders go in the body of the point they are about. A logistics line never repeats a point, and a point never repeats a logistics line.\n- topics, in lecture order. Each topic is a title and its knowledge points. Each point has:\n  - title: a short name a student would search for.\n  - first_section and last_section: the § range it covers.\n  - slides and pages: the slides name and pages that cover it, or null and [] if it was said only in class.\n  - body: markdown. Write it all: definitions, rules, formulas and worked examples, in your own words; formulas from the slides may be copied exactly. Where the lecture compares several things on the same properties, use a table. Mark what the lecturer stressed with 💬, common mistakes with ⚠️, and anything said in class but not on the slides with 🎬.\n  - evidence: one line number in the point's range and a short exact quote from that line (at most 15 words).\n  - related: names of course documents that practise or examine this point; [] if none.\n\nWhen the lecture teaches programming, the code is what the student must learn: show it, do not describe it. In the body of every point that rests on code, put the code that carries the idea in a fenced block, copied line for line from the pages the point cites (a page with In: and Out: is a notebook cell: its code and its output). Never retype, rename, tidy or comment it: explanation goes outside the block, and a line of just ... marks a gap. Leave out what teaches nothing: set-up, and code repeated unchanged. When code is refined step by step, show each step that changes the idea, and a bug next to its fix. Leave output out, unless the output is the point.\n\nEvery section that teaches something must be covered by at least one point; every red section of the map especially. Leave out chatter. Do not add anything the lecture did not teach. Write for the student: never mention the map, the transcript, line numbers or § numbers in the text you write; they belong only in the fields that ask for them. Write in Simplified Chinese, for a Chinese student who takes this course in English. Write technical terms in Chinese; the first time a term appears in one item you write, follow it with the English term the slides and the exams use, in full-width brackets, for example \"二叉搜索树（binary search tree）\". A term with no usual Chinese name, such as a library or a function, stays in English. Keep code, identifiers, formulas, names of slides and documents, and quoted words exactly as given; the evidence quote is copied from the transcript, so it stays in English. Use Chinese punctuation in Chinese sentences.\nEvery title starts in Chinese, then gives the English term a student would search for in full-width brackets, for example \"二叉搜索树（Binary search trees）\".\n"
+  },
+  "response": {
+    "output": {
+      "logistics": [
+        {
+          "section": 2,
+          "text": "课后课件会上传到课程网页。"
+        },
+        {
+          "section": 3,
+          "text": "每周小测占 20%，周三上午 11:59 截止，不延期。"
+        },
+        {
+          "section": 3,
+          "text": "期末考试占 60%，是及格门槛（hurdle）：考试成绩至少要达到 40% 才能通过课程。"
+        },
+        {
+          "section": 3,
+          "text": "以上考核细节都写在课程大纲里，本周请阅读大纲。"
+        },
+        {
+          "section": 8,
+          "text": "本课程所有数据集都是 CSV 格式。"
+        }
+      ],
+      "topics": [
+        {
+          "points": [
+            {
+              "body": "用 pandas 的 `read_csv` 函数读取 CSV 文件：给它一个文件路径，返回一个数据框（DataFrame）。\n\n```python\nimport pandas as pd\n\ndf = pd.read_csv(\"cafe_sales.csv\")\n```\n\n- 默认文件的第一行成为列名（`header=0`）。\n- 🎬 Lab 1 要求用这种方式加载 cafe_sales 文件，讲师要求做到不看资料也能写出来。",
+              "evidence": {
+                "line": 11,
+                "quote": "make sure you can do it without looking"
+              },
+              "first_section": 4,
+              "last_section": 4,
+              "pages": [
+                2
+              ],
+              "related": [
+                "lab1"
+              ],
+              "slides": "w1l1",
+              "title": "用 read_csv 读取 CSV 文件（Reading a CSV with read_csv）"
+            },
+            {
+              "body": "数据读入后，先查看再做其他操作（Look before you leap）：\n\n- `df.head()`：显示前五行。\n- `df.info()`：显示各列类型和非空计数（即有多少值缺失）。\n- `df.describe()`：给出数值列的汇总统计。\n\n🎬 讲师说不需要记住这些函数的所有选项，只需知道它们存在。",
+              "evidence": {
+                "line": 16,
+                "quote": "just know these exist"
+              },
+              "first_section": 5,
+              "last_section": 5,
+              "pages": [
+                3
+              ],
+              "related": [],
+              "slides": "w1l1",
+              "title": "先看数据：head、info、describe（Inspecting data）"
+            },
+            {
+              "body": "读取 CSV 时，日期列默认保持为普通文本，除非用 `parse_dates` 指定列名让 pandas 解析。\n\n```python\ndf = pd.read_csv(\"cafe_sales.csv\", parse_dates=[\"date\"])\n```\n\n⚠️ 忘记解析的话，按日期排序实际上是把文本按字母顺序排序，结果会出错。🎬 讲师说这是每年都有人犯的错误。",
+              "evidence": {
+                "line": 20,
+                "quote": "sorting by date sorts the text alphabetically, and your answer will be wrong."
+              },
+              "first_section": 6,
+              "last_section": 6,
+              "pages": [
+                4
+              ],
+              "related": [],
+              "slides": "w1l1",
+              "title": "日期解析 parse_dates（Parsing dates）"
+            }
+          ],
+          "title": "加载与查看数据（Loading and inspecting data）"
+        },
+        {
+          "points": [
+            {
+              "body": "选择行有两种方式：\n\n| | 依据 | 切片末端 |\n|---|---|---|\n| `df.loc[a:b]` | 标签（label） | 包含 |\n| `df.iloc[a:b]` | 位置（position，0、1、2……） | 不包含 |\n\n💬 去年期末考试有题目只有理解这个区别才能作答，属于考试重点。\n\n⚠️ 易错点：loc 切片包含末端标签，iloc 切片不包含末端位置。",
+              "evidence": {
+                "line": 23,
+                "quote": "Last year's exam had a question that only made sense"
+              },
+              "first_section": 7,
+              "last_section": 7,
+              "pages": [
+                5
+              ],
+              "related": [
+                "past_exam"
+              ],
+              "slides": "w1l1",
+              "title": "loc 与 iloc 的区别（loc vs iloc）"
+            },
+            {
+              "body": "🎬 `read_excel` 的用法与 `read_csv` 类似，但需要额外安装一个包。本课程所有数据集都是 CSV，所以不必担心。",
+              "evidence": {
+                "line": 26,
+                "quote": "read Excel works the same way, but you need an extra package installed."
+              },
+              "first_section": 8,
+              "last_section": 8,
+              "pages": [],
+              "related": [],
+              "slides": null,
+              "title": "读取 Excel 文件（Reading Excel files）"
+            },
+            {
+              "body": "🎬 这一点不在课件上。\n\n- 在任何会改变行数的操作前后，都要检查 `df.shape`。\n- 如果行数出现意料之外的变化，要停下来查明原因。\n\n💬 讲师明确强调这会出现在期末考试中。",
+              "evidence": {
+                "line": 31,
+                "quote": "I mean it, this will be on the final."
+              },
+              "first_section": 9,
+              "last_section": 9,
+              "pages": [],
+              "related": [
+                "past_exam"
+              ],
+              "slides": null,
+              "title": "用 df.shape 检查行数（Checking df.shape）"
+            }
+          ],
+          "title": "选择行与检查结果（Selecting rows and checking results）"
+        }
+      ]
+    },
+    "served_model": "claude-sonnet-5-5",
+    "stop_reason": "end_turn",
+    "usage": [
+      {
+        "cache_read": 0,
+        "cache_write": 0,
+        "input_tokens": 4743,
+        "model": "claude-sonnet-5-5",
+        "output_tokens": 1645
+      }
+    ]
+  }
+}

@@ -72,13 +72,13 @@ work, choose graded.
 _TITLE_RULE = {
     "en": "a short English title for the topic, at most eight words",
     # The same form as the notes' titles (pipelines.language.CHINESE_TITLES), said for one title.
-    "zh": "a short title for the topic that starts with the English term a student would search "
-    'for, then gives the Chinese in full-width brackets, for example "Binary search trees'
-    '（二叉搜索树）"; at most eight words before the brackets',
+    "zh": "a short Chinese title for the topic, then the English term a student would search "
+    'for in full-width brackets, for example "二叉搜索树（Binary search trees）"; at most eight '
+    "English words in the brackets",
 }
 _TITLE_FIELD = {
     "en": "Short English title, at most eight words",
-    "zh": "Short title: the English term, then the Chinese in full-width brackets",
+    "zh": "Short title: Chinese, then the English term in full-width brackets",
 }
 
 

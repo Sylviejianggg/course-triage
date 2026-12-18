@@ -541,6 +541,18 @@ def _link_text(text: str) -> str:
     return text.replace("[", "\\[").replace("]", "\\]")
 
 
+# The first full-width bracket (U+FF08, U+FF09) with a Latin letter in it: the English term of a
+# Chinese title.
+_ENGLISH_TERM = re.compile(r"\uff08([^\uff08\uff09]*[A-Za-z][^\uff08\uff09]*)\uff09")
+
+
+def topic_sort_key(topic: str) -> str:
+    """A Chinese title starts in Chinese and gives the English term in brackets (ADR 0023): it
+    sorts by that term, so the index keeps the slides' A-to-Z order. Others sort as written."""
+    term = _ENGLISH_TERM.search(topic)
+    return (term.group(1) if term else topic).casefold()
+
+
 def render_index(
     course: str,
     entries: Sequence[IndexEntry],
@@ -586,8 +598,8 @@ def render_index(
             (e, f"w{week}l{seq}-notes.md#{a}") for e, a in zip(lecture_entries, slugs, strict=True)
         ]
 
-    def taught(e: IndexEntry) -> tuple[str, int, int, int]:
-        return e.topic.casefold(), e.week, e.seq, e.first_section
+    def taught(e: IndexEntry) -> tuple[str, str, int, int, int]:
+        return topic_sort_key(e.topic), e.topic.casefold(), e.week, e.seq, e.first_section
 
     # sorted() is stable: points that start in the same § keep the notes' order.
     for e, href in sorted(linked, key=lambda x: taught(x[0])):

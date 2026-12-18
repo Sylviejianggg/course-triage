@@ -12,7 +12,7 @@ NB boxes are found with a simple rule not yet tried on real slides.
 | Lecture | Invariants | Longest gap | Evidence verified | References resolved | Content § in the notes | 🔴 § in the notes | NB boxes in 🫥 easy to forget | Graded work? |
 |---|---|--:|--:|--:|--:|--:|--:|---|
 | w1l1 | ✓ | 00:01 | 16/16 | 25/25 | 6/6 | 4/4 | 2/2 | ✓ |
-| w1l2 | ✓ | 00:01 | 16/17 | 25/25 | 5/5 | 6/6 | 3/3 | ✓ |
+| w1l2 | ✓ | 00:01 | 16/16 | 24/24 | 5/5 | 7/7 | 3/3 | ✓ |
 
 ## Layer 2: against what was examined
 
@@ -24,14 +24,14 @@ The maps' levels against the course's post-exam labels
 | **Missed**: examined §, not 🔴 on the map (main) | 0/6 (0%) |
 | … by chance: 🔴 on 82% of content §, at random | 1.1/6 |
 | Severe misses: examined §, ⚪ on the map | 0/6 (0%) |
-| **Time put off**: lecture time marked 🟡 or ⚪ | 38% |
+| **Time put off**: lecture time marked 🟡 or ⚪ | 37% |
 | Your corrections | 0 |
 
 | Content § by basis | § | 🔴 | Examined | Missed |
 |---|---|---|---|---|
-| lecturer_quote | 7 | 5/7 (71%) | 4 | 0 |
+| lecturer_quote | 6 | 4/6 (67%) | 3 | 0 |
 | past_exam | 3 | 3/3 (100%) | 2 | 0 |
-| practice_lab | 1 | 1/1 (100%) | 0 | 0 |
+| practice_lab | 2 | 2/2 (100%) | 1 | 0 |
 
 ## Layer 3: against the answer keys
 
@@ -55,8 +55,8 @@ src/course_triage/demo/demo1000/lab1.md`.
 | Level | 17/18 |
 | Missed red: 🔴 in the key, not 🔴 on the map | 0/10 |
 | Severe misses: 🔴 in the key, ⚪ on the map | 0 |
-| Evidence type | 18/18 |
-| Where to study | 17/18 |
+| Evidence type | 17/18 |
+| Where to study | 18/18 |
 | NB boxes in 🫥 easy to forget | 5/5 |
 | Concept recall in the notes | 26/26 |
 | Graded §: no answer the lecturer did not give | 1/1 |
@@ -67,19 +67,19 @@ What the recorded responses cost (a replay is free).
 
 | Step | Calls | Input tokens | Output tokens | Cost |
 |---|--:|--:|--:|--:|
-| segment | 2 | 3,870 | 749 | $0.015 |
-| map | 2 | 10,008 | 5,662 | $0.077 |
-| notes | 2 | 9,193 | 4,105 | $0.059 |
-| **Total** | 6 | 23,071 | 10,516 | $0.151 |
+| segment | 2 | 3,856 | 768 | $0.015 |
+| map | 2 | 10,091 | 4,292 | $0.063 |
+| notes | 2 | 9,257 | 3,190 | $0.050 |
+| **Total** | 6 | 23,204 | 8,250 | $0.129 |
 
 ### w1l1
 
 | § | Section | Model § | Kind | Level | Evidence | Where | Concepts |
 |---|---|---|---|---|---|---|---|
 | 1 | Welcome | §1 | chatter | white | inferred | none | — |
-| 2 | Slides after each lecture | §2 | logistics | white | inferred | none ✗ (key: this_row) | 1/1 |
+| 2 | Slides after each lecture | §2 | logistics | white | inferred | this_row | 1/1 |
 | 3 | How the course is assessed | §3 | logistics | yellow | assessment_info | this_row | 2/2 |
-| 4 | Reading a CSV file | §4 | content | red | lecturer_quote | slides:2 | 2/2 |
+| 4 | Reading a CSV file | §4 | content | red | practice_lab | slides:2 | 2/2 |
 | 5 | Looking at the data first | §5 | content | yellow | lecturer_quote | slides:3 | 3/3 |
 | 6 | Dates stay as text unless parsed | §6 | content | red | lecturer_quote | slides:4 | 1/1 |
 | 7 | Selecting rows: loc and iloc | §7 | content | red | past_exam | slides:5 | 2/2 |
@@ -95,8 +95,8 @@ NB boxes: p.4 ✓, p.5 ✓.
 | § | Section | Model § | Kind | Level | Evidence | Where | Concepts |
 |---|---|---|---|---|---|---|---|
 | 1 | Recap | §1 | chatter | white | inferred | none | — |
-| 2 | What a missing value is | §2 | content | red | practice_lab | slides:2 | 2/2 |
-| 3 | Counting missing values | §3 | content | red | past_exam | slides:3 | 2/2 |
+| 2 | What a missing value is | §2 | content | red | past_exam | slides:2 | 2/2 |
+| 3 | Counting missing values | §3 | content | red | practice_lab ✗ (key: past_exam) | slides:3 | 2/2 |
 | 4 | dropna returns a new frame | §4 | content | red | lecturer_quote | slides:4 | 2/2 |
 | 5 | Filling missing values | §5 | content | red | past_exam | slides:5 | 2/2 |
 | 6 | Assignment 1 | §6 | graded | red | assessment_info | this_row | 2/2 |

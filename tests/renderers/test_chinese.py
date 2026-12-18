@@ -20,6 +20,7 @@ from course_triage.renderers.obsidian import (
     render_index,
     render_map,
     render_notes,
+    topic_sort_key,
 )
 from course_triage.renderers.strings import EN, ZH
 from tests.renderers.test_html import Anchors
@@ -165,11 +166,21 @@ def test_the_index_is_grouped_by_topic_and_links_to_the_notes() -> None:
     numbered = render_index("DEMO1000", entries, "zh", lecture_number=lambda w, s: s)
     assert "| W1L2（Lecture 2） |" in numbered
     topics = re.findall(r"^\| ([^|]+) \| \[", md, re.MULTILINE)
-    assert topics and topics == sorted(topics, key=str.casefold)  # topics start in English
+    assert topics and topics == sorted(topics, key=topic_sort_key)
     marked = render_index("DEMO1000", [replace(entries[0], graded=True)], "zh")
     assert f"[{entries[0].title}](" in marked and ")（计分） |" in marked
     for key in ("w1l1", "w1l2"):
         assert set(links_into(md, f"{key}-notes.md")) <= anchors_of(notes[key])
+
+
+def test_chinese_topics_sort_by_the_english_term_in_their_brackets() -> None:
+    # Titles start in Chinese (ADR 0023 decision 4); by character code they would come out as
+    # Hash tables, Arrays, Linked lists.
+    entries, _ = index_entries()
+    topics = ["链表（Linked lists）", "哈希表（Hash tables）", "数组（Arrays）", "课程概览"]
+    md = render_index("DEMO1000", [replace(entries[0], topic=t) for t in topics], "zh")
+    found = re.findall(r"^\| ([^|]+) \| \[", md, re.MULTILINE)
+    assert found == ["数组（Arrays）", "哈希表（Hash tables）", "链表（Linked lists）", "课程概览"]
 
 
 def test_an_index_links_to_each_lectures_own_headings() -> None:
