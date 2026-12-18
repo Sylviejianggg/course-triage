@@ -64,7 +64,7 @@ uv run mypy && uv run ruff check . && uv run ruff format --check .
 uv run pre-commit run --all-files         # 隐私检查、gitleaks、lint
 uv run course-triage doctor               # 检查配置、key、inbox、数据库、定时任务（只读，不花钱）
 uv run course-triage status               # 每节课做到哪一步、最近的运行、本月花费（只读）
-uv run course-triage sync [--full]        # 同步（需要 config.local.toml 和 .env）
+uv run course-triage sync [--full] [--allow-many-deletions]   # 同步（需要 config.local.toml 和 .env）
 uv run course-triage add [--from DIR] [--course CODE]   # 把下载的 VTT 或 JSON 放进 inbox，逐个确认讲次（要在终端里运行）
 uv run course-triage segment|map|notes [--mode replay|record|auto] [--provider P] [--model ID] [--effort E]   # auto/record 会花钱
 uv run course-triage render               # 先读地图上的标记，再渲染成 markdown（不调 LLM）

@@ -253,6 +253,44 @@ def test_missing_token_is_a_config_error(config: Config) -> None:
     assert runs(config)[0][0] == "failed"
 
 
+def test_a_full_sync_says_what_it_deleted(
+    config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run_sync(config, TOKEN, ed_transport=FakeEd().transport) == EXIT_OK
+    fake = FakeEd()
+    del fake.threads[502]
+    assert run_sync(config, TOKEN, ed_transport=fake.transport, full=True) == EXIT_OK
+    out = capsys.readouterr().out
+    assert "1 deleted (gone from Ed; maps made earlier may still mention it)" in out
+
+
+def test_a_full_sync_with_an_empty_list_says_it_kept_the_threads(
+    config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run_sync(config, TOKEN, ed_transport=FakeEd().transport) == EXIT_OK
+    assert run_sync(config, TOKEN, ed_transport=FakeEd({}).transport, full=True) == EXIT_OK
+    err = capsys.readouterr().err
+    assert "Ed DEMO1000: the thread list came back empty; no stored thread was deleted" in err
+
+
+def test_a_full_sync_says_when_it_held_deletions_back(
+    config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = FakeEd().threads[501]
+    threads = {i: {**base, "id": i} for i in range(1, 21)}
+    assert run_sync(config, TOKEN, ed_transport=FakeEd(threads).transport) == EXIT_OK
+    few = FakeEd({i: t for i, t in threads.items() if i <= 2})
+    assert run_sync(config, TOKEN, ed_transport=few.transport, full=True) == EXIT_OK
+    err = capsys.readouterr().err
+    assert "18 threads are gone or hidden on Ed, more than a tenth of those stored" in err
+    assert "sync --full --allow-many-deletions" in err
+    assert (
+        run_sync(config, TOKEN, ed_transport=few.transport, full=True, allow_many_deletions=True)
+        == EXIT_OK
+    )
+    assert "18 deleted" in capsys.readouterr().out
+
+
 def test_server_errors_fail_the_run(config: Config) -> None:
     fake = FakeEd()
     fake.status = 404
@@ -260,16 +298,16 @@ def test_server_errors_fail_the_run(config: Config) -> None:
     assert runs(config)[0][0] == "failed"
 
 
-def test_too_many_pages_of_threads_fail_the_run_without_a_traceback(
+def test_too_many_threads_fail_the_run_without_a_traceback(
     config: Config, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(ed_api, "PAGE_SIZE", 1)
-    monkeypatch.setattr(ed_api, "MAX_PAGES", 2)  # the fake course has 3 threads
+    monkeypatch.setattr(ed_api, "MAX_THREADS", 2)  # the fake course has 3 threads
     assert run_sync(config, TOKEN, ed_transport=FakeEd().transport) == EXIT_FAILED
-    assert "more than 2 pages" in capsys.readouterr().err
+    assert "more than 2 threads" in capsys.readouterr().err
     [(status, error)] = runs(config)
     assert status == "failed"
-    assert error is not None and "more than 2 pages" in error
+    assert error is not None and "more than 2 threads" in error
 
 
 def test_names_learnt_before_a_failure_are_kept(config: Config) -> None:

@@ -198,6 +198,7 @@ def sync_ed(
     ed_transport: httpx.BaseTransport | None = None,
     *,
     full: bool = False,
+    allow_many_deletions: bool = False,
 ) -> None:
     ed_courses = [(c, c.ed) for c in config.courses if c.ed is not None]
     if not ed_courses:
@@ -215,7 +216,14 @@ def sync_ed(
             course_id = ensure_course(conn, course.code, course.term, course.title)
             try:
                 result = sync_ed_course(
-                    conn, api, course_id, ed.course_id, anonymiser, people, full=full
+                    conn,
+                    api,
+                    course_id,
+                    ed.course_id,
+                    anonymiser,
+                    people,
+                    full=full,
+                    allow_many_deletions=allow_many_deletions,
                 )
             except BaseException as exc:
                 # Threads saved before a failure are not fetched again: the names learnt from
@@ -244,7 +252,27 @@ def sync_ed(
                     if result.skipped
                     else ""
                 )
+                + (
+                    f", {result.deleted} deleted (gone from Ed; maps made earlier may still "
+                    f"mention {'it' if result.deleted == 1 else 'them'})"
+                    if result.deleted
+                    else ""
+                )
             )
+            if result.held_back:
+                print(
+                    f"Ed {course.code}: {result.held_back} threads are gone or hidden on Ed, "
+                    "more than a tenth of those stored or all of them; none was deleted, as "
+                    "that is more likely your access than the posts. If they really are gone, run: "
+                    "course-triage sync --full --allow-many-deletions",
+                    file=sys.stderr,
+                )
+            if result.empty_list:
+                print(
+                    f"Ed {course.code}: the thread list came back empty; "
+                    "no stored thread was deleted",
+                    file=sys.stderr,
+                )
     if failed:
         raise HttpError("; ".join(failed))
 
@@ -312,6 +340,7 @@ def sync_sources(
     ed_transport: httpx.BaseTransport | None = None,
     *,
     full: bool = False,
+    allow_many_deletions: bool = False,
 ) -> None:
     def sync_inbox() -> None:
         sync_transcript_sources(conn, config)
@@ -319,7 +348,9 @@ def sync_sources(
         report_inbox(config)
 
     try:
-        sync_ed(conn, config, env, ed_transport, full=full)
+        sync_ed(
+            conn, config, env, ed_transport, full=full, allow_many_deletions=allow_many_deletions
+        )
     except Exception:  # Ed being down must not hold back the lectures already in the inbox
         try:
             sync_inbox()
@@ -335,13 +366,16 @@ def run_sync(
     *,
     ed_transport: httpx.BaseTransport | None = None,
     full: bool = False,
+    allow_many_deletions: bool = False,
 ) -> int:
     """Run one sync and record its outcome in the run table."""
     conn = open_store(config)
     run_id = start_run(conn, "sync")
     status, error, code = RunStatus.SUCCEEDED, None, EXIT_OK
     try:
-        sync_sources(conn, config, env, ed_transport, full=full)
+        sync_sources(
+            conn, config, env, ed_transport, full=full, allow_many_deletions=allow_many_deletions
+        )
     except AuthError as exc:
         status, error, code = RunStatus.LOGIN_EXPIRED, str(exc), EXIT_LOGIN_EXPIRED
         print(f"Credentials expired: {exc}. Update ED_API_TOKEN in .env.", file=sys.stderr)
@@ -2184,6 +2218,11 @@ def build_parser() -> argparse.ArgumentParser:
     sync.add_argument(
         "--full", action="store_true", help="re-fetch everything, not just what changed"
     )
+    sync.add_argument(
+        "--allow-many-deletions",
+        action="store_true",
+        help="delete Ed threads gone from Ed even when more than a tenth, or all, are gone at once",
+    )
     for name, help_text, default_effort in (
         ("segment", "split new transcripts into § sections (LLM)", SEGMENT_EFFORT),
         ("map", "map segmented lectures: a level per §, and key points (LLM)", MAP_EFFORT),
@@ -2557,4 +2596,9 @@ def dispatch(args: argparse.Namespace, config: Config) -> int:
         with stopped_by_sigterm():
             return run_all(config, env, llm=not args.no_llm, notify=notify)
     # Alongside a run's own sync, Ed would be asked at twice the rate.
-    return while_no_other_run(config, lambda: run_sync(config, env, full=args.full))
+    return while_no_other_run(
+        config,
+        lambda: run_sync(
+            config, env, full=args.full, allow_many_deletions=args.allow_many_deletions
+        ),
+    )

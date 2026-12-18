@@ -5,6 +5,7 @@ module can never reach lesson bodies (Ed records them as viewed) or challenge wo
 (Ed records attempts; quizzes are assessed work). See docs/01-设计.md §9.
 """
 
+import logging
 import re
 from typing import Any
 
@@ -12,11 +13,13 @@ import httpx
 
 from course_triage.sources.http import ClientPolicy, ForbiddenRequest, HttpError, ReadOnlyClient
 
+log = logging.getLogger(__name__)
+
 ED_HOST = "edstem.org"
 # The only base: ALLOWED_PATHS are checked after it, so a longer one would move them elsewhere.
 ED_API_BASE = f"https://{ED_HOST}/api"
 PAGE_SIZE = 100
-MAX_PAGES = 50  # 5000 threads; far beyond one course term, guards against a paging bug
+MAX_THREADS = 5000  # far beyond one course term; guards against a paging bug
 
 ALLOWED_PATHS = (
     re.compile(r"^/courses/\d+/threads$"),
@@ -46,25 +49,44 @@ class EdApi:
         return self._client.get_json(f"{self._base}{path}", params)
 
     def list_threads(self, course_id: int) -> list[dict[str, Any]]:
-        """All threads of a course, newest first."""
+        """All threads of a course, newest first.
+
+        Reads on by as many threads as each page gave, until a page brings no thread not seen
+        yet: a page shorter than PAGE_SIZE is not the end, since Ed may cap pages below the
+        limit asked for. Every page adds a thread or ends the list, so it cannot loop. A list
+        cut short (Ed ignoring the offset) deletes nothing by itself: a full sync deletes a
+        thread only when it answers 404 on its own (ADR 0029 decision 3).
+        """
         threads: list[dict[str, Any]] = []
         seen: set[object] = set()
-        for page in range(MAX_PAGES):
+        offset = 0
+        while True:
             data = self._get(
                 f"/courses/{course_id}/threads",
-                {"limit": PAGE_SIZE, "offset": page * PAGE_SIZE, "sort": "new"},
+                {"limit": PAGE_SIZE, "offset": offset, "sort": "new"},
             )
             batch = data.get("threads", [])
             # A thread posted while paging shifts the next page by one: its first entry is the
             # last one of this page again. The new thread itself comes with the next sync.
+            new = []
             for thread in batch:
                 if thread.get("id") not in seen:
                     seen.add(thread.get("id"))
-                    threads.append(thread)
-            if len(batch) < PAGE_SIZE:
+                    new.append(thread)
+            if not new:
+                if batch:
+                    # Normal only after a thread was posted while paging; a whole page of
+                    # repeats means Ed ignored the offset and the rest was never read.
+                    log.warning(
+                        "Ed gave a page of threads already listed: the thread list may be "
+                        "incomplete"
+                    )
                 return threads
-        # An HttpError, so `sync` reports it and records the run as failed, without a traceback.
-        raise HttpError(f"more than {MAX_PAGES} pages of threads; refusing to continue")
+            threads += new
+            if len(threads) > MAX_THREADS:
+                # An HttpError, so `sync` reports it and records the run as failed.
+                raise HttpError(f"more than {MAX_THREADS} threads; refusing to continue")
+            offset += len(batch)
 
     def get_thread(self, thread_id: int) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         """Thread detail (with answers and comments) and the users it mentions."""

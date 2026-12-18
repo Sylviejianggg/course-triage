@@ -54,6 +54,15 @@ class NotFound(HttpError):
     """404: nothing at this address (an Ed thread deleted since the list was read)."""
 
 
+class StatusError(HttpError):
+    """The server answered with an error status, after any retries: unlike a network failure,
+    it is about this address."""
+
+    def __init__(self, message: str, status: int) -> None:
+        super().__init__(message)
+        self.status = status
+
+
 @dataclass(frozen=True)
 class ClientPolicy:
     allowed_hosts: frozenset[str]
@@ -180,7 +189,10 @@ class ReadOnlyClient:
                     response.status_code not in RETRYABLE_STATUS
                     or attempt >= self._policy.max_retries
                 ):
-                    raise HttpError(f"GET {describe(response.url)} -> {response.status_code}")
+                    raise StatusError(
+                        f"GET {describe(response.url)} -> {response.status_code}",
+                        response.status_code,
+                    )
                 delay = self._backoff(attempt, response.headers.get("Retry-After"))
             attempt += 1
             log.warning("retrying GET %s in %.1f s (attempt %d)", describe(url), delay, attempt)

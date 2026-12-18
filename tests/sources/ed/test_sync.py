@@ -1,14 +1,14 @@
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import httpx
 import pytest
 
 from course_triage.sources.ed.anonymise import Anonymiser, Scrubber
-from course_triage.sources.ed.api import EdApi, make_ed_api
+from course_triage.sources.ed.api import EdApi, ed_policy, make_ed_api
 from course_triage.sources.ed.sync import fingerprint, parse_thread, sync_ed_course, to_utc
-from course_triage.sources.http import AuthError
+from course_triage.sources.http import AuthError, HttpError, ReadOnlyClient
 from course_triage.store import connect
 from course_triage.store.courses import ensure_course
 from tests.sources.ed.fake_ed import (
@@ -244,3 +244,242 @@ def test_a_rejected_token_on_one_thread_still_stops_the_sync(
     )
     with pytest.raises(AuthError):
         sync_ed_course(conn, api, course_id, COURSE_ID, ANON, {})
+
+
+def stored_ids(conn: sqlite3.Connection) -> list[int]:
+    return [r[0] for r in conn.execute("SELECT ed_id FROM ed_thread ORDER BY ed_id").fetchall()]
+
+
+def test_a_full_sync_deletes_threads_gone_from_ed(conn: sqlite3.Connection, course_id: int) -> None:
+    """Whoever deleted a post did not want it seen (ADR 0029 decision 3): no copy is kept."""
+    sync(conn, course_id, FakeEd())
+    fake = FakeEd()
+    del fake.threads[502]
+    r = sync_ed_course(conn, api_for(fake), course_id, COURSE_ID, ANON, {}, full=True)
+    assert r.deleted == 1 and stored_ids(conn) == [501, 503]
+    assert "dropna" not in stored_text(conn)  # its posts went with it
+
+
+def test_a_plain_sync_keeps_threads_missing_from_the_list(
+    conn: sqlite3.Connection, course_id: int
+) -> None:
+    sync(conn, course_id, FakeEd())
+    fake = FakeEd()
+    del fake.threads[502]
+    r = sync_ed_course(conn, api_for(fake), course_id, COURSE_ID, ANON, {})
+    assert r.deleted == 0 and stored_ids(conn) == [501, 502, 503]
+
+
+def test_an_empty_list_deletes_nothing(conn: sqlite3.Connection, course_id: int) -> None:
+    """An empty list is more likely Ed hiding the course than every post deleted."""
+    sync(conn, course_id, FakeEd())
+    r = sync_ed_course(conn, api_for(FakeEd({})), course_id, COURSE_ID, ANON, {}, full=True)
+    assert (r.deleted, r.empty_list) == (0, True) and stored_ids(conn) == [501, 502, 503]
+
+
+def changed_502_answering(status: int) -> httpx.MockTransport:
+    """Ed lists thread 502 as changed, then answers ``status`` for its detail."""
+    fake = FakeEd()
+    fake.threads[502]["reply_count"] = 3  # changed, so its detail is fetched again
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/threads/502":
+            return httpx.Response(status)
+        return fake.handle(request)
+
+    return httpx.MockTransport(handle)
+
+
+@pytest.mark.parametrize("status", [404, 403])
+def test_a_full_sync_deletes_a_stored_thread_that_answers_404_or_403(
+    conn: sqlite3.Connection, course_id: int, status: int
+) -> None:
+    """Deleted, or made private: whoever did it does not want it seen (ADR 0029 decision 3)."""
+    sync(conn, course_id, FakeEd())
+    transport = changed_502_answering(status)
+    api, _ = make_ed_api("fake-token", transport=transport, min_interval_s=0)
+    r = sync_ed_course(conn, api, course_id, COURSE_ID, ANON, {}, full=True)
+    assert (r.deleted, r.skipped) == (1, 0) and stored_ids(conn) == [501, 503]
+
+
+@pytest.mark.parametrize("status", [404, 403])
+def test_a_plain_sync_keeps_a_stored_thread_that_answers_404_or_403(
+    conn: sqlite3.Connection, course_id: int, status: int
+) -> None:
+    """A plain sync sees only the few threads that changed, too few to tell posts deleted one
+    by one from the student's access lost: only a full sync deletes."""
+    sync(conn, course_id, FakeEd())
+    transport = changed_502_answering(status)
+    api, _ = make_ed_api("fake-token", transport=transport, min_interval_s=0)
+    r = sync_ed_course(conn, api, course_id, COURSE_ID, ANON, {})
+    assert (r.deleted, r.skipped) == (0, 1) and stored_ids(conn) == [501, 502, 503]
+
+
+def test_a_full_sync_keeps_a_thread_the_list_left_out_but_ed_still_shows(
+    conn: sqlite3.Connection, course_id: int
+) -> None:
+    """A thread deleted while the list is paged moves every later one back a place, so one
+    live thread can fall between two pages. It is asked for on its own before being deleted."""
+    sync(conn, course_id, FakeEd())
+    fake = FakeEd()
+
+    def list_without_502(request: httpx.Request) -> httpx.Response:
+        response = fake.handle(request)
+        if request.url.path.endswith("/threads") and "courses" in request.url.path:
+            page = [t for t in response.json()["threads"] if t["id"] != 502]
+            return httpx.Response(200, json={"threads": page})
+        return response
+
+    api, _ = make_ed_api(
+        "fake-token", transport=httpx.MockTransport(list_without_502), min_interval_s=0
+    )
+    r = sync_ed_course(conn, api, course_id, COURSE_ID, ANON, {}, full=True)
+    assert r.deleted == 0 and stored_ids(conn) == [501, 502, 503]
+
+
+def test_a_full_sync_refreshes_a_thread_the_list_left_out(
+    conn: sqlite3.Connection, course_id: int
+) -> None:
+    sync(conn, course_id, FakeEd())
+    fake = FakeEd()
+    fake.threads[502]["title"] = "Does dropna() change the frame? (edited)"
+
+    def list_without_502(request: httpx.Request) -> httpx.Response:
+        response = fake.handle(request)
+        if request.url.path == f"/api/courses/{COURSE_ID}/threads":
+            page = [t for t in response.json()["threads"] if t["id"] != 502]
+            return httpx.Response(200, json={"threads": page})
+        return response
+
+    api, _ = make_ed_api(
+        "fake-token", transport=httpx.MockTransport(list_without_502), min_interval_s=0
+    )
+    r = sync_ed_course(conn, api, course_id, COURSE_ID, ANON, {}, full=True)
+    assert (r.updated, r.deleted) == (3, 0) and "(edited)" in stored_text(conn)
+
+
+def left_out_502_503(answer_503: Callable[[], httpx.Response]) -> httpx.MockTransport:
+    """502 deleted on Ed; 503 left out of the list too, and looked up with ``answer_503``."""
+    fake = FakeEd()
+    del fake.threads[502], fake.threads[503]
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/threads/503":
+            return answer_503()
+        return fake.handle(request)
+
+    return httpx.MockTransport(handle)
+
+
+def test_a_full_sync_keeps_a_left_out_thread_with_an_odd_answer(
+    conn: sqlite3.Connection, course_id: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    """One thread answering an unexpected 4xx must not fail every later full sync, and the
+    answer is logged so a thread kept on every run shows up."""
+    sync(conn, course_id, FakeEd())
+    transport = left_out_502_503(lambda: httpx.Response(400))
+    api, _ = make_ed_api("fake-token", transport=transport, min_interval_s=0)
+    r = sync_ed_course(conn, api, course_id, COURSE_ID, ANON, {}, full=True)
+    assert (r.deleted, r.skipped) == (1, 1) and stored_ids(conn) == [501, 503]
+    assert "-> 400" in caplog.text
+
+
+def test_a_full_sync_deletes_a_left_out_thread_that_answers_410(
+    conn: sqlite3.Connection, course_id: int
+) -> None:
+    sync(conn, course_id, FakeEd())
+    transport = left_out_502_503(lambda: httpx.Response(410))
+    api, _ = make_ed_api("fake-token", transport=transport, min_interval_s=0)
+    r = sync_ed_course(conn, api, course_id, COURSE_ID, ANON, {}, full=True)
+    assert (r.deleted, r.skipped) == (2, 0) and stored_ids(conn) == [501]
+
+
+def refuse() -> httpx.Response:
+    raise httpx.ConnectError("no network")
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [lambda: httpx.Response(500), lambda: httpx.Response(429), refuse],
+    ids=["server error", "rate limited", "no network"],
+)
+def test_a_full_sync_fails_on_a_server_or_network_error_and_deletes_nothing(
+    conn: sqlite3.Connection, course_id: int, answer: Callable[[], httpx.Response]
+) -> None:
+    """Ed down or the network gone is not about one thread: the course's sync fails, as it does
+    for a listed thread, instead of skipping every lookup and reporting success."""
+    sync(conn, course_id, FakeEd())
+    client = ReadOnlyClient(
+        ed_policy("fake-token", 0), transport=left_out_502_503(answer), sleep=lambda _: None
+    )
+    with pytest.raises(HttpError):
+        sync_ed_course(conn, EdApi(client), course_id, COURSE_ID, ANON, {}, full=True)
+    assert stored_ids(conn) == [501, 502, 503]
+
+
+def many_threads() -> dict[int, dict[str, object]]:
+    base = demo_threads()[501]
+    return {i: {**base, "id": i, "title": f"Thread {i}"} for i in range(1, 21)}
+
+
+def access_lost(status: int) -> httpx.MockTransport:
+    """After an access change: the list holds two pinned threads, the rest answer ``status``."""
+    fake = FakeEd(many_threads())
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == f"/api/courses/{COURSE_ID}/threads":
+            page = [t for t in fake.handle(request).json()["threads"] if t["id"] <= 2]
+            return httpx.Response(200, json={"threads": page})
+        if request.url.path.startswith("/api/threads/") and int(request.url.path[13:]) > 2:
+            return httpx.Response(status)
+        return fake.handle(request)
+
+    return httpx.MockTransport(handle)
+
+
+@pytest.mark.parametrize("status", [404, 403])
+def test_more_than_a_tenth_gone_at_once_deletes_none(
+    conn: sqlite3.Connection, course_id: int, status: int
+) -> None:
+    """More than a tenth of the stored threads, and more than five, is likely the student's
+    access, not posts deleted one by one: nothing is deleted, and the sync says so."""
+    sync(conn, course_id, FakeEd(many_threads()))
+    api, _ = make_ed_api("fake-token", transport=access_lost(status), min_interval_s=0)
+    r = sync_ed_course(conn, api, course_id, COURSE_ID, ANON, {}, full=True)
+    assert (r.deleted, r.held_back) == (0, 18) and len(stored_ids(conn)) == 20
+
+
+def test_many_gone_are_deleted_when_allowed(conn: sqlite3.Connection, course_id: int) -> None:
+    sync(conn, course_id, FakeEd(many_threads()))
+    api, _ = make_ed_api("fake-token", transport=access_lost(404), min_interval_s=0)
+    r = sync_ed_course(
+        conn, api, course_id, COURSE_ID, ANON, {}, full=True, allow_many_deletions=True
+    )
+    assert (r.deleted, r.held_back) == (18, 0) and stored_ids(conn) == [1, 2]
+
+
+def test_a_few_gone_out_of_many_are_deleted(conn: sqlite3.Connection, course_id: int) -> None:
+    sync(conn, course_id, FakeEd(many_threads()))
+    fake = FakeEd(many_threads())
+    for i in range(1, 6):  # five: not more than five
+        del fake.threads[i]
+    r = sync_ed_course(conn, api_for(fake), course_id, COURSE_ID, ANON, {}, full=True)
+    assert (r.deleted, r.held_back) == (5, 0) and len(stored_ids(conn)) == 15
+
+
+def test_every_stored_thread_gone_at_once_deletes_none(
+    conn: sqlite3.Connection, course_id: int
+) -> None:
+    """A small course: three threads is not more than five, but all of them at once is the
+    student's access, not the posts."""
+    sync(conn, course_id, FakeEd())
+    fake = FakeEd()
+
+    def all_hidden(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/api/threads/"):
+            return httpx.Response(403)
+        return fake.handle(request)
+
+    api, _ = make_ed_api("fake-token", transport=httpx.MockTransport(all_hidden), min_interval_s=0)
+    r = sync_ed_course(conn, api, course_id, COURSE_ID, ANON, {}, full=True)
+    assert (r.deleted, r.held_back) == (0, 3) and stored_ids(conn) == [501, 502, 503]

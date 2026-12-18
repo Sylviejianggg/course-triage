@@ -61,14 +61,33 @@ def test_a_relative_redirect_names_the_full_target() -> None:
     assert "secret" not in message  # query strings are never printed
 
 
-def test_list_threads_pages_until_a_short_page() -> None:
+def test_list_threads_pages_until_an_empty_page() -> None:
     base = demo_threads()[501]
     threads = {i: {**base, "id": i} for i in range(1, 2 * PAGE_SIZE + 51)}
     fake = FakeEd(threads)
     listed = make_api(fake).list_threads(COURSE_ID)
     assert len(listed) == 2 * PAGE_SIZE + 50
     offsets = [int(r.url.params["offset"]) for r in fake.requests]
-    assert offsets == [0, PAGE_SIZE, 2 * PAGE_SIZE]
+    assert offsets == [0, PAGE_SIZE, 2 * PAGE_SIZE, 2 * PAGE_SIZE + 50]
+
+
+def test_list_threads_reads_on_when_ed_gives_fewer_than_asked() -> None:
+    """A page shorter than the limit is not the end: Ed may cap pages below it. Stopping there
+    would leave threads out, and a full sync deletes what the list leaves out (ADR 0029)."""
+    fake = FakeEd({i: {"id": i, "title": f"t{i}", "type": "post"} for i in range(1, 76)})
+
+    def capped(request: httpx.Request) -> httpx.Response:
+        params = dict(request.url.params)
+        if "limit" in params:
+            params["limit"] = str(min(int(params["limit"]), 30))
+        return fake.handle(
+            request.__class__("GET", request.url.copy_with(params=params), headers=request.headers)
+        )
+
+    api, client = make_ed_api("fake-token", transport=httpx.MockTransport(capped), min_interval_s=0)
+    with client:
+        ids = [t["id"] for t in api.list_threads(COURSE_ID)]
+    assert sorted(ids) == list(range(1, 76))
 
 
 def test_a_thread_posted_while_listing_does_not_list_another_twice() -> None:
@@ -103,3 +122,85 @@ def test_get_thread_returns_detail_and_users() -> None:
     thread, users = make_api(FakeEd()).get_thread(502)
     assert thread["title"].startswith("Does dropna()")
     assert {u["id"] for u in users} == {1, 2, 11, 12}
+
+
+def test_list_threads_ends_when_a_page_brings_nothing_new(caplog: pytest.LogCaptureFixture) -> None:
+    """Ed ignoring the offset, or giving the last page again past the end, ends the list instead
+    of looping. A list cut short deletes nothing by itself: a full sync deletes a thread only
+    when it answers 404 on its own (ADR 0029 decision 3)."""
+    fake = FakeEd({i: {"id": i, "title": f"t{i}", "type": "post"} for i in range(1, 11)})
+
+    def same_page(request: httpx.Request) -> httpx.Response:
+        return fake.handle(
+            request.__class__(
+                "GET",
+                request.url.copy_remove_param("offset").copy_add_param("offset", "0"),
+                headers=request.headers,
+            )
+        )
+
+    api, client = make_ed_api(
+        "fake-token", transport=httpx.MockTransport(same_page), min_interval_s=0
+    )
+    with client:
+        assert len(api.list_threads(COURSE_ID)) == 10
+    assert len(fake.requests) == 2
+    assert "the thread list may be incomplete" in caplog.text  # said, not silent
+
+
+def test_list_threads_ends_on_reshuffled_repeats() -> None:
+    """Pages of threads already seen, in a different order each time, must not loop forever."""
+    fake = FakeEd({i: {"id": i, "title": f"t{i}", "type": "post"} for i in range(1, 11)})
+    calls = 0
+
+    def shuffled(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls > 50:
+            raise AssertionError("still paging")
+        response = fake.handle(request)
+        if int(request.url.params["offset"]) == 0:
+            return response
+        page = sorted(fake.threads.values(), key=lambda t: (t["id"] * calls) % 7)
+        return httpx.Response(200, json={"threads": page})
+
+    api, client = make_ed_api(
+        "fake-token", transport=httpx.MockTransport(shuffled), min_interval_s=0
+    )
+    with client:
+        assert len(api.list_threads(COURSE_ID)) == 10
+
+
+def test_a_page_of_only_repeats_after_a_new_thread_is_not_an_error() -> None:
+    # 100 threads exactly; one is posted after the first page, so the second page holds only
+    # the first page's last thread again.
+    fake = FakeEd({i: {"id": i, "title": f"t{i}", "type": "post"} for i in range(1, PAGE_SIZE + 1)})
+    listed = 0
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        nonlocal listed
+        response = fake.handle(request)
+        listed += 1
+        if listed == 1:
+            fake.threads[1000] = {"id": 1000, "title": "new", "type": "post"}
+        return response
+
+    api, client = make_ed_api("fake-token", transport=httpx.MockTransport(handle), min_interval_s=0)
+    with client:
+        ids = [t["id"] for t in api.list_threads(COURSE_ID)]
+    assert sorted(ids) == list(range(1, PAGE_SIZE + 1))
+
+
+def test_a_thread_listed_twice_on_one_page_is_listed_once() -> None:
+    fake = FakeEd({i: {"id": i, "title": f"t{i}", "type": "post"} for i in range(1, 4)})
+
+    def doubled(request: httpx.Request) -> httpx.Response:
+        response = fake.handle(request)
+        page = response.json()["threads"]
+        return httpx.Response(200, json={"threads": page + page[:1]})
+
+    api, client = make_ed_api(
+        "fake-token", transport=httpx.MockTransport(doubled), min_interval_s=0
+    )
+    with client:
+        assert sorted(t["id"] for t in api.list_threads(COURSE_ID)) == [1, 2, 3]

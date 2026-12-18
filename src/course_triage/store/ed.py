@@ -1,7 +1,7 @@
 """Ed threads and posts."""
 
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 from course_triage.models import EdPost, EdThread
 from course_triage.store.db import utc_now
@@ -129,3 +129,20 @@ def staff_threads(conn: sqlite3.Connection, course_id: int) -> list[EdThread]:
             )
         )
     return result
+
+
+def delete_threads(conn: sqlite3.Connection, course_id: int, ed_ids: Collection[int]) -> int:
+    """Delete these Ed threads of a course, posts and all; return how many were stored.
+
+    For threads gone from Ed: whoever deleted one did not want it seen (ADR 0029 decision 3).
+    Must run inside transaction().
+    """
+    if not conn.in_transaction:
+        raise RuntimeError("delete_threads() must be called inside transaction()")
+    deleted = 0
+    for ed_id in ed_ids:
+        cursor = conn.execute(
+            "DELETE FROM ed_thread WHERE course_id = ? AND ed_id = ?", (course_id, ed_id)
+        )
+        deleted += cursor.rowcount
+    return deleted
