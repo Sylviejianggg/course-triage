@@ -86,3 +86,6 @@ uv run python scripts/ed_probe.py         # 检查真实 Ed API 字段（只打�
 - SQLite 默认不检查外键、默认是动态类型：每个连接都要 `PRAGMA foreign_keys = ON`，所有表都用 `STRICT`
 - 匿名化不能只用假数据验证：真实数据里有"提到了但没发过言的人"（ADR 0007）
 - 结构化输出的 schema 会作为一段额外的 system prompt 注入：不同 `output_config.format` 的请求不能共用 prompt cache（ADR 0015 理由）
+- 重录 cassette 不能直接输出到 `examples/`：render 会把旧地图的级别当成作者的标记读回来，加上 ✏️。
+  先录到空目录，移走旧 cassette 后回放到另一个空目录，`diff -r` 一样再拷进 `examples/`
+- 在真实库副本上重新分节，除了 `lecture_map` 和 `section`，还要删 `output_language` 的行，不然分节时报 UNIQUE 错
