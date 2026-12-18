@@ -328,6 +328,11 @@ SPLIT = [
         ("There are two quizzes and a final exam worth sixty percent.", False),
         ("The quiz showed some of you struggled with dates.", False),
         ("Each task in the lab is optional.", False),
+        ("Hand in your answers on Friday.", True),
+        ("It has to be handed in by week five.", True),
+        # "on the one hand" / "on the other hand", then "in": not handing in work
+        ("We are interested on the one hand in some event.", False),
+        ("On the other hand in practice it rarely happens.", False),
     ],
 )
 def test_possible_graded(said: str, flagged: bool) -> None:
