@@ -1,0 +1,32 @@
+# Opens pull requests when a dependency has a new version. Monthly and grouped, so there is at
+# most one pull request per ecosystem each month. Security fixes come sooner once "Dependabot
+# security updates" is turned on in the repository settings. New versions wait 7 days first: a
+# hijacked release is usually found and pulled within days.
+version: 2
+updates:
+  # The actions in .github/workflows, pinned by commit SHA: Dependabot updates the SHA and the
+  # version comment next to it.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+
+  # pyproject.toml and uv.lock.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      python:
+        patterns: ["*"]
+    commit-message:
+      prefix: build

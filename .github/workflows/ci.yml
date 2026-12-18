@@ -12,11 +12,12 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0  # gitleaks scans the full history
+          persist-credentials: false  # nothing here pushes; keep the token out of .git/config
 
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
 
       - name: Install
         run: uv sync --locked
@@ -24,6 +25,10 @@ jobs:
       # Same hooks as local commits, over every file. Catches commits made with --no-verify.
       - name: Pre-commit (privacy, secrets, lint, format)
         run: uv run pre-commit run --all-files --show-diff-on-failure
+
+      # The pre-commit hook sees only staged changes; this reads every commit.
+      - name: Secrets in the full history
+        run: uv run pre-commit run gitleaks-history --hook-stage manual
 
       - name: Type check
         run: uv run mypy
@@ -34,8 +39,10 @@ jobs:
       matrix:
         python: ["3.12", "3.14"]
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
         with:
           python-version: ${{ matrix.python }}
       - name: Install
