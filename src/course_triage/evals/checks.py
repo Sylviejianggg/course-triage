@@ -36,6 +36,7 @@ from course_triage.renderers.obsidian import (
     level_cell,
     notes_subheadings,
     split_front_matter,
+    unescape_tags,
 )
 from course_triage.renderers.strings import EN, Strings
 from course_triage.store.courses import ensure_course
@@ -149,7 +150,7 @@ def map_file_failures(
     ``strings``: the fixed text of the lecture's language.
     """
     found = []
-    body = split_front_matter(text)[1]
+    body = unescape_tags(split_front_matter(text)[1])
     header = _cells(strings.map_header)  # by cell, so a table its reader aligned still counts
     table = [
         line for line in body.splitlines() if line.startswith("| §") and _cells(line) != header
@@ -193,7 +194,9 @@ def notes_file_failures(
     if len(headings) != len(expected):
         n = len(headings) - (len(expected) - len(points))  # less the logistics inside topics
         found.append(f"notes file: {n} point headings for {len(points)} points")
-    elif [h.strip() for h in headings] != [h.strip() for h in expected]:
+    elif [unescape_tags(h.strip()) for h in headings] != [
+        unescape_tags(h.strip()) for h in expected
+    ]:
         found.append("notes file: the headings are not the notes in the order taught")
     for meta in re.findall(r"^\*(§[^*]*)\*", body, re.MULTILINE):
         parts = meta.split(" · ")

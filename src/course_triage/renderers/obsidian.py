@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
+from markdown_it import MarkdownIt
+
 from course_triage.models import (
     DEFAULT_LANGUAGE,
     KeyPoint,
@@ -32,6 +34,8 @@ from course_triage.pipelines.index import IndexEntry
 from course_triage.pipelines.notes import coverage_gaps, level_of
 from course_triage.renderers.strings import Strings, strings_for
 
+# Reads the files as their readers do; raw HTML is text (the HTML pages use it too, ADR 0019).
+MARKDOWN = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
 LEVEL_MARK = {"red": "🔴", "yellow": "🟡", "white": "⚪"}
 CORRECTED = "✏️"
 EXAMINED = "📝"
@@ -134,6 +138,72 @@ def cell(text: str) -> str:
     return " ".join(text.split()).replace("|", "\\|")
 
 
+# What a "<" is looked for around, in one run of text: the first alternative that fits wins, so
+# a "<" in an escape, code, math, an autolink or a link's target is passed over.
+_TAG = re.compile(
+    r"\\."
+    r"|(?P<ticks>`+)(?!`).+?(?<!`)(?P=ticks)(?!`)|`+"
+    r"|\$\$.+?\$\$|\$(?![\s$])(?:(?!\]\()[^$\n])*(?<!\s)\$(?!\d)"
+    r"|<[A-Za-z][A-Za-z0-9+.-]+:[^\s<>]*>|<[\w.+-]+@[\w.-]+>|\]\(<[^<>\n]*>"
+    r"|<(?=[A-Za-z/!?])",
+    re.DOTALL,
+)
+
+
+def _math_lines(lines: Sequence[str]) -> list[int]:
+    """The lines of each ``$$`` block over several lines. Markdown knows no math: it may read
+    a line of a formula as a list item ("+ x") or a heading's underline ("=")."""
+    found: list[int] = []
+    start = None
+    for i, line in enumerate(lines):
+        if start is None:
+            if line.lstrip("> \t").startswith("$$") and line.count("$$") == 1:
+                start = i
+        elif "$$" in line:
+            found += range(start, i + 1)
+            start = None
+    return found
+
+
+def _replace_in_prose(markdown: str, old: str, new: str) -> str:
+    """Replace ``old``, a whole match of ``_TAG``, outside code blocks, code spans and math."""
+
+    def prose(text: str) -> str:
+        return _TAG.sub(lambda m: new if m.group() == old else m.group(), text)
+
+    if old not in markdown:
+        return markdown
+    lines = markdown.split("\n")
+    math = {i: lines[i] for i in _math_lines(lines)}
+    table_end = 0
+    for token in MARKDOWN.parse(markdown.replace("\r", " ")):  # it would count \r as a line
+        if token.map is None:
+            continue
+        first, end = token.map
+        if token.type == "table_open":
+            table_end = end
+            for i in range(first, end):  # a code span ends with its cell
+                lines[i] = "".join(prose(c) for c in re.split(r"((?<!\\)\|)", lines[i]))
+        elif token.type == "inline" and first >= table_end:
+            lines[first:end] = prose("\n".join(lines[first:end])).split("\n")
+    for i, line in math.items():
+        lines[i] = line
+    return "\n".join(lines)
+
+
+def escape_tags(markdown: str) -> str:
+    """``markdown`` with each "<" that could open an HTML tag escaped.
+
+    The renderer writes no HTML of its own, so such a "<" is the text's: "i<j". Obsidian's
+    editor takes "<j a b = 12" for a tag and shows the rest of the file as code, and any
+    reader drops the "<String>" of "List<String>"."""
+    return _replace_in_prose(markdown, "<", "\\<")
+
+
+def unescape_tags(markdown: str) -> str:
+    return _replace_in_prose(markdown, "\\<", "<")
+
+
 def level_cell(row: MapRow, labels: Sequence[Label]) -> str:
     """The Level cell: the corrected level if any (with ✏️), then 📝 and the assessment."""
     mine = {b.kind: b for b in labels if b.section == row.section}
@@ -160,7 +230,7 @@ def read_marks(body: str) -> dict[int, RowMarks]:
     """The reader's marks, by §, from the body of a rendered map."""
     by_symbol = {mark: level for level, mark in LEVEL_MARK.items()}
     marks = {}
-    for _, cells in _table_rows(body):
+    for _, cells in _table_rows(unescape_tags(body)):
         cell = cells[3].replace("\ufe0f", "")  # emoji presentation selector, as some editors add
         # The examined mark: 📝, or the word, whichever comes first; the assessment follows it.
         starts = [(cell.find(EXAMINED), len(EXAMINED))] if EXAMINED in cell else []
@@ -199,11 +269,12 @@ def only_level_cells_differ(old: str, new: str) -> bool:
 
     Anchors do not count either: the renderer writes them, in the style ``links`` asks for, and
     GitHub's -1, -2 for a repeated heading have no Obsidian form. So after ``links`` changes, a
-    map the reader marked is still rewritten with the new links (ADR 0024).
+    map the reader marked is still rewritten with the new links (ADR 0024). Nor does the
+    escape of a "<", which maps written before ``escape_tags`` do not have.
     """
 
     def without_levels(body: str) -> list[str]:
-        body = _without_anchors(body)
+        body = unescape_tags(_without_anchors(body))
         lines = body.splitlines()
         for i, cells in _table_rows(body):
             cells[3] = ""
@@ -435,7 +506,7 @@ def render_map(
             )
             unverified += [f"📌 {k.text[:40]}…: {p}" for p in k.problems]
     out += _unverified(unverified, S)
-    return "\n".join(out) + "\n"
+    return escape_tags("\n".join(out) + "\n")
 
 
 def render_notes(
@@ -533,7 +604,7 @@ def render_notes(
         ),
     ]
     out += _unverified(unverified, S)
-    return "\n".join(out) + "\n"
+    return escape_tags("\n".join(out) + "\n")
 
 
 def _link_text(text: str) -> str:
@@ -611,7 +682,7 @@ def render_index(
             f"| {LEVEL_MARK[e.level]} | {_pages(e.slides, e.pages) or '—'} "
             f"| {', '.join(e.related) or '—'} |"
         )
-    return "\n".join(out) + "\n"
+    return escape_tags("\n".join(out) + "\n")
 
 
 def _as_point(e: IndexEntry) -> KnowledgePoint:

@@ -14,14 +14,12 @@ from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import unquote
 
-from markdown_it import MarkdownIt
 from markdown_it.token import Token
 
 from course_triage.models import DEFAULT_LANGUAGE
-from course_triage.renderers.obsidian import Lecture, Slugs, github_slug
+from course_triage.renderers.obsidian import MARKDOWN, Lecture, Slugs, github_slug, unescape_tags
 from course_triage.renderers.strings import Strings, strings_for
 
-_MD = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
 _LINK = re.compile(r"^(w\d+l\d+)-(map|notes)\.md(?:#(.*))?$")
 NOTE_MARKER = "[!NOTE]"
 
@@ -70,7 +68,7 @@ def page_href(href: str, here: str, nested: Mapping[str, Nested] | None = None) 
     key, part, anchor = match.groups()
     target = part
     if anchor:
-        *parents, name = (unquote(a) for a in anchor.split("#"))
+        *parents, name = (unescape_tags(unquote(a)) for a in anchor.split("#"))
         file = (nested or {}).get(f"{key}-{part}.md", {})
         found = file.get((parents[-1], name)) if parents else None
         target = found or f"{part}-{github_slug(name)}"
@@ -92,7 +90,8 @@ def nested_ids(markdown: str, part: str) -> Nested:
     heading with the text among those under the parent."""
     ids: dict[tuple[str, str], str] = {}
     parents: list[tuple[int, str]] = []
-    for level, text, id_ in _heading_ids(_MD.parse(markdown), part):
+    for level, written, id_ in _heading_ids(MARKDOWN.parse(markdown), part):
+        text = unescape_tags(written)  # a link names the heading as it reads
         while parents and parents[-1][0] >= level:
             parents.pop()
         for _, parent in parents:
@@ -119,7 +118,7 @@ def fragment(
 ) -> str:
     """One rendered markdown file as HTML, its anchors prefixed with ``part``; ``nested``: the
     files its links go into, as ``page_href`` takes them."""
-    tokens = _MD.parse(markdown)
+    tokens = MARKDOWN.parse(markdown)
     ids = iter(_heading_ids(tokens, part))
     for i, t in enumerate(tokens):
         if t.type == "heading_open":
@@ -131,7 +130,7 @@ def fragment(
             for c in t.children or []:
                 if c.type == "link_open":
                     c.attrSet("href", page_href(str(c.attrGet("href")), here, nested))
-    return str(_MD.renderer.render(tokens, _MD.options, {}))
+    return str(MARKDOWN.renderer.render(tokens, MARKDOWN.options, {}))
 
 
 def _style(strings: Strings) -> str:
