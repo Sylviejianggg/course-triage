@@ -126,9 +126,10 @@ SYSTEM = system_prompt()
 # Both halves apply to every language; neither can match the other's text.
 _META = re.compile(
     r"\bthe (?:lecture )?map (?:says|shows|gives|lists|marks|rates)\b"
-    r"|\b(?:lecture|transcript) lines?\b|\blines? \d+\b|§\s*\d+"
+    r"|\b(?:lecture|transcript) lines?\b"
+    r"|\blines? (?P<line>\d+(?:\s?(?:-|\u2013|to)\s?\d+)?)\b|§\s*\d+"
     r"|(?:讲次)?地图(?:上|里|中)?(?:说|显示|标|列出|给出|认为)"
-    r"|(?:字幕|转录稿)(?:里|中|上|第)|第\s*\d+\s*行",
+    r"|(?:字幕|转录稿)(?:里|中|上|第)|第\s*(?P<row>\d+(?:\s*[-\u2013到至]\s*\d+)?)\s*行",
     re.IGNORECASE,
 )
 
@@ -141,8 +142,19 @@ def without_code(text: str) -> str:
     return _FENCE.sub("", text)
 
 
-def meta_problems(text: str, what: str) -> list[str]:
-    return [f"{what}: mentions {m.group()!r}" for m in _META.finditer(without_code(text))]
+def meta_problems(text: str, what: str, own: Collection[int] | None = None) -> list[str]:
+    """``own``: the transcript lines the text was written from. Bare line numbers outside them
+    are subject matter: row 1 of an array, line 3 of a program. None: any number is flagged."""
+
+    def ours(m: re.Match[str]) -> bool:
+        numbers = [int(n) for n in re.findall(r"\d+", m["line"] or m["row"] or "")]
+        if own is None or not numbers:
+            return True
+        return any(numbers[0] <= n <= numbers[-1] for n in own)
+
+    return [
+        f"{what}: mentions {m.group()!r}" for m in _META.finditer(without_code(text)) if ours(m)
+    ]
 
 
 _DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -380,7 +392,9 @@ def notes_and_repeats(
                 for name in p.related
                 if name not in documents
             ]
-            found += meta_problems(f"{p.title}\n{p.body}", "text")
+            own = {n for n, s in of.items() if p.first_section <= s <= p.last_section}
+            own.add(p.evidence.line)
+            found += meta_problems(f"{p.title}\n{p.body}", "text", own)
             topic_of.append(i)
             points.append(
                 KnowledgePoint(

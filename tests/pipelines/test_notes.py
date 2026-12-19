@@ -558,6 +558,37 @@ def test_text_about_our_own_inputs_is_flagged() -> None:
     assert points[0].problems == ("text: mentions '§4'",)
 
 
+def test_a_row_number_is_not_a_transcript_line() -> None:
+    """Row 1 of an array ("第 1 行") or line 3 of a program is subject matter: only a number
+    among the transcript lines of the point's own § reads as one of ours."""
+    inp = full_input("w1l1")
+    out = reference("w1l1", inp)
+    point = out.topics[-1].points[0]
+    of = inp.section_of_line
+    own = [n for n, s in of.items() if point.first_section <= s <= point.last_section]
+    assert min(own) > 3
+    for body, problems in [
+        ("`L[1, :]` 取第 1 行。", ()),
+        ("The bug is on line 3 of the program.", ()),
+        (f"见第 {own[0]} 行。", (f"text: mentions '第 {own[0]} 行'",)),
+        (f"See line {own[-1]}.", (f"text: mentions 'line {own[-1]}'",)),
+        # a range counts when any of it is ours
+        (f"See lines 3-{own[0]}.", (f"text: mentions 'lines 3-{own[0]}'",)),
+        (f"见第 3 到 {own[0]} 行。", (f"text: mentions '第 3 到 {own[0]} 行'",)),
+        ("Lines 1 to 3 of the program open the file.", ()),
+        ("The transcript line 3 says so.", ("text: mentions 'transcript line'",)),
+        ("字幕第 1 行说过。", ("text: mentions '字幕第'",)),
+    ]:
+        _, points = to_notes(edit_point(out, len(out.topics) - 1, body=body), inp)
+        assert points[-1].problems == problems, body
+
+    # the line it cites is ours too, wherever that is
+    cited = edit_point(
+        out, len(out.topics) - 1, body="See line 0.", evidence=Evidence(line=0, quote="x")
+    )
+    assert "text: mentions 'line 0'" in to_notes(cited, inp)[1][-1].problems
+
+
 @pytest.mark.parametrize(
     "text",
     [
