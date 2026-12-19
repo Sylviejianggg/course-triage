@@ -21,6 +21,7 @@ from course_triage.pipelines.notes import (
     meta_problems,
     notes_and_repeats,
     to_notes,
+    weekdays,
 )
 from tests.pipelines.test_map import BUILT, full_input
 from tests.pipelines.test_map import reference as reference_map
@@ -471,6 +472,76 @@ def test_request_has_slides_map_and_document_names_only() -> None:
     assert "<ed_thread" not in request.prompt
     assert "bike hire" in request.prompt  # graded lines sent too (ADR 0030)
     assert GRADED_RULE in request.system
+
+
+@pytest.mark.parametrize(
+    ("text", "problems"),
+    [
+        # w1l1 says Wednesday (the quiz) and Thursday (the next class), never another day.
+        ("本周只有一次课（周一）。", ("text: '周一' is not said in the lecture or on its slides",)),
+        (
+            "The quiz closes on Friday.",
+            ("text: 'Friday' is not said in the lecture or on its slides",),
+        ),
+        ("星期天截止。", ("text: '星期天' is not said in the lecture or on its slides",)),
+        ("每周小测周三上午 11:59 截止。", ()),
+        ("The quiz closes on Wednesday; the next class is on Thursday.", ()),
+        # "once a week" and the like hold the characters of a weekday, not a weekday
+        ("每周一次小测。", ()),
+        ("每周五个小时，本周一共两讲，本周日程不变。", ()),
+    ],
+)
+def test_a_weekday_nobody_said_is_flagged_in_logistics(
+    text: str, problems: tuple[str, ...]
+) -> None:
+    inp = full_input("w1l1")
+    out = reference("w1l1", inp).model_copy(
+        update={"logistics": [LogisticsOut(text=text, section=3)]}
+    )
+    logistics, _ = to_notes(out, inp)
+    assert logistics[0].problems == problems
+
+
+@pytest.mark.parametrize(
+    "shown",
+    [
+        "Test: Fri 30 Oct",
+        "QUIZ DUE FRI 30 OCT",
+        "截止时间Friday 5pm",
+        "周一、三、五上课",
+        "周五十点",
+    ],
+)
+def test_a_weekday_on_the_slides_is_not_flagged(shown: str) -> None:
+    """The model reads the slides too: a day given only there is not invented."""
+    inp = full_input("w1l1")
+    slides = replace(inp.slides[0], pages=(*inp.slides[0].pages, shown))
+    out = reference("w1l1", inp).model_copy(
+        update={"logistics": [LogisticsOut(text="期中测验在周五。", section=3)]}
+    )
+    logistics, _ = to_notes(out, replace(inp, slides=(slides, *inp.slides[1:])))
+    assert logistics[0].problems == ()
+
+
+@pytest.mark.parametrize(
+    ("text", "days"),
+    [
+        ("小测周五十一点截止", ["周五"]),
+        ("周三个人作业截止，周五直接提交", ["周三", "周五"]),
+        ("周二题目发布，周四回放", ["周二", "周四"]),
+        ("周一、三、五上课", ["周一", "三", "五"]),
+        ("作业周天晚上截止", ["周天"]),
+        ("在Friday截止", ["Friday"]),
+        ("Due Fri 5 pm, not Tues", ["Fri", "Tues"]),
+        # amounts a week, and words that start with the same characters
+        ("每周三到四小时，每周五六个小时，每周三十分钟", []),
+        ("每周一次，一周五天，每周三道题，每周一测", []),
+        ("本周一共两讲，本周日程和本周日期不变，每周日志", []),
+        ("Sat in person, closed book, about the Sun", []),
+    ],
+)
+def test_weekdays_named_in_a_note(text: str, days: list[str]) -> None:
+    assert list(weekdays(text).values()) == days
 
 
 def test_text_about_our_own_inputs_is_flagged() -> None:

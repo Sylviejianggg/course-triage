@@ -10,6 +10,8 @@ said in this lecture and a two-level tree: topics, then knowledge points. The pr
   range, a slide page or a related document that was not given), as the map does, code that is
   not on the pages the point cites, and text that talks about our own inputs ("the map says",
   "line 12") instead of the subject;
+- flags a weekday in the logistics that is neither said in the lecture nor on its slides:
+  logistics cite no evidence line, and a wrong day costs a student a class or a deadline;
 - puts the points in § order (ADR 0030 decision 11); a lecture with logistics and no point
   still has notes (decision 13);
 - derives each point's level from the map, so notes and map always agree.
@@ -20,7 +22,7 @@ the slides may be quoted with their page.
 
 import re
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 from pydantic import BaseModel, Field
 
@@ -141,6 +143,64 @@ def without_code(text: str) -> str:
 
 def meta_problems(text: str, what: str) -> list[str]:
     return [f"{what}: mentions {m.group()!r}" for m in _META.finditer(without_code(text))]
+
+
+_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+_CHINESE_DAYS = "一二三四五六日"
+# ASCII look-arounds, not \b: a Chinese character next to "Friday" is no word boundary.
+_ENGLISH_DAY = re.compile(
+    r"(?<![a-z])(?:(mon|tue|wed|thu|fri|sat|sun)(?:s|nes|rs|ur)?days?"
+    r"|(mon|tue|wed|thu|fri)(?:s|rs?)?)(?![a-z])",
+    re.IGNORECASE,
+)
+# "每周三次" is three times a week, "每周三" every Wednesday: what follows tells them apart.
+_AMOUNT = (
+    r"(?:[次节份场篇道堂天门遍页位百]|个(?!人)|题(?!目)|回(?!放)|小时|分钟|学[时分]|十(?![一二]?[点时])"
+    r"|[到至]?[两一二三四五六七八九十\d]+(?:个|次|天|节|小时))"
+)
+_DAY = rf"(?:一(?![共起直样般些定测章旦切律])|[二三四五六]|日(?![程常期志均历]))(?!{_AMOUNT})"
+_CHINESE_DAY = re.compile(rf"(?:周|星期|礼拜)(?:{_DAY}(?:[、/]{_DAY})*|天(?![天数气]))")
+# In what the model was given, the same characters count however they are used: a day too many
+# there only means one invented day is not flagged.
+_GIVEN_SHORT = re.compile(r"(?<![A-Za-z])(Sat|Sun|SAT|SUN)(?![A-Za-z])")
+_GIVEN_CHINESE = re.compile(rf"(?:周|星期|礼拜)([{_CHINESE_DAYS}天和及与\W]+)")
+
+
+def _chinese_day(char: str) -> str:
+    return "sun" if char == "天" else _DAYS[_CHINESE_DAYS.index(char)]
+
+
+def weekdays(text: str) -> dict[str, str]:
+    """Each weekday a note names -> how it is first written there. Left out when in doubt
+    ("本周一起" may be "together this week"): a correct line must not be flagged."""
+    days: dict[str, str] = {}
+    for m in _ENGLISH_DAY.finditer(text):
+        days.setdefault((m[1] or m[2]).lower(), m.group())
+    for m in _CHINESE_DAY.finditer(text):
+        first, *rest = re.split("[、/]", m.group())
+        days.setdefault(_chinese_day(first[-1]), first)
+        for char in rest:
+            days.setdefault(_chinese_day(char), char)
+    return days
+
+
+def given_weekdays(text: str) -> set[str]:
+    """Every weekday the lecture or its slides may name, read loosely."""
+    days = {(m[1] or m[2]).lower() for m in _ENGLISH_DAY.finditer(text)}
+    days |= {m[1].lower() for m in _GIVEN_SHORT.finditer(text)}
+    for m in _GIVEN_CHINESE.finditer(text):
+        days |= {_chinese_day(c) for c in m[1] if c in _CHINESE_DAYS + "天"}
+    return days
+
+
+def weekday_problems(text: str, given: Collection[str], what: str) -> list[str]:
+    """``given``: the weekdays in what the model was given. The whole lecture counts, not only
+    the cited §: a day is often said once and meant again later."""
+    return [
+        f"{what}: {written!r} is not said in the lecture or on its slides"
+        for day, written in weekdays(text).items()
+        if day not in given
+    ]
 
 
 def _squeeze(line: str) -> str:
@@ -281,10 +341,14 @@ def notes_and_repeats(
             "run again with mode 'record' to ask the model again"
         )
 
+    heard = [line.text for line in inp.lines]
+    shown = [page for m in inp.slides for page in m.pages]
+    given = given_weekdays("\n".join(heard + shown))
     logistics = []
     for item in out.logistics:
         flags = [] if item.section in sections else [f"§{item.section} does not exist"]
         flags += meta_problems(item.text, "text")
+        flags += weekday_problems(item.text, given, "text")
         if not is_blank(item.text):
             logistics.append(LogisticsNote(" ".join(item.text.split()), item.section, tuple(flags)))
 
