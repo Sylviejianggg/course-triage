@@ -239,6 +239,25 @@ changing the setting does not redo, or re-bill, the lectures you already have. O
 lectures it cost $0.52 and $0.64, about the same as English. The fake course in Chinese is in
 [`examples/zh/`](examples/zh/).
 
+## Setting it up with an AI assistant
+
+You can hand this README to an AI coding assistant (Claude Code, Codex, …) and ask it to set
+Course Triage up for you.
+
+**For the assistant.** Follow "Using it for your own courses" above. Before you start, ask the
+user for their courses this term (code, term, title), when each lecture is (day, start, end,
+weeks without lectures), and whether they use an API key or their subscription. Then:
+
+- Never ask for a key or token in the chat: say which line of `.env` to fill in, and check it
+  with `uv run course-triage doctor`.
+- Before any command that may call the API (`run` without `--no-llm`, `segment`, `map`,
+  `notes`), say what it may cost and wait for the user's yes.
+- Leave downloading to the user: it needs their university login. With the
+  [Chrome extension](extension/) it is one click per lecture, and you can then run `sync`.
+  Transcripts they downloaded without it need `uv run course-triage add` in their own
+  terminal: it asks them to confirm each lecture.
+- In [subscription mode](integrations/README.md), follow the skill it gives you instead.
+
 ## Where your data goes
 
 The three LLM steps send each lecture's transcript (including the parts about graded work), the

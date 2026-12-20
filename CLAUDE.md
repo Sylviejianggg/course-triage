@@ -1,5 +1,9 @@
 # Course Triage
 
+> For AI assistants and readers: this file is the developer guide for working on course-triage's
+> own code, in Chinese. To install and use the tool, follow README.md, and its section
+> "Setting it up with an AI assistant".
+
 把课程材料（录播字幕、讲义、Ed 讨论区）变成每节课的**讲次地图**（每段课 🔴 / 🟡 / ⚪ 和判断依据）和**课堂笔记**，输出到 Obsidian。
 地图是预测，帮学生排先后，不代替系统学习。**每个设计决定作者都要能讲清楚为什么。**
 
