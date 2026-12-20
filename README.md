@@ -46,6 +46,11 @@ Every row links to its notes. The notes of §6, from
 You need [uv](https://docs.astral.sh/uv/) and git. The demo runs on macOS or Linux; scheduled
 runs need macOS.
 
+**On Windows**, use [WSL](https://learn.microsoft.com/windows/wsl/install) (Linux inside
+Windows), and run everything below in its terminal: all but scheduled runs work there. WSL sees
+your Windows folders under `/mnt/c/`, so give `add` your Windows downloads folder with
+`add --from /mnt/c/Users/<you>/Downloads`, and `output_dir` may be a Windows folder too.
+
 ```bash
 git clone https://github.com/Sylviejianggg/course-triage.git
 cd course-triage
