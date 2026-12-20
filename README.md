@@ -24,6 +24,23 @@ this project; columns shortened):
 
 🔴 study first · 🟡 know the idea · ⚪ study last (never "skip").
 
+Every row links to its notes. The notes of §6, from
+[`examples/DEMO1000/w1l1-notes.md`](examples/DEMO1000/w1l1-notes.md):
+
+> **Parsing dates with parse_dates**
+>
+> *§6 · 🔴 · slides w1l1 p.4, 6*
+>
+> A date column stays as plain text unless you ask pandas to parse it. Pass `parse_dates` with the column name(s):
+>
+> ```python
+> df = pd.read_csv("cafe_sales.csv", parse_dates=["date"])
+> ```
+>
+> ⚠️ If you forget, sorting by date sorts the text alphabetically and your answer will be wrong. 🎬 The lecturer said this catches people every single year.
+
+⚠️ a common mistake · 🎬 said in class, not on the slides.
+
 ## Quick start: the demo, offline
 
 You need [uv](https://docs.astral.sh/uv/) and git. The demo runs on macOS or Linux; scheduled
