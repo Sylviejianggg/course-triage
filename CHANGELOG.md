@@ -49,6 +49,9 @@ The first release will be 0.1.0.
 - `course-triage doctor` checks the setup and `course-triage status` shows where each lecture
   is, without spending anything.
 - A monthly budget for API spending, kept locally.
+- Subscription mode: instead of an API key, your own AI's command line (Claude Code or Codex,
+  signed in with your plan) answers the requests, with `course-triage prepare` and
+  `course-triage ingest`. course-triage never starts the AI or touches your sign-in.
 - Other model providers, including models on your own Mac. Only models that passed the demo
   evaluation are supported; the rest are experimental.
 - `course-triage demo` runs the whole pipeline on a fake course, offline, and

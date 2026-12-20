@@ -115,7 +115,9 @@ check shows:
 ## What it costs
 
 Course Triage calls the Claude API with your own key, using Claude Sonnet 5.5 for every step.
-A Claude Pro subscription does not include API use.
+A Claude Pro subscription does not include API use; in
+[subscription mode](integrations/README.md) your own AI answers instead, and the requests count
+against your plan's usage, not against an API bill.
 
 | | Cost |
 |---|--:|
@@ -133,9 +135,15 @@ a measurement (see [design §10](docs/01-设计.md)).
 For UNSW students: recordings from Echo360, and optionally the course's Ed discussion board.
 Run each command in the `course-triage` folder from the quick start.
 
-1. **Get an API key.** Create one in the [Claude Console](https://console.anthropic.com) and add
-   credit: a Claude Pro subscription does not include API use ([What it costs](#what-it-costs)).
-   Other providers work too; see [Other LLM providers](docs/other-providers.md).
+1. **Choose what answers the requests: an API key or your subscription.**
+   - **An API key**: create one in the [Claude Console](https://console.anthropic.com) and add
+     credit; a Claude Pro subscription does not include API use
+     ([What it costs](#what-it-costs)). Other providers work too; see
+     [Other LLM providers](docs/other-providers.md).
+   - **Your subscription** (Claude Pro or Max, or ChatGPT): your own AI's command line, Claude
+     Code or Codex, answers course-triage's requests in your terminal, with no API key. Do
+     steps 2 to 4, then follow [Instructions for your own AI](integrations/README.md) instead of
+     step 5. course-triage never starts the AI and never touches your sign-in.
 2. **Configure.** Copy the two example files:
 
    ```bash
@@ -143,7 +151,7 @@ Run each command in the `course-triage` folder from the quick start.
    cp .env.example .env
    ```
 
-   In `.env`, set `ANTHROPIC_API_KEY`. In `config.local.toml`:
+   In `.env`, set `ANTHROPIC_API_KEY` (not needed with a subscription). In `config.local.toml`:
    - Replace the fake course `DEMO1000` with each of your courses: its `code`, `term` and
      `title`, and a `[[courses.timetable]]` entry for each lecture of the week.
    - Delete the course's `[courses.ed]` block, unless you use Ed. To use it, set the course's
@@ -187,7 +195,8 @@ Run each command in the `course-triage` folder from the quick start.
 
    It finds the new files in `~/Downloads` by their course code, proposes which lecture each
    one is, and copies it to the inbox once you confirm. Then it asks whether to generate the
-   maps and notes now (step 5); the answer defaults to no.
+   maps and notes now with the API (step 5); the answer defaults to no. With a subscription,
+   answer no.
 
    Other ways to add transcripts:
    - Transcripts you keep elsewhere, as `.vtt` or Echo360 `.json`:
