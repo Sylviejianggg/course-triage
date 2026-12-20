@@ -24,9 +24,14 @@ no scheduled job, no unattended loop that starts Claude Code for the user.
    If it is set, stop and tell the user: quit Claude Code, run `unset ANTHROPIC_API_KEY` (and
    remove it from the shell profile if it is there), start `claude` again signed in with their
    Claude plan. Never print, copy or write down a key or token.
-2. **Install.** Run `course-triage --version`. If the command is not found, stop and ask the
+2. **Model.** Claude Opus 5.5 (`claude-opus-5-5`) is recommended; Claude Sonnet 5.5
+   (`claude-sonnet-5-5`) is supported too: if you run as Sonnet 5.5, say once that `/model`
+   switches, and go on. If you run as any other model, stop and tell the user to switch with
+   `/model`. Go on only if they say so after you tell them that its results are not supported,
+   and that a smaller model has taken graded work for something else.
+3. **Install.** Run `course-triage --version`. If the command is not found, stop and ask the
    user to install course-triage.
-3. **Which course.** Ask the user if it is not clear. Below, `WHERE` stands for one of these,
+4. **Which course.** Ask the user if it is not clear. Below, `WHERE` stands for one of these,
    written the same way in every command:
    - The fake demo course: `--demo DIR`, with `DIR` a new folder the user agrees on (for example
      `course-triage-demo`). The first `prepare` creates it with its own `config.toml` and inbox;
@@ -52,7 +57,7 @@ Do three steps in this order: `segment`, then `map`, then `notes`. For each `STE
    part does not end with its `[end of part i of n]` line, you did not see all of it: read the
    rest with the Read tool's offset and limit before answering.
 3. **Ingest.** `course-triage ingest STEP WHERE --agent claude-code --model MODEL`, where
-   `MODEL` is the exact model id you run as (for example `claude-sonnet-5-5`). If you do not
+   `MODEL` is the exact model id you run as (for example `claude-opus-5-5`). If you do not
    know it, ask the user; do not guess.
 4. **Replay.** `ingest` keeps every accepted answer, and the next `prepare` replays them, so
    nothing else is needed between steps. When `ingest` exits 0 it prints

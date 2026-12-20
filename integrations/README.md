@@ -15,7 +15,7 @@ mkdir -p ~/.claude/skills/course-triage && course-triage skill claude-code > ~/.
 
 | AI | `AGENT` | Save it as | Start it with |
 |---|---|---|---|
-| Claude Code (supported) | `claude-code` | `~/.claude/skills/course-triage/SKILL.md` | `/course-triage` in `claude` |
+| Claude Code (supported; Claude Opus 5.5 recommended, Sonnet 5.5 also tried) | `claude-code` | `~/.claude/skills/course-triage/SKILL.md` | `/course-triage` in `claude --model claude-opus-5-5` |
 | Codex (supported with `gpt-6.2-astra` or `gpt-6.2-sol` at reasoning effort `high`) | `codex` | `~/.agents/skills/course-triage/SKILL.md` | `$course-triage` in `codex` |
 | Antigravity CLI (experimental) | `antigravity` | `~/.gemini/config/skills/course-triage/SKILL.md` | `/course-triage` in `agy` |
 
