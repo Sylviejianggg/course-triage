@@ -109,36 +109,43 @@ a measurement (see [design §10](docs/01-设计.md)).
 ## Using it for your own courses
 
 For UNSW students: recordings from Echo360, and optionally the course's Ed discussion board.
+Run each command in the `course-triage` folder from the quick start.
 
-1. **Configure.** Copy `config.example.toml` to `config.local.toml` and replace the fake course
-   with your courses and lecture times. Copy `.env.example` to `.env` and add your
-   `ANTHROPIC_API_KEY` from the [Claude Console](https://console.anthropic.com) (or another
-   provider's key, see [Other LLM providers](docs/other-providers.md)). Ed is optional:
-   to use it, set the course's Ed id and `ED_API_TOKEN`, and the maps also use staff posts from
-   the discussion board. Otherwise delete the course's `[courses.ed]` block.
-   Then `uv run course-triage doctor` checks the setup: the config, whether the keys have a
-   value, the inbox, the database and the schedule. It only reads, and costs nothing.
-2. **Add lectures.** Each lecture's transcript goes in the inbox (`data/inbox/`, or
-   `inbox_dir` in the config) as `<COURSE>/w<week>l<seq>.json` or `.vtt`. On the recording's page in Echo360, choose
-   **Download** and save the **VTT** from the Transcript tab (the Download on the course's list
-   of recordings only has video and audio). Then run `uv run course-triage add`: it finds the
-   new files in `~/Downloads` by their course code, proposes which lecture each one is, and
-   copies it to the inbox once you confirm. Download the lectures in order, so the proposals
-   are right. Transcripts you keep elsewhere work too, as `.vtt` or Echo360 `.json`:
-   `add --from <folder> --course <COURSE>` takes every transcript in that folder, and proposes
-   the lecture a name like `week9.1.json` gives. Then it imports them and asks whether to generate the maps and notes now
-   (step 4); the answer defaults to no.
+1. **Get an API key.** Create one in the [Claude Console](https://console.anthropic.com) and add
+   credit: a Claude Pro subscription does not include API use ([What it costs](#what-it-costs)).
+   Other providers work too; see [Other LLM providers](docs/other-providers.md).
+2. **Configure.** Copy the two example files:
 
-   There is also a small Chrome extension in [`extension/`](extension/) that saves the open
-   lecture's transcript; its README explains the setup. Its files are already named for the
-   inbox, in a folder that `inbox_dir` points at: run `uv run course-triage sync` after
-   exporting, not `add`, which does not look in that folder. The extension takes course codes
-   of 2 to 12 letters and digits.
-3. **Add course materials** in the course's inbox folder, under `slides/` and `docs/`, as PDF,
-   markdown or Jupyter notebooks.
-   Download them from wherever your course posts them (Moodle, WebCMS3, …);
-   [Adding slides and course documents](docs/adding-materials.md) explains where to find them,
-   how to name them, and what to do with PowerPoint files:
+   ```bash
+   cp config.example.toml config.local.toml
+   cp .env.example .env
+   ```
+
+   In `.env`, set `ANTHROPIC_API_KEY`. In `config.local.toml`:
+   - Replace the fake course `DEMO1000` with each of your courses: its `code`, `term` and
+     `title`, and a `[[courses.timetable]]` entry for each lecture of the week.
+   - Delete the course's `[courses.ed]` block, unless you use Ed. To use it, set the course's
+     Ed id there and `ED_API_TOKEN` in `.env`; the maps then also use staff posts from the
+     discussion board.
+   - **Where the output goes**: uncomment `output_dir` and set it to any folder, for example
+     one in your Obsidian vault: `output_dir = "~/Obsidian/Courses"`. Without it, the output
+     goes to `data/out/`.
+   - For maps and notes in Chinese, set `language = "zh"` (see *Output in Simplified
+     Chinese* below).
+
+   Then check the setup. `doctor` checks the config, whether the keys have a value, the inbox,
+   the database and the schedule; it only reads, and costs nothing:
+
+   ```bash
+   uv run course-triage doctor
+   ```
+
+3. **Add the slides and course documents first.** A lecture is mapped once, and slides added
+   after that are not used for its map. Put them in the course's inbox folder
+   (`data/inbox/<COURSE>/`, or `inbox_dir` in the config), under `slides/` and `docs/`, as PDF,
+   markdown or Jupyter notebooks. Download them from wherever your course posts them (Moodle,
+   WebCMS3, …); [Adding slides and course documents](docs/adding-materials.md) explains where to
+   find them, how to name them, and what to do with PowerPoint files:
 
    ```text
    <COURSE>/slides/w4-relations.pdf     every lecture of week 4
@@ -148,16 +155,48 @@ For UNSW students: recordings from Echo360, and optionally the course's Ed discu
    <COURSE>/docs/practice/              practice and lab tasks
    ```
 
-4. **Run it.** `add` offers to do this for you. Otherwise, `uv run course-triage run` imports
-   what is new, then sections the lectures, maps them, writes the notes and renders the
-   markdown. This step spends money; `run --no-llm` only imports and renders.
+4. **Add the lectures.** On the recording's page in Echo360, choose **Download** and save the
+   **VTT** from the Transcript tab (the Download on the course's list of recordings only has
+   video and audio). Download the lectures in order, so the proposals below are right. Then:
+
+   ```bash
+   uv run course-triage add
+   ```
+
+   It finds the new files in `~/Downloads` by their course code, proposes which lecture each
+   one is, and copies it to the inbox once you confirm. Then it asks whether to generate the
+   maps and notes now (step 5); the answer defaults to no.
+
+   Other ways to add transcripts:
+   - Transcripts you keep elsewhere, as `.vtt` or Echo360 `.json`:
+     `add --from <folder> --course <COURSE>` takes every transcript in that folder, and
+     proposes the lecture a name like `week9.1.json` gives.
+   - The small Chrome extension in [`extension/`](extension/) saves the open lecture's
+     transcript; its README explains the setup. Its files are already named for the inbox, in a
+     folder that `inbox_dir` points at: run `uv run course-triage sync` after exporting, not
+     `add`, which does not look in that folder. The extension takes course codes of 2 to 12
+     letters and digits.
+   - By hand: a transcript in the inbox named `<COURSE>/w<week>l<seq>.json` or `.vtt` is
+     picked up by the next `run`.
+
+5. **Generate the maps and notes**, if you did not let `add` do it:
+
+   ```bash
+   uv run course-triage run
+   ```
+
+   It imports what is new, then sections the lectures, maps them, writes the notes and renders
+   the markdown. This step spends money; `run --no-llm` only imports and renders.
    `uv run course-triage status` shows how far each lecture got, the latest runs and this
    month's spend.
-5. **Schedule it** (optional). `uv run course-triage schedule install` runs every step after
+6. **Open the output.** Each course has a folder in `output_dir` (`data/out/<COURSE>/` by
+   default): for each lecture a map (`w1l1-map.md`) and its notes (`w1l1-notes.md`), and
+   `index.md`, every knowledge point of the course with a link to its notes. Start from a
+   lecture's map; [How to use a map](#how-to-use-a-map) and
+   [Reading the output](#reading-the-output) explain the rest.
+7. **Schedule it** (optional). `uv run course-triage schedule install` runs every step after
    each lecture on your timetable, and again four hours after it ends. It asks whether scheduled runs
    may call the API; the default is no. You still export each lecture yourself.
-
-The output is in `data/out/<COURSE>/`, or wherever `output_dir` points.
 
 **Output in Simplified Chinese.** Set `language = "zh"` in your config, and new lectures get
 their maps, notes and index in Simplified Chinese. Terms are written in Chinese with the
