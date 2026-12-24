@@ -321,9 +321,10 @@ See [ADR 0019](docs/adr/0019-readers-without-obsidian.md) for why there is no Ob
 - Use it only for courses you are enrolled in and materials you are allowed to access. The
   repository contains no course materials, and the output is for your own study: do not share
   it.
-- It never touches graded quizzes or assignments themselves, and never writes answers for them:
+- It never fetches graded quizzes or assignments themselves, and never writes answers for them:
   when a lecturer talks about one in class, the map and notes keep only what the lecturer said,
-  marked as graded.
+  marked as graded. Do not add graded work to your materials either
+  ([Adding slides and course documents](docs/adding-materials.md)).
 - It only reads from course sites: every request to them goes through one read-only,
   rate-limited client, limited to the sites and paths each source declares. The only other
   requests are the LLM calls (see [where your data goes](#where-your-data-goes)).
