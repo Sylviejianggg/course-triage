@@ -3,9 +3,9 @@
 What changed in each release, written for people using Course Triage. Releases are tagged
 `vX.Y.Z` in git.
 
-## Unreleased
+## 0.1.0 (2026-12-24)
 
-The first release will be 0.1.0.
+The first release.
 
 ### What it does
 
