@@ -18,7 +18,7 @@ The first release will be 0.1.0.
   cannot be found are marked instead of passed on.
 - Parts of a lecture about graded work keep only what the lecturer said about it (requirements,
   hints, deadlines), are marked as graded and are always 🔴. Graded quizzes and assignments
-  themselves are never read.
+  themselves are never fetched, and the guide to adding materials asks you not to add them.
 - `course-triage cheatsheet` puts the 📌 key points of chosen weeks on a printable page for an
   exam that allows a cheat sheet, without calling the model.
 - Maps, notes and the index can be written in Simplified Chinese (`language = "zh"`), with the
